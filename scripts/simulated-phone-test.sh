@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Drives Scooter Texts on an Android emulator: install, become the default SMS app,
+# receive a text, send a text, and check the app never freezes or crashes.
+# Screenshots, screen layouts and the phone's log are saved to $OUT for every step.
+#
+# Usage: scripts/simulated-phone-test.sh path/to/app.apk
+set -u
+
+APK="${1:?path to the APK}"
+PKG="com.scooter1084.texts.debug"
+OUT="${OUT:-test-output}"
+FRIEND="5550100123"
+INCOMING="Hello from the simulated phone"
+OUTGOING="Test Test"
+FAILURES=0
+STEP=0
+
+mkdir -p "$OUT"
+
+log()  { echo "[$(date +%H:%M:%S)] $*"; }
+pass() { log "PASS: $*"; echo "PASS: $*" >> "$OUT/results.txt"; }
+fail() { log "FAIL: $*"; echo "FAIL: $*" >> "$OUT/results.txt"; FAILURES=$((FAILURES + 1)); }
+
+# Saves a screenshot and the screen layout, named after the step.
+snap() {
+    STEP=$((STEP + 1))
+    local name
+    name=$(printf "%02d-%s" "$STEP" "$1")
+    adb exec-out screencap -p > "$OUT/$name.png" 2>/dev/null || true
+    dump_ui "$OUT/$name.xml" || true
+}
+
+# Writes the current screen layout to a file. Fails if the app's screen is frozen.
+dump_ui() {
+    local target="$1"
+    timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || return 1
+    timeout 15 adb exec-out cat /sdcard/ui.xml > "$target" 2>/dev/null || return 1
+    [ -s "$target" ]
+}
+
+# Prints "x y" for the middle of the first element matching the given attribute text.
+center_of() {
+    local file="$1" needle="$2"
+    python3 - "$file" "$needle" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    if sys.argv[2] in node:
+        m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            sys.exit(0)
+sys.exit(1)
+EOF
+}
+
+screen_has() { grep -q -F "$1" "$OUT/current.xml"; }
+
+# Waits until the screen shows the given text (up to N seconds).
+wait_for() {
+    local needle="$1" seconds="${2:-30}" i
+    for i in $(seq 1 "$seconds"); do
+        if dump_ui "$OUT/current.xml" && screen_has "$needle"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
+tap() {
+    local pos
+    pos=$(center_of "$OUT/current.xml" "$1") || return 1
+    # shellcheck disable=SC2086
+    adb shell input tap $pos
+}
+
+app_is_alive() { adb shell pidof "$PKG" > /dev/null 2>&1; }
+
+# The phone's log says "ANR in <package>" when an app stops responding.
+check_no_freeze_or_crash() {
+    local label="$1"
+    adb logcat -d > "$OUT/logcat-so-far.txt" 2>/dev/null
+    if grep -q "ANR in $PKG" "$OUT/logcat-so-far.txt"; then
+        fail "$label: the app froze (Android reported 'not responding')"
+        return 1
+    fi
+    if grep -q "FATAL EXCEPTION" "$OUT/logcat-so-far.txt" && grep -A3 "FATAL EXCEPTION" "$OUT/logcat-so-far.txt" | grep -q "$PKG"; then
+        fail "$label: the app crashed"
+        return 1
+    fi
+    if ! app_is_alive; then
+        fail "$label: the app is no longer running"
+        return 1
+    fi
+    pass "$label: no freeze or crash"
+}
+
+# ---------------------------------------------------------------- set up
+log "Installing $APK"
+adb logcat -c || true
+adb install -r -g "$APK" || { fail "install"; exit 1; }
+pass "installed"
+
+log "Making Scooter Texts the default SMS app"
+adb shell cmd role add-role-holder android.app.role.SMS "$PKG" 0
+sleep 2
+HOLDERS=$(adb shell cmd role get-role-holders android.app.role.SMS | tr -d '\r')
+if [ "$HOLDERS" = "$PKG" ]; then pass "default SMS app is Scooter Texts"; else fail "default SMS app is '$HOLDERS'"; fi
+
+adb shell settings put secure show_ime_with_hard_keyboard 1 || true
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
+
+# ---------------------------------------------------------------- 1. opens
+log "Opening the app"
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+if wait_for "$PKG:id/" 60; then pass "app opens to its main screen"; else fail "app did not show its main screen"; fi
+snap "main-screen-empty"
+check_no_freeze_or_crash "after opening"
+
+# ---------------------------------------------------------------- 2. receives
+log "Receiving a text from $FRIEND"
+adb emu sms send "$FRIEND" "$INCOMING" || fail "could not inject the incoming text"
+if wait_for "$INCOMING" 45; then pass "incoming text shows in the conversation list"; else fail "incoming text did not show up"; fi
+snap "main-screen-with-incoming"
+check_no_freeze_or_crash "after receiving"
+
+# ---------------------------------------------------------------- 3. opens the conversation
+log "Opening the conversation"
+if tap "$INCOMING" && wait_for "$PKG:id/thread_type_message" 30; then
+    pass "conversation opens"
+else
+    fail "conversation did not open"
+fi
+snap "conversation-open"
+
+# ---------------------------------------------------------------- 4. sends
+log "Typing and sending '$OUTGOING'"
+tap "$PKG:id/thread_type_message" || true
+sleep 1
+adb shell input text "${OUTGOING// /%s}"
+sleep 2
+dump_ui "$OUT/current.xml" || true
+snap "typed-before-send"
+if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
+
+if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
+
+# A frozen app cannot report its screen layout, so this doubles as the freeze check.
+RESPONSIVE=1
+for i in 1 2 3 4 5; do
+    sleep 3
+    if ! dump_ui "$OUT/current.xml"; then RESPONSIVE=0; log "screen did not respond (try $i)"; else RESPONSIVE=1; break; fi
+done
+snap "after-send"
+if [ "$RESPONSIVE" = 1 ]; then pass "screen still responds after send"; else fail "screen stopped responding after send"; fi
+check_no_freeze_or_crash "after sending"
+
+# The message should now be a bubble, and the message box should be empty again.
+sleep 5
+dump_ui "$OUT/current.xml" || true
+BUBBLES=$(grep -o -F "$OUTGOING" "$OUT/current.xml" | wc -l)
+BOX=$(python3 - "$OUT/current.xml" "$PKG:id/thread_type_message" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    if sys.argv[2] in node:
+        m = re.search(r' text="([^"]*)"', node)
+        print(m.group(1) if m else "")
+        break
+EOF
+)
+if [ "$BUBBLES" -ge 1 ] && [ "$BOX" != "$OUTGOING" ]; then
+    pass "sent text shows as a bubble and the message box cleared"
+else
+    fail "sent text is not shown as a bubble (found $BUBBLES, message box holds '$BOX')"
+fi
+
+# What Android's own message store recorded (2 = sent, 4 = outbox, 5 = failed, 6 = queued).
+adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-store.txt" 2>&1 || true
+if grep -F "body=$OUTGOING" "$OUT/sms-store.txt" | grep -q "type=2"; then
+    pass "Android's message store has the text marked as sent"
+else
+    fail "Android's message store does not show the text as sent (see sms-store.txt)"
+fi
+
+# ---------------------------------------------------------------- 5. keeps working
+log "Checking the app still works after sending"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+if wait_for "$OUTGOING" 20; then pass "conversation list shows the sent text"; else fail "conversation list does not show the sent text"; fi
+snap "main-screen-after-send"
+
+adb emu sms send "$FRIEND" "Second incoming text" || true
+if wait_for "Second incoming text" 45; then pass "a second incoming text arrives after sending"; else fail "second incoming text did not show up"; fi
+snap "main-screen-second-incoming"
+check_no_freeze_or_crash "at the end"
+
+# ---------------------------------------------------------------- wrap up
+adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
+rm -f "$OUT/logcat-so-far.txt" "$OUT/current.xml"
+adb shell "ls /data/anr 2>/dev/null" > "$OUT/anr-files.txt" 2>&1 || true
+adb shell dumpsys activity lastanr > "$OUT/last-anr.txt" 2>&1 || true
+
+echo
+echo "================ RESULTS ================"
+cat "$OUT/results.txt"
+echo "========================================="
+if [ "$FAILURES" -gt 0 ]; then
+    echo "$FAILURES check(s) failed"
+    exit 1
+fi
+echo "All checks passed"
