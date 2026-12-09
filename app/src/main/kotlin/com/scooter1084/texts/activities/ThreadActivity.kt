@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.content.res.ColorStateList
+import android.graphics.Color
+import com.bumptech.glide.Glide
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -113,6 +115,7 @@ import com.scooter1084.texts.dialogs.InvalidNumberDialog
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.dialogs.ScheduleMessageDialog
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
+import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.copyToUri
@@ -135,6 +138,7 @@ import com.scooter1084.texts.extensions.getThreadTitle
 import com.scooter1084.texts.extensions.indexOfFirstOrNull
 import com.scooter1084.texts.extensions.isGifMimeType
 import com.scooter1084.texts.extensions.isImageMimeType
+import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.launchConversationDetails
 import com.scooter1084.texts.extensions.markMessageRead
 import com.scooter1084.texts.extensions.markThreadMessagesRead
@@ -284,6 +288,7 @@ class ThreadActivity : SimpleActivity() {
         )
 
         isActivityVisible = true
+        applyChatLook()
 
         notificationManager.cancel(threadId.hashCode())
 
@@ -395,6 +400,7 @@ class ThreadActivity : SimpleActivity() {
             R.id.archive -> archiveConversation()
             R.id.unarchive -> unarchiveConversation()
             R.id.rename_conversation -> renameConversation()
+            R.id.chat_look -> launchChatLook(threadId)
             R.id.conversation_details -> launchConversationDetails(threadId)
             R.id.add_number_to_contact -> addNumberToContact()
             R.id.copy_number -> copyNumberToClipboard()
@@ -600,8 +606,36 @@ class ThreadActivity : SimpleActivity() {
             )
 
             binding.threadMessagesList.adapter = currAdapter
+            currAdapter.updateLook(chatLooks.resolve(threadId), useChatPhoto = participants.size == 1)
         }
         return currAdapter as ThreadAdapter
+    }
+
+    /** Draws this chat's own look: background colour or photo here, bubbles and text in the adapter. */
+    private fun applyChatLook() {
+        val look = chatLooks.resolve(threadId)
+        binding.threadBackgroundImage.apply {
+            val photo = look.backgroundPhoto
+            val color = look.backgroundColor
+            if (photo != null) {
+                beVisible()
+                setBackgroundColor(Color.TRANSPARENT)
+                setColorFilter(Color.argb(look.photoDim * MAX_ALPHA / PERCENT, 0, 0, 0))
+                if (!isDestroyed && !isFinishing) {
+                    Glide.with(this@ThreadActivity).load(photo).centerCrop().into(this)
+                }
+            } else if (color != null) {
+                beVisible()
+                clearColorFilter()
+                setImageDrawable(null)
+                setBackgroundColor(color)
+            } else {
+                setImageDrawable(null)
+                beGone()
+            }
+        }
+        (binding.threadMessagesList.adapter as? ThreadAdapter)
+            ?.updateLook(look, useChatPhoto = participants.size == 1)
     }
 
     private fun setupAdapter() {
@@ -2200,6 +2234,8 @@ class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        private const val MAX_ALPHA = 255
+        private const val PERCENT = 100
         private const val TYPE_EDIT = 14
         private const val TYPE_SEND = 15
         private const val TYPE_DELETE = 16

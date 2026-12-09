@@ -35,6 +35,7 @@ import com.scooter1084.texts.databinding.ActivitySettingsBinding
 import com.scooter1084.texts.dialogs.ExportMessagesDialog
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.emptyMessagesRecycleBin
+import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.helpers.FILE_SIZE_100_KB
 import com.scooter1084.texts.helpers.FILE_SIZE_1_MB
@@ -100,6 +101,7 @@ class SettingsActivity : SimpleActivity() {
 
         setupCustomizeColors()
         setupWhatsNew()
+        setupChatLook()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -160,6 +162,12 @@ class SettingsActivity : SimpleActivity() {
     override fun onPause() {
         super.onPause()
         blockedNumbersAtPause = getBlockedNumbers().hashCode()
+    }
+
+    private fun setupChatLook() = binding.apply {
+        settingsChatLookHolder.setOnClickListener {
+            launchChatLook(0L)
+        }
     }
 
     private fun setupWhatsNew() = binding.apply {

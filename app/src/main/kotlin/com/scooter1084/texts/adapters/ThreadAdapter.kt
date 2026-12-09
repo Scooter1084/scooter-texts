@@ -37,6 +37,7 @@ import org.fossify.commons.extensions.copyToClipboard
 import org.fossify.commons.extensions.formatDateOrTime
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.isRTLLayout
 import org.fossify.commons.extensions.getTextSize
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.shareTextIntent
@@ -63,6 +64,7 @@ import com.scooter1084.texts.databinding.ItemThreadSuccessBinding
 import com.scooter1084.texts.dialogs.DeleteConfirmationDialog
 import com.scooter1084.texts.dialogs.MessageDetailsDialog
 import com.scooter1084.texts.dialogs.SelectTextDialog
+import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getContactFromAddress
 import com.scooter1084.texts.extensions.isImageMimeType
@@ -73,6 +75,7 @@ import com.scooter1084.texts.extensions.launchViewIntent
 import com.scooter1084.texts.extensions.startContactDetailsIntent
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.helpers.EXTRA_VCARD_URI
+import com.scooter1084.texts.helpers.ResolvedChatLook
 import com.scooter1084.texts.helpers.THREAD_DATE_TIME
 import com.scooter1084.texts.helpers.THREAD_RECEIVED_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE
@@ -99,7 +102,10 @@ class ThreadAdapter(
     val isRecycleBin: Boolean,
     val deleteMessages: (messages: List<Message>, toRecycleBin: Boolean, fromRecycleBin: Boolean) -> Unit
 ) : MyRecyclerViewListAdapter<ThreadItem>(activity, recyclerView, ThreadItemDiffCallback(), itemClick) {
-    private var fontSize = activity.getTextSize()
+    // How this chat is drawn (bubble colours and shape, text size, font). Set by the chat screen.
+    private var look: ResolvedChatLook = activity.chatLooks.resolve(0L)
+    private var showChatPhotoOnBubbles = false
+    private var fontSize = look.textSizePx
 
     @SuppressLint("MissingPermission")
     private val hasMultipleSIMCards = (activity.subscriptionManagerCompat().activeSubscriptionInfoList?.size ?: 0) > 1
@@ -115,6 +121,15 @@ class ThreadAdapter(
         setupDragListener(true)
         setHasStableIds(true)
         (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+    }
+
+    /** [useChatPhoto] is for one-to-one chats: the chat's own picture replaces the sender's contact photo. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateLook(newLook: ResolvedChatLook, useChatPhoto: Boolean) {
+        look = newLook
+        showChatPhotoOnBubbles = useChatPhoto
+        fontSize = newLook.textSizePx
+        notifyDataSetChanged()
     }
 
     override fun getActionMenuId() = R.menu.cab_thread
@@ -431,9 +446,12 @@ class ThreadAdapter(
             }
 
             threadMessageBody.apply {
-                background = AppCompatResources.getDrawable(activity, R.drawable.item_received_background)
-                setTextColor(textColor)
-                setLinkTextColor(activity.getProperPrimaryColor())
+                background = look.bubble(isReceived = true, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
+                setTextColor(look.receivedTextColor)
+                setLinkTextColor(look.receivedLinkColor)
+                typeface = look.typeface
+                setCompoundDrawables(null, null, null, null)
             }
 
             if (!activity.isFinishing && !activity.isDestroyed) {
@@ -446,7 +464,7 @@ class ThreadAdapter(
                     .centerCrop()
 
                 Glide.with(activity)
-                    .load(message.senderPhotoUri)
+                    .load(look.chatPhoto?.takeIf { showChatPhotoOnBubbles } ?: message.senderPhotoUri)
                     .placeholder(placeholder)
                     .apply(options)
                     .apply(RequestOptions.circleCropTransform())
@@ -464,8 +482,7 @@ class ThreadAdapter(
                 applyTo(threadMessageHolder)
             }
 
-            val primaryColor = activity.getProperPrimaryColor()
-            val contrastColor = primaryColor.getContrastColor()
+            val contrastColor = look.sentTextColor
 
             threadMessageBody.apply {
                 updateLayoutParams<RelativeLayout.LayoutParams> {
@@ -473,13 +490,13 @@ class ThreadAdapter(
                     addRule(RelativeLayout.ALIGN_PARENT_END)
                 }
 
-                background = AppCompatResources.getDrawable(activity, R.drawable.item_sent_background)
-                background.applyColorFilter(primaryColor)
+                background = look.bubble(isReceived = false, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
                 setTextColor(contrastColor)
                 setLinkTextColor(contrastColor)
 
                 if (message.isScheduled) {
-                    typeface = Typeface.create(FontHelper.getTypeface(activity), Typeface.ITALIC)
+                    typeface = Typeface.create(look.typeface, Typeface.ITALIC)
                     val scheduledDrawable = AppCompatResources.getDrawable(activity, org.fossify.commons.R.drawable.ic_clock_vector)?.apply {
                         applyColorFilter(contrastColor)
                         val size = lineHeight
@@ -488,7 +505,7 @@ class ThreadAdapter(
 
                     setCompoundDrawables(null, null, scheduledDrawable, null)
                 } else {
-                    typeface = FontHelper.getTypeface(activity)
+                    typeface = look.typeface
                     setCompoundDrawables(null, null, null, null)
                 }
             }
@@ -613,7 +630,7 @@ class ThreadAdapter(
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
             }
-            threadDateTime.setTextColor(textColor)
+            threadDateTime.setTextColor(look.onBackgroundTextColor(textColor))
 
             threadSimIcon.beVisibleIf(hasMultipleSIMCards)
             threadSimNumber.beVisibleIf(hasMultipleSIMCards)
@@ -628,7 +645,7 @@ class ThreadAdapter(
     private fun setupThreadSuccess(view: View, isDelivered: Boolean) {
         ItemThreadSuccessBinding.bind(view).apply {
             threadSuccess.setImageResource(if (isDelivered) R.drawable.ic_check_double_vector else org.fossify.commons.R.drawable.ic_check_vector)
-            threadSuccess.applyColorFilter(textColor)
+            threadSuccess.applyColorFilter(look.onBackgroundTextColor(textColor))
         }
     }
 
@@ -640,7 +657,7 @@ class ThreadAdapter(
     private fun setupThreadSending(view: View) {
         ItemThreadSendingBinding.bind(view).threadSending.apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
-            setTextColor(textColor)
+            setTextColor(look.onBackgroundTextColor(textColor))
         }
     }
 

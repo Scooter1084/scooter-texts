@@ -52,6 +52,7 @@ import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databases.MessagesDatabase
 import com.scooter1084.texts.helpers.AttachmentUtils.parseAttachmentNames
+import com.scooter1084.texts.helpers.ChatLooks
 import com.scooter1084.texts.helpers.Config
 import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.MAX_MESSAGE_LENGTH
@@ -82,6 +83,9 @@ import kotlin.time.Duration.Companion.minutes
 
 val Context.config: Config
     get() = Config.newInstance(applicationContext)
+
+val Context.chatLooks: ChatLooks
+    get() = ChatLooks(applicationContext)
 
 fun Context.getMessagesDB() = MessagesDatabase.getInstance(this)
 
@@ -863,6 +867,7 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 }
 
 fun Context.deleteConversation(threadId: Long) {
+    chatLooks.forgetThread(threadId)
     var uri = Sms.CONTENT_URI
     val selection = "${Sms.THREAD_ID} = ?"
     val selectionArgs = arrayOf(threadId.toString())

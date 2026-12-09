@@ -204,6 +204,47 @@ snap "main-screen-after-send"
 adb emu sms send "$FRIEND" "Second incoming text" || true
 if wait_for "Second incoming text" 45; then pass "a second incoming text arrives after sending"; else fail "second incoming text did not show up"; fi
 snap "main-screen-second-incoming"
+check_no_freeze_or_crash "after the second incoming text"
+
+# ---------------------------------------------------------------- 6. chat look
+log "Checking the Chat look screen"
+dump_ui "$OUT/current.xml" || true
+tap "Second incoming text" || true
+if wait_for "$PKG:id/thread_type_message" 20; then
+    tap 'content-desc="More options"' || true
+    if wait_for 'text="Chat look"' 10; then
+        tap 'text="Chat look"' || true
+    fi
+    if wait_for "Color of my bubbles" 15; then
+        pass "Chat look screen opens from the chat's menu"
+        snap "chat-look-screen"
+        adb shell input swipe 540 1700 540 700 300
+        sleep 1
+        if wait_for "Font: App font" 10 && tap "Font: App font" && wait_for 'text="Typewriter"' 10 && tap 'text="Typewriter"'             && wait_for "Font: Typewriter" 10; then
+            pass "changing the font for this chat is shown on the Chat look screen"
+        else
+            fail "could not change the font on the Chat look screen"
+        fi
+        snap "chat-look-font-changed"
+        if adb shell run-as "$PKG" cat shared_prefs/chat_looks.xml 2>/dev/null | grep -q "thread_.*font"; then
+            pass "the look is saved for this chat only"
+        else
+            fail "the look was not saved for this chat"
+        fi
+        adb shell input keyevent KEYCODE_BACK
+        if wait_for "$PKG:id/thread_type_message" 15 && screen_has "$OUTGOING"; then
+            pass "the chat opens again with its new look"
+        else
+            fail "the chat did not come back after changing its look"
+        fi
+        snap "chat-with-new-look"
+    else
+        fail "Chat look screen did not open from the chat's menu"
+        snap "chat-look-missing"
+    fi
+else
+    fail "could not open the chat to test Chat look"
+fi
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

@@ -154,6 +154,13 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.ChatLookActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/chat_look"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
             android:name=".activities.ConversationDetailsActivity"
             android:configChanges="orientation"
             android:exported="false"

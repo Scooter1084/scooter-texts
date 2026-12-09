@@ -24,6 +24,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.databinding.ItemConversationBinding
+import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
 import com.scooter1084.texts.models.Conversation
@@ -199,8 +200,10 @@ abstract class BaseConversationsAdapter(
                 null
             }
 
+            // a picture chosen for this chat in Chat look wins over the contact photo
+            val chatPhoto = activity.chatLooks.chatPhotoFor(conversation.threadId)
             SimpleContactsHelper(activity).loadContactImage(
-                path = conversation.photoUri,
+                path = chatPhoto?.absolutePath ?: conversation.photoUri,
                 imageView = conversationImage,
                 placeholderName = conversation.title,
                 placeholderImage = placeholder

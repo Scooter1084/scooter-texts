@@ -183,6 +183,45 @@
     <string name="faq_4_text">You need to enable \"Send group messages as MMS\" in the app settings. This will ensure that group messages are sent as proper MMS, allowing all participants to see each other\'s replies.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <!-- Chat look -->
+    <string name="chat_look">Chat look</string>
+    <string name="chat_look_all_chats">Look for all chats</string>
+    <string name="chat_look_scope_this">Changes here are for this chat only.</string>
+    <string name="chat_look_scope_all">Changes here are for every chat that doesn\'t have its own look.</string>
+    <string name="chat_look_sample_received">Are we still on for Saturday?</string>
+    <string name="chat_look_sample_sent">Yes! See you at 6.</string>
+    <string name="chat_look_bubbles">Bubbles</string>
+    <string name="chat_look_background">Background</string>
+    <string name="chat_look_text">Text</string>
+    <string name="chat_look_this_chat">This chat</string>
+    <string name="chat_look_saved_looks">Saved looks</string>
+    <string name="sent_bubble_color">Color of my bubbles</string>
+    <string name="received_bubble_color">Color of their bubbles</string>
+    <string name="bubble_roundness">Bubble roundness</string>
+    <string name="bubble_size">Bubble size</string>
+    <string name="chat_background_color">Background color</string>
+    <string name="chat_background_photo">Background photo</string>
+    <string name="remove_background_photo">Remove background photo</string>
+    <string name="remove_background_color">Remove background color</string>
+    <string name="photo_darkness">Photo darkness</string>
+    <string name="chat_text_size">Text size</string>
+    <string name="chat_font">Font: %s</string>
+    <string name="chat_font_app">App font</string>
+    <string name="chat_font_plain">Plain</string>
+    <string name="chat_font_serif">Serif</string>
+    <string name="chat_font_typewriter">Typewriter</string>
+    <string name="chat_nickname">Nickname: %s</string>
+    <string name="chat_picture">Picture for this chat</string>
+    <string name="remove_chat_picture">Remove picture for this chat</string>
+    <string name="save_this_look">Save this look</string>
+    <string name="use_saved_look">Use a saved look</string>
+    <string name="delete_saved_look">Delete a saved look</string>
+    <string name="look_name">Name for this look</string>
+    <string name="look_saved">Look saved</string>
+    <string name="reset_chat_look_this">Use the look for all chats</string>
+    <string name="reset_chat_look_all">Back to the app\'s own look</string>
+    <string name="change_look_for_all_chats">Change the look for all chats</string>
+    <string name="could_not_use_picture">That picture couldn\'t be used</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
