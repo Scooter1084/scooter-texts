@@ -273,7 +273,11 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun initMessenger() {
-        checkWhatsNewDialog()
+        if (!wasWhatsNewChecked) {
+            // once per screen: this function also runs every time a text arrives or is sent
+            wasWhatsNewChecked = true
+            checkWhatsNewDialog()
+        }
         storeStateVariables()
         getCachedConversations()
         binding.noConversationsPlaceholder2.setOnClickListener {
@@ -677,5 +681,6 @@ class MainActivity : SimpleActivity() {
     }
 
     // The shared Scooter What's new card (assets/whats-new), instead of Fossify's dialog
+    private var wasWhatsNewChecked = false
     private fun checkWhatsNewDialog() = showScooterWhatsNew()
 }
