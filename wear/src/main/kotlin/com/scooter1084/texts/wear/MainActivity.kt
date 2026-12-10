@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,12 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
@@ -70,6 +72,7 @@ private val OrangeDark = Color(0xFFB8520A)
 private val Surface = Color(0xFF2B2420)
 private const val KEY_TEXT = "text"
 private const val MILLIS = 1000L
+private const val SENT_SHOWN_MILLIS = 1500L
 
 private object Screens {
     const val CHATS = "chats"
@@ -88,6 +91,12 @@ class MainActivity : ComponentActivity() {
         val demo = isTestBuild && intent?.getBooleanExtra("demo", false) == true
         val first = intent?.getStringExtra("screen")?.takeIf { demo && it in Screens.all } ?: Screens.CHATS
         setContent { ScooterWatchApp(demo, first) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the watch app while a text counts down cancels it. It is never sent later by surprise.
+        ViewModelProvider(this)[WatchModel::class.java].undoSend()
     }
 }
 
@@ -114,6 +123,17 @@ private fun ScooterWatchApp(demo: Boolean, first: String) {
     val nav = rememberSwipeDismissableNavController()
     val activity = LocalContext.current as? Activity
 
+    // If the watch closed the app in the background, a screen can come back without its chat or
+    // person. Go back to the chat list rather than show something half empty.
+    @Composable
+    fun backToChatsIf(lost: Boolean) {
+        LaunchedEffect(lost) {
+            if (lost && !nav.popBackStack(Screens.CHATS, inclusive = false)) {
+                nav.navigate(Screens.CHATS) { popUpTo(0) }
+            }
+        }
+    }
+
     ScooterTheme {
         SwipeDismissableNavHost(navController = nav, startDestination = first) {
             composable(Screens.CHATS) {
@@ -130,22 +150,27 @@ private fun ScooterWatchApp(demo: Boolean, first: String) {
                 )
             }
             composable(Screens.THREAD) {
+                backToChatsIf(model.openChat == null)
                 ThreadScreen(model) {
                     model.startReply()
                     nav.navigate(Screens.REPLY)
                 }
             }
             composable(Screens.REPLY) {
+                backToChatsIf(!model.hasTarget)
                 ReplyScreen(model) {
+                    model.resetSend()
                     model.draft = it
                     nav.navigate(Screens.CONFIRM)
                 }
             }
             composable(Screens.CONFIRM) {
+                backToChatsIf(!model.hasTarget || model.draft.isBlank())
                 ConfirmScreen(
                     model = model,
                     onChange = { nav.popBackStack() },
                     onDone = {
+                        model.resetSend()
                         val backTo = if (model.replyingInChat) Screens.THREAD else Screens.CHATS
                         if (model.replyingInChat) model.reloadThread()
                         // with nowhere to go back to, close the app instead of leaving an empty screen
@@ -242,11 +267,12 @@ private fun timeAgo(seconds: Long): String = DateUtils.getRelativeTimeSpanString
 @Composable
 private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> Unit) {
     LaunchedEffect(Unit) { model.loadChats() }
+    val gettingChats = stringResource(R.string.loading)
     WatchList {
         item { ListHeader { Text(stringResource(R.string.app_name), color = Orange) } }
         item { BigChip(stringResource(R.string.new_text), primary = true, onClick = onNew) }
         val showedStatus = if (model.chats.isEmpty() || model.chatsLoad != Load.LOADING) {
-            loadStatus(model.chatsLoad, "") { model.loadChats() }
+            loadStatus(model.chatsLoad, gettingChats) { model.loadChats() }
         } else {
             false
         }
@@ -392,41 +418,29 @@ private fun ReplyScreen(model: WatchModel, onText: (String) -> Unit) {
         if (model.phrases.isNotEmpty()) item { ListHeader { Text(stringResource(R.string.quick_replies)) } }
         // a quick reply is never sent straight away: it goes to the next screen, which has the Send button
         items(model.phrases) { phrase -> BigChip(phrase) { onText(phrase) } }
+        if (model.phrases.isNotEmpty()) item { Note(stringResource(R.string.quick_replies_note)) }
     }
 }
-
-private enum class Stage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE }
 
 /** Shows the text before it goes. Nothing is sent without tapping Send here, and Undo stops it in time. */
 @Composable
 private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () -> Unit) {
-    var stage by remember { mutableStateOf(Stage.REVIEW) }
-    var left by remember { mutableIntStateOf(0) }
+    // the countdown and the sending themselves happen in the model; this screen only shows them
+    val stage = model.sendStage
+    val left = model.secondsLeft
+    val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(stage) {
-        when (stage) {
-            Stage.COUNTDOWN -> {
-                left = model.undoSeconds
-                while (left > 0) {
-                    delay(MILLIS)
-                    left--
-                }
-                stage = Stage.SENDING
-            }
-
-            Stage.SENDING -> stage = if (model.send()) Stage.SENT else Stage.NOT_SURE
-            Stage.SENT -> {
-                delay(MILLIS)
-                onDone()
-            }
-
-            else -> Unit
+        if (stage == SendStage.SENT) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            delay(SENT_SHOWN_MILLIS)
+            onDone()
         }
     }
 
     WatchList {
         when (stage) {
-            Stage.REVIEW -> {
+            SendStage.REVIEW -> {
                 item { ListHeader { Text(stringResource(R.string.to_person, model.targetName), color = Orange, maxLines = 1) } }
                 item {
                     Text(
@@ -439,24 +453,32 @@ private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () ->
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
-                item { BigChip(stringResource(R.string.send), primary = true) { stage = Stage.COUNTDOWN } }
+                item { BigChip(stringResource(R.string.send), primary = true) { model.beginSend() } }
                 item { BigChip(stringResource(R.string.change), onClick = onChange) }
             }
 
-            Stage.COUNTDOWN -> {
+            SendStage.COUNTDOWN -> {
                 item { Note(stringResource(R.string.sending_in, left)) }
-                item { BigChip(stringResource(R.string.undo), primary = true) { stage = Stage.REVIEW } }
+                item { BigChip(stringResource(R.string.undo), primary = true) { model.undoSend() } }
             }
 
-            Stage.SENDING -> item {
+            SendStage.SENDING -> item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
                     Note(stringResource(R.string.sending))
                 }
             }
 
-            Stage.SENT -> item { Note(stringResource(R.string.sent)) }
-            Stage.NOT_SURE -> {
+            SendStage.SENT -> item {
+                Text(
+                    text = stringResource(R.string.sent),
+                    color = Orange,
+                    style = MaterialTheme.typography.title2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SendStage.NOT_SURE -> {
                 item { Note(stringResource(R.string.not_sure_sent)) }
                 item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }
             }

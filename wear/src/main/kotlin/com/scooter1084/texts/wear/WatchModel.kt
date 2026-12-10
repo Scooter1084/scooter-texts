@@ -3,19 +3,24 @@ package com.scooter1084.texts.wear
 import android.app.Application
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 enum class Load { LOADING, READY, NO_PHONE, FAILED }
+
+enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE }
 
 data class Chat(
     val id: Long,
@@ -72,6 +77,16 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
 
     /** True when the text being written goes to an open chat (and not to someone new). */
     val replyingInChat get() = targetThread > 0
+
+    /** True when there is somebody to send to (false after the watch closed the app in the background). */
+    val hasTarget get() = targetThread > 0 || targetAddress.isNotEmpty()
+
+    /** Where the text being sent is: being checked, counting down, going out, done. */
+    var sendStage by mutableStateOf(SendStage.REVIEW)
+        private set
+    var secondsLeft by mutableIntStateOf(0)
+        private set
+    private var countdown: Job? = null
 
     fun start(demo: Boolean) {
         started = true
@@ -178,6 +193,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         targetAddress = ""
         targetName = chat.title
         draft = ""
+        resetSend()
     }
 
     /** The next text goes to this person (a new text). */
@@ -186,27 +202,61 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         targetAddress = person.number
         targetName = person.name.ifEmpty { person.number }
         draft = ""
+        resetSend()
     }
 
     /**
-     * Asks the phone to send the text. Only called after Send was tapped and the Undo time ran out.
-     * Returns false when the phone did not confirm it.
+     * Send was tapped: count down the Undo time, then ask the phone to send exactly the text and
+     * person that were on screen at the tap. This runs here, not in the screen, so it keeps its
+     * place whatever the screen does. If the watch app is left during the countdown, [undoSend]
+     * is called and nothing is sent.
      */
-    suspend fun send(): Boolean {
+    fun beginSend() {
+        if (sendStage != SendStage.REVIEW) return
         val text = draft.trim()
-        if (text.isEmpty()) return false
+        if (text.isEmpty() || !hasTarget) return
+        val request = JSONObject()
+            .put("thread", targetThread)
+            .put("address", targetAddress)
+            .put("text", text)
+            .put("request", UUID.randomUUID().toString())
+        sendStage = SendStage.COUNTDOWN
+        secondsLeft = undoSeconds
+        countdown = viewModelScope.launch {
+            while (secondsLeft > 0) {
+                delay(MILLIS)
+                secondsLeft--
+            }
+            sendStage = SendStage.SENDING
+            val sent = withContext(NonCancellable) { deliver(request) }
+            sendStage = if (sent) SendStage.SENT else SendStage.NOT_SURE
+        }
+    }
+
+    /** Undo, or the watch app was left while counting down: stop, and go back to checking the text. */
+    fun undoSend() {
+        if (sendStage != SendStage.COUNTDOWN) return
+        countdown?.cancel()
+        countdown = null
+        sendStage = SendStage.REVIEW
+    }
+
+    /** Ready for the next text, once this one is done. */
+    fun resetSend() {
+        if (sendStage == SendStage.COUNTDOWN || sendStage == SendStage.SENDING) return
+        sendStage = SendStage.REVIEW
+    }
+
+    private suspend fun deliver(request: JSONObject): Boolean {
         if (demo) {
             delay(DEMO_SEND_MILLIS)
             Log.i(TAG, "demo text sent")
             return true
         }
-        return withContext(NonCancellable) {
-            try {
-                val request = JSONObject().put("thread", targetThread).put("address", targetAddress).put("text", text)
-                link.ask(PhoneLink.PATH_SEND, request.toString()).optBoolean("ok")
-            } catch (_: Exception) {
-                false
-            }
+        return try {
+            link.ask(PhoneLink.PATH_SEND, request.toString()).optBoolean("ok")
+        } catch (_: Exception) {
+            false
         }
     }
 

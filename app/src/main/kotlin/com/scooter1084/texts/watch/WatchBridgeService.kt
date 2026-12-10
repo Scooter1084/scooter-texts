@@ -19,6 +19,7 @@ import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
+import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.updateLastConversationMessage
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
@@ -98,6 +99,7 @@ class WatchBridgeService : WearableListenerService() {
     private fun thread(threadId: Long): JSONObject {
         if (threadId <= 0) return failed("no chat")
         if (chatFlags.isLocked(threadId)) return ok().put("locked", true).put("messages", JSONArray())
+        if (chatFlags.isSpam(threadId)) return failed("not available")
 
         val messages = JSONArray()
         getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
@@ -105,7 +107,7 @@ class WatchBridgeService : WearableListenerService() {
             .forEach {
                 messages.put(
                     JSONObject()
-                        .put("id", it.id)
+                        .put("id", it.getStableId())
                         .put("body", it.body)
                         .put("mine", !it.isReceivedMessage())
                         .put("date", it.date.toLong())
@@ -140,15 +142,41 @@ class WatchBridgeService : WearableListenerService() {
         var threadId = json.optLong("thread")
         if (text.isEmpty()) return failed("nothing to send")
 
+        // the same request arriving twice (a hiccup in the watch link) is only ever sent once
+        val request = json.optString("request")
+        if (request.isNotEmpty()) {
+            synchronized(handled) {
+                handled[request]?.let { return JSONObject(it) }
+            }
+        }
+
         val addresses = if (threadId > 0) {
             if (chatFlags.isLocked(threadId)) return failed("locked")
+            if (chatFlags.isSpam(threadId)) return failed("not available")
             getThreadParticipants(threadId, null).getAddresses()
         } else {
             listOf(json.optString("address").trim()).filter { it.isNotEmpty() }
         }
         if (addresses.isEmpty()) return failed("nobody to send to")
 
-        sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, null, emptyList())
+        // use the SIM picked for this person, like the phone does
+        var subscriptionId: Int? = null
+        if (addresses.size == 1) {
+            try {
+                val sims = subscriptionManagerCompat().activeSubscriptionInfoList
+                if ((sims?.size ?: 0) > 1) {
+                    subscriptionId = sims?.getOrNull(config.getUseSIMIdAtNumber(addresses.first()))?.subscriptionId
+                }
+            } catch (_: SecurityException) {
+                // not allowed to look at the SIMs: the phone's usual SIM is used
+            }
+        }
+        try {
+            sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), throwOnError = true)
+        } catch (e: Exception) {
+            // not remembered as handled: the watch says it could not confirm, and nothing was sent
+            return failed("send failed")
+        }
 
         if (threadId <= 0) threadId = getThreadId(addresses.toSet())
         if (threadId > 0) {
@@ -157,7 +185,14 @@ class WatchBridgeService : WearableListenerService() {
         }
         refreshMessages()
         refreshConversations()
-        return ok().put("thread", threadId)
+        val answer = ok().put("thread", threadId)
+        if (request.isNotEmpty()) {
+            synchronized(handled) {
+                if (handled.size >= MAX_HANDLED) handled.remove(handled.keys.first())
+                handled[request] = answer.toString()
+            }
+        }
+        return answer
     }
 
     /** People to start a new text with. An empty search gives the first names in the address book. */
@@ -188,6 +223,10 @@ class WatchBridgeService : WearableListenerService() {
 
     companion object {
         private const val MAX_CHATS = 40
+        private const val MAX_HANDLED = 50
+
+        /** Send requests already carried out, by their id, with the answer that was given. */
+        private val handled = LinkedHashMap<String, String>()
         private const val MAX_MESSAGES = 30
         private const val MAX_SNIPPET = 120
         private const val MAX_CONTACTS = 40
