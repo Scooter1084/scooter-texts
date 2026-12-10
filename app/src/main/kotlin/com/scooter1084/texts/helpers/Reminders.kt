@@ -73,12 +73,15 @@ class Reminders(private val context: Context) {
 
         val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, reminder.threadId)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        // a locked chat's text is never shown outside the chat; other reminders stay off the lock screen's text
+        val body = if (ChatFlags(context).isLocked(reminder.threadId)) context.getString(R.string.reminder_open_chat) else reminder.body
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_messenger)
             .setColor(context.getProperPrimaryColor())
             .setContentTitle(context.getString(R.string.reminder_title, reminder.who))
-            .setContentText(reminder.body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.body))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(context, NOTIFICATION_BASE + reminder.id, open, flags))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)

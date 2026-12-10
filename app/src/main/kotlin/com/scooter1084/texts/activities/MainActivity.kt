@@ -644,7 +644,10 @@ class MainActivity : SimpleActivity() {
         searchedText: String,
     ) {
         val searchResults = ArrayList<SearchResult>()
-        conversations.forEach { conversation ->
+        // texts in locked chats and in the Spam folder never show up in search
+        val hidden = chatFlags.lockedThreads + chatFlags.spamThreads
+        val spam = chatFlags.spamThreads
+        conversations.filterNot { it.threadId in spam }.forEach { conversation ->
             val date = (conversation.date * 1000L).formatDateOrTime(
                 context = this,
                 hideTimeOnOtherDays = true,
@@ -662,7 +665,7 @@ class MainActivity : SimpleActivity() {
             searchResults.add(searchResult)
         }
 
-        messages.sortedByDescending { it.id }.forEach { message ->
+        messages.filterNot { it.threadId in hidden }.sortedByDescending { it.id }.forEach { message ->
             var recipient = message.senderName
             if (recipient.isEmpty() && message.participants.isNotEmpty()) {
                 val participantNames = message.participants.map { it.name }

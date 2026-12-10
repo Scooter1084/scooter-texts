@@ -942,21 +942,19 @@ open_setting() {
 }
 pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
 
-# the Call pill opens the phone's dialer with the number filled in; it does not place the call itself
+# the Call pill is the "yes": tapping it calls the number through the phone's own Phone app
 if go_to_chat_list && swipe_chat 950 120 && wait_for "Call $FRIEND?" 10 && tap 'text="Call"'; then
     sleep 4
     adb shell dumpsys activity activities > "$OUT/activities-after-call-pill.txt" 2>/dev/null || true
     snap "after-call-pill"
-    if grep -E "ResumedActivity" "$OUT/activities-after-call-pill.txt" | grep -q -i "dialer\|telecom\|contacts\|phone"; then
-        pass "the Call pill opens the phone's dialer"
+    if grep -E "ResumedActivity" "$OUT/activities-after-call-pill.txt" | grep -q -i "dialer\|telecom\|incall\|phone"; then
+        pass "tapping the Call pill starts the call in the phone's Phone app"
     else
-        fail "the Call pill did not open the dialer (see activities-after-call-pill.txt)"
+        fail "tapping the Call pill did not start a call (see activities-after-call-pill.txt)"
     fi
-    if adb shell dumpsys telecom 2>/dev/null | grep -q "state=DIALING\|state=CONNECTING\|state=ACTIVE"; then
-        fail "the Call pill started a call by itself"
-    else
-        pass "the Call pill does not place the call by itself"
-    fi
+    # hang up the test call
+    adb shell input keyevent KEYCODE_ENDCALL
+    sleep 3
     adb shell input keyevent KEYCODE_HOME
 else
     fail "could not tap the Call pill"

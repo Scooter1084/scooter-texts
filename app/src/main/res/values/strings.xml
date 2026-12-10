@@ -201,6 +201,8 @@
     <string name="remind_tomorrow_morning">Tomorrow at 8 AM</string>
     <string name="reminder_set">Reminder set</string>
     <string name="reminders">Reminders</string>
+    <string name="reminder_open_chat">Open the chat to see it</string>
+    <string name="wait_for_sending">One moment: a text is still waiting to send</string>
     <string name="reminder_title">Reminder: text from %s</string>
     <string name="late_scheduled_channel">Scheduled texts that didn\'t go out</string>
     <string name="late_scheduled_title">Scheduled text to %s was not sent</string>

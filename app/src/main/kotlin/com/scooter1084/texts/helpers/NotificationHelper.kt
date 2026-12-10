@@ -144,6 +144,9 @@ class NotificationHelper(private val context: Context) {
             }
         val builder = NotificationCompat.Builder(context, notificationChannelId).apply {
             setAllowSystemGeneratedContextualActions(false)
+            // "Hide text on lock screen": if the phone is unlocked now, the text is shown, so this
+            // notification must not appear on the lock screen at all once the phone locks.
+            if (notificationLook.hideOnLockScreen == true && !hideText) setVisibility(NotificationCompat.VISIBILITY_SECRET)
             when (context.config.lockScreenVisibilitySetting) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)

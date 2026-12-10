@@ -227,6 +227,9 @@ class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
     private var pendingSend: (() -> Unit)? = null
+    private var pendingSendDeadline = 0L
+    private val sendTimer = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sendWhenTimeIsUp = Runnable { sendPendingMessageNow() }
     private var unlockedBoxFilters: Array<android.text.InputFilter>? = null
     private var readItBar: Snackbar? = null
     private var readAloud: ReadAloud? = null
@@ -328,7 +331,8 @@ class ThreadActivity : SimpleActivity() {
         applyChatLook()
         ensureUnlocked()
 
-        notificationManager.cancel(threadId.hashCode())
+        // a locked chat only counts as read once it has really been unlocked and shown
+        if (isChatShown) notificationManager.cancel(threadId.hashCode())
 
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
@@ -347,7 +351,7 @@ class ThreadActivity : SimpleActivity() {
                 }
             }
 
-            markThreadMessagesRead(threadId)
+            if (isChatShown) markThreadMessagesRead(threadId)
         }
 
         val bottomBarColor = getBottomBarColor()
@@ -509,9 +513,8 @@ class ThreadActivity : SimpleActivity() {
                 emptyList()
             }
             clearExpiredScheduledMessages(threadId, messages)
-            messages = messages
-                .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
-                .toSortedMessages()
+            // a scheduled text that is overdue stays visible, so it can be sent, changed or deleted
+            messages = messages.toSortedMessages()
             if (messages.size > MESSAGES_LIMIT) {
                 messages = messages.takeLast(MESSAGES_LIMIT)
             }
@@ -1702,13 +1705,11 @@ class ThreadActivity : SimpleActivity() {
 
     /**
      * Undo send: the text waits a few seconds with an Undo button before it really goes.
-     * Tapping send again, or leaving the chat, sends it straight away. Undo leaves it in the box.
+     * Leaving the chat sends it straight away. Undo leaves it in the box. A second tap on send
+     * while a text waits does nothing, so a double tap can never skip the Undo time.
      */
     private fun sendWithUndo() {
-        if (undoSendBar != null) {
-            sendPendingMessageNow()
-            return
-        }
+        if (pendingSend != null) return
 
         val hasSomethingToSend = binding.messageHolder.threadTypeMessage.value.isNotEmpty() ||
             getAttachmentSelections().isNotEmpty()
@@ -1725,41 +1726,62 @@ class ThreadActivity : SimpleActivity() {
      * tapped is what goes out: nothing typed or attached afterwards can slip in with it.
      */
     private fun startSendCountdown(lockMessageBox: Boolean, send: () -> Unit) {
+        // one thing waits at a time; whatever is tapped while it waits is ignored, never sent early
+        if (pendingSend != null) return
         val seconds = config.undoSendSeconds
-        sendPendingMessageNow()
         if (seconds <= 0) {
             send()
             return
         }
 
+        // The wait is timed here, not by the bar on screen: the bar only shows it. So swiping the
+        // bar away, or another bar covering it, can neither send the text early nor lose it.
+        pendingSend = send
+        pendingSendDeadline = android.os.SystemClock.elapsedRealtime() + seconds * MILLIS_IN_SECOND
+        if (lockMessageBox) setMessageBoxLocked(true)
+        sendTimer.postDelayed(sendWhenTimeIsUp, seconds * MILLIS_IN_SECOND.toLong())
+        showUndoBar(seconds)
+    }
+
+    private fun showUndoBar(seconds: Int) {
         val text = resources.getQuantityString(R.plurals.sending_in_seconds, seconds, seconds)
-        val bar = Snackbar.make(binding.threadCoordinator, text, seconds * MILLIS_IN_SECOND)
+        val bar = Snackbar.make(binding.threadCoordinator, text, Snackbar.LENGTH_INDEFINITE)
         bar.anchorView = binding.messageHolder.root
-        bar.setAction(R.string.undo) { }
+        bar.setAction(R.string.undo) { cancelPendingSend() }
         bar.addCallback(object : Snackbar.Callback() {
             override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
                 if (undoSendBar !== bar) return
-                val action = pendingSend
                 undoSendBar = null
-                pendingSend = null
-                setMessageBoxLocked(false)
-                if (event != Snackbar.Callback.DISMISS_EVENT_ACTION && !isDestroyed) action?.invoke()
+                // something else pushed the bar off screen while the text still waits: put Undo back
+                val left = ((pendingSendDeadline - android.os.SystemClock.elapsedRealtime() + MILLIS_IN_SECOND - 1) / MILLIS_IN_SECOND).toInt()
+                val pushedAway = event == Snackbar.Callback.DISMISS_EVENT_CONSECUTIVE || event == Snackbar.Callback.DISMISS_EVENT_MANUAL
+                if (pendingSend != null && pushedAway && left > 0 && isActivityVisible && !isDestroyed) showUndoBar(left)
             }
         })
         undoSendBar = bar
-        pendingSend = send
-        if (lockMessageBox) setMessageBoxLocked(true)
         bar.show()
     }
 
-    private fun sendPendingMessageNow() {
-        val bar = undoSendBar ?: return
-        val action = pendingSend
-        undoSendBar = null
+    /** Undo: stops the waiting text at once. Nothing can send it after this. */
+    private fun cancelPendingSend() {
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
         pendingSend = null
-        bar.dismiss()
+        val bar = undoSendBar
+        undoSendBar = null
+        bar?.dismiss()
         setMessageBoxLocked(false)
-        action?.invoke()
+    }
+
+    /** Sends the waiting text now: when its time is up, or when the chat is left. */
+    private fun sendPendingMessageNow() {
+        val action = pendingSend ?: return
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
+        pendingSend = null
+        val bar = undoSendBar
+        undoSendBar = null
+        bar?.dismiss()
+        setMessageBoxLocked(false)
+        if (!isDestroyed) action.invoke()
     }
 
     private fun setMessageBoxLocked(locked: Boolean) = binding.messageHolder.apply {
@@ -1788,7 +1810,7 @@ class ThreadActivity : SimpleActivity() {
 
     /** Tapping a text offers to read it out loud. Nothing is ever read without this tap. */
     private fun offerReadIt(message: Message) {
-        if (undoSendBar?.isShown == true) return
+        if (pendingSend != null) return
         readItBar?.dismiss()
         val bar = Snackbar.make(binding.threadCoordinator, R.string.read_it_hint, READ_IT_OFFER_MILLIS)
         bar.anchorView = binding.messageHolder.root
@@ -1807,7 +1829,7 @@ class ThreadActivity : SimpleActivity() {
         voice.speak(message.body) { wasRead ->
             if (isDestroyed) return@speak
             if (readItBar === bar) bar.dismiss()
-            if (!wasRead) {
+            if (!wasRead && pendingSend == null) {
                 val problem = Snackbar.make(binding.threadCoordinator, R.string.no_reading_voice, Snackbar.LENGTH_LONG)
                 problem.anchorView = binding.messageHolder.root
                 readItBar = problem
@@ -1929,6 +1951,8 @@ class ThreadActivity : SimpleActivity() {
                 ChatLock.markUnlocked(threadId)
                 isChatShown = true
                 binding.threadCoordinator.beVisible()
+                notificationManager.cancel(threadId.hashCode())
+                ensureBackgroundThread { markThreadMessagesRead(threadId) }
             } else {
                 finish()
             }
@@ -2002,6 +2026,10 @@ class ThreadActivity : SimpleActivity() {
         val items = ArrayList(emoji.mapIndexed { index, value -> RadioItem(index, value) })
         RadioGroupDialog(this, items, titleId = R.string.react) { choice ->
             val picked = emoji[choice as Int]
+            if (pendingSend != null) {
+                toast(R.string.wait_for_sending)
+                return@RadioGroupDialog
+            }
             startSendCountdown(lockMessageBox = false) { sendReaction(message, picked) }
         }
     }
@@ -2420,12 +2448,15 @@ class ThreadActivity : SimpleActivity() {
                     .filterNotInByKey(existingMessages) { it.getStableId() }
                     .forEach { insertOrUpdateMessage(it) }
             }
+            // only once it has really been handed over for sending is the scheduled copy removed
+            cancelScheduledMessageAndRefresh(message.id)
         } catch (e: Exception) {
             showErrorToast(e)
+            refreshMessages()
         } catch (e: Error) {
             showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+            refreshMessages()
         }
-        cancelScheduledMessageAndRefresh(message.id)
     }
 
     private fun extractAttachments(message: Message) {
