@@ -34,6 +34,9 @@ jobs:
       - name: Set up Gradle (with caching for faster builds)
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Get the built-in Read it voice
+        run: bash scripts/fetch-voice.sh
+
       - name: Get the permanent signing key
         # The key lives in the repo's private secrets. Without it the build still works, signed with a throwaway key.
         env:
@@ -51,7 +54,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        run: ./gradlew assembleFossDebug --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew assembleFossDebug -PemulatorAbi --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Let the simulated phone use hardware acceleration
         run: |

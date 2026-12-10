@@ -114,6 +114,7 @@ class SettingsActivity : SimpleActivity() {
         setupFilterSpam()
         setupAutoReply()
         setupSwipes()
+        setupReadItVoice()
         setupWatch()
         setupCustomizeNotifications()
         setupUseEnglish()
@@ -222,6 +223,12 @@ class SettingsActivity : SimpleActivity() {
     private fun setupWatch() = binding.apply {
         settingsWatchHolder.setOnClickListener {
             startActivity(Intent(this@SettingsActivity, WatchActivity::class.java))
+        }
+    }
+
+    private fun setupReadItVoice() = binding.apply {
+        settingsReadItVoiceHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, ReadItVoiceActivity::class.java))
         }
     }
 

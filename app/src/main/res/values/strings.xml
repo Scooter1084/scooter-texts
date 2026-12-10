@@ -242,6 +242,26 @@
     <string name="read_it_hint">Hear this text out loud</string>
     <string name="reading_text">Reading this text…</string>
     <string name="stop_reading">Stop</string>
+    <string name="read_it_voice">Read it voice</string>
+    <string name="read_it_voice_pick">Voice</string>
+    <string name="read_it_phone_voice">Phone\'s voice</string>
+    <string name="read_it_speed">Speed</string>
+    <string name="read_it_slower">Slower</string>
+    <string name="read_it_normal">Normal</string>
+    <string name="read_it_faster">Faster</string>
+    <string name="read_it_try">Try it</string>
+    <string name="read_it_sample">Hi! This is how I sound when I read your texts.</string>
+    <string name="read_it_voice_note">These voices are built into the app and run on your phone, with no internet. A text is only ever read when you tap Read it.</string>
+    <string-array name="read_it_voice_names" translatable="false">
+        <item>Jasper</item>
+        <item>Bella</item>
+        <item>Hugo</item>
+        <item>Luna</item>
+        <item>Bruno</item>
+        <item>Rosie</item>
+        <item>Leo</item>
+        <item>Kiki</item>
+    </string-array>
     <string name="no_reading_voice">This phone has no reading voice set up</string>
     <string name="show_words">Show words</string>
     <string name="making_words">Listening to the voice note…</string>

@@ -53,6 +53,8 @@ app-build-kotlinJVMTarget = "17"
 ez-vcard = "0.12.2"
 #Watch app and the phone-to-watch link
 playServicesWearable = "19.0.0"
+sherpaOnnx = "v2.0.4"
+piperPhonemize = "v1.6.1"
 coroutinesPlayServices = "1.10.2"
 wearCompose = "1.5.0"
 wearTiles = "1.4.1"
@@ -81,6 +83,8 @@ eventbus = { module = "org.greenrobot:eventbus", version.ref = "eventbus" }
 #Helpers
 ez-vcard = { module = "com.googlecode.ez-vcard:ez-vcard", version.ref = "ez-vcard" }
 #Watch app and the phone-to-watch link
+sherpa-onnx = { module = "com.github.k2-fsa.sherpa-onnx:sherpa-onnx", version.ref = "sherpaOnnx" }
+piper-phonemize = { module = "com.github.csukuangfj.piper-phonemize:piper-phonemize", version.ref = "piperPhonemize" }
 play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playServicesWearable" }
 coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
 wear-compose-material = { module = "androidx.wear.compose:compose-material", version.ref = "wearCompose" }

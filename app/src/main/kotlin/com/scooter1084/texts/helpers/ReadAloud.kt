@@ -9,10 +9,15 @@ import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
- * Reads one text aloud with the phone's own voice engine (no internet needed).
+ * Reads one text aloud, with the voice built into the app or, if that is switched off or cannot
+ * run on this phone, the phone's own voice engine. Neither needs the internet.
  * It only ever speaks when the user taps "Read it": nothing is read automatically.
  */
 class ReadAloud(context: Context) {
+    private val app = context.applicationContext
+    private val choice = ReadItVoice(app)
+    private var builtInSpeaking = false
+    private var builtInTurn = 0
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     private var isReady = false
@@ -53,12 +58,33 @@ class ReadAloud(context: Context) {
 
     /** Reads [text] out loud. [done] is told whether it was read (false if the phone has no voice). */
     fun speak(text: String, done: (Boolean) -> Unit) {
+        val voice = choice.voice
+        if (voice != ReadItVoice.PHONE && BuiltInVoice.usable) {
+            stop()
+            isSpeaking = true
+            builtInSpeaking = true
+            val mine = ++builtInTurn
+            BuiltInVoice.speak(app, text, voice, choice.speedValue) { ok ->
+                val current = mine == builtInTurn
+                if (current) {
+                    builtInSpeaking = false
+                    isSpeaking = false
+                }
+                // if the built-in voice cannot run on this phone, the phone's own voice reads instead
+                if (!ok && current) speakWithPhoneVoice(text, done) else done(true)
+            }
+            return
+        }
+        speakWithPhoneVoice(text, done)
+    }
+
+    private fun speakWithPhoneVoice(text: String, done: (Boolean) -> Unit) {
         val tts = engine ?: return done(false)
         if (!isReady) {
             waiting = text to done
             return
         }
-        stop()
+        stopPhoneVoice()
         onDone = done
         val locale = Locale.getDefault()
         if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) tts.language = locale
@@ -67,6 +93,15 @@ class ReadAloud(context: Context) {
     }
 
     fun stop() {
+        if (builtInSpeaking) {
+            builtInSpeaking = false
+            builtInTurn++
+            BuiltInVoice.stop()
+        }
+        stopPhoneVoice()
+    }
+
+    private fun stopPhoneVoice() {
         waiting = null
         if (isSpeaking) engine?.stop()
         isSpeaking = false

@@ -765,7 +765,7 @@ if screen_has 'text="Hello again"' && tap 'text="Hello again"' && wait_for 'text
     sleep 1
     dump_ui "$OUT/current.xml" || true
     snap "read-it-reading"
-    if wait_for_gone "Reading this text" 30; then
+    if wait_for_gone "Reading this text" 90; then
         dump_ui "$OUT/current.xml" || true
         if screen_has "no reading voice"; then
             fail "Read it: the simulated phone has no reading voice"
@@ -773,7 +773,13 @@ if screen_has 'text="Hello again"' && tap 'text="Hello again"' && wait_for 'text
             pass "Read it reads the text and finishes"
         fi
     else
-        fail "Read it kept reading for over 30 seconds"
+        fail "Read it kept reading for over 90 seconds"
+    fi
+    adb logcat -d -s ScooterReadIt > "$OUT/read-it-voice.txt" 2>/dev/null || true
+    if grep -q "built-in voice: voice .* [1-9][0-9]* samples" "$OUT/read-it-voice.txt"; then
+        pass "Read it used the voice built into the app ($(grep -o 'first sound after [0-9-]* ms' "$OUT/read-it-voice.txt" | tail -1) on the simulator)"
+    else
+        fail "Read it did not use the built-in voice (see read-it-voice.txt)"
     fi
 else
     fail "tapping a text did not offer Read it"
@@ -985,6 +991,27 @@ if open_setting "Swipes on the chat list" && wait_for "Swipe a chat left to righ
     fi
 else
     fail "the Swipes screen did not open"
+fi
+
+# Settings > Read it voice: pick another voice and hear the sample
+if open_setting "Read it voice" && wait_for 'text="Try it"' 15; then
+    pass "the Read it voice screen opens"
+    if tap 'text="Luna"'; then
+        sleep 25
+        adb logcat -d -s ScooterReadIt > "$OUT/read-it-voice-pick.txt" 2>/dev/null || true
+        snap "read-it-voice-screen"
+        if grep -q "built-in voice: voice 3, .* [1-9][0-9]* samples" "$OUT/read-it-voice-pick.txt"; then
+            pass "picking a voice plays a sample in that voice"
+        else
+            fail "picking a voice did not play a sample (see read-it-voice-pick.txt)"
+        fi
+        tap 'text="Bella"' || true
+        sleep 2
+    else
+        fail "could not pick a voice"
+    fi
+else
+    fail "the Read it voice screen did not open"
 fi
 
 # Settings > Watch: the quick replies for the watch
