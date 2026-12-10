@@ -114,6 +114,7 @@ class SettingsActivity : SimpleActivity() {
         setupFilterSpam()
         setupAutoReply()
         setupSwipes()
+        setupWatch()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -215,6 +216,12 @@ class SettingsActivity : SimpleActivity() {
                         alertDialog.showKeyboard(input)
                     }
                 }
+        }
+    }
+
+    private fun setupWatch() = binding.apply {
+        settingsWatchHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, WatchActivity::class.java))
         }
     }
 

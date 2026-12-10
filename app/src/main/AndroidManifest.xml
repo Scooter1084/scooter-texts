@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
 
+    <!-- Scooter Texts never uses the internet. This also stops any library from adding the permission. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.WRITE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -162,6 +167,13 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.WatchActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/watch"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.SwipesActivity"
             android:configChanges="orientation"
             android:exported="false"
@@ -267,6 +279,19 @@
             android:name=".receivers.MarkAsReadReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- Answers the Scooter Texts watch app over the watch's own connection (no internet). -->
+        <service
+            android:name=".watch.WatchBridgeService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".receivers.DirectReplyReceiver"

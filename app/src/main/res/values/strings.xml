@@ -256,6 +256,25 @@
     <string name="voice_note_failed">Could not use the microphone</string>
     <!-- Auto-reply -->
     <string name="auto_reply">Auto-reply</string>
+    <string name="watch">Watch</string>
+    <string name="watch_quick_replies">Quick replies on your watch</string>
+    <string name="watch_quick_reply">Quick reply</string>
+    <string name="watch_add_quick_reply">Add a quick reply</string>
+    <string name="watch_quick_reply_empty">Nothing was typed, so nothing changed</string>
+    <string name="watch_quick_replies_note">These show up on your watch when you reply. Tapping one there still shows it to you first, with a Send button.</string>
+    <string name="watch_privacy_note">Your watch talks to this phone over its own connection, not the internet. Locked chats and the Spam folder never go to the watch.</string>
+    <string name="watch_photo">Photo</string>
+    <string name="watch_video">Video</string>
+    <string name="watch_voice_note">Voice note</string>
+    <string name="watch_attachment">Attachment</string>
+    <string-array name="watch_default_phrases">
+        <item>Yes</item>
+        <item>No</item>
+        <item>OK</item>
+        <item>On my way</item>
+        <item>Call you later</item>
+        <item>Thanks!</item>
+    </string-array>
     <string name="swipes">Swipes on the chat list</string>
     <string name="swipe_left_to_right">Swipe a chat left to right</string>
     <string name="swipe_right_to_left">Swipe a chat right to left</string>

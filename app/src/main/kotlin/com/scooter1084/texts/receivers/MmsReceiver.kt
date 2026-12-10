@@ -105,5 +105,6 @@ class MmsReceiver : MmsReceivedReceiver() {
         }
         refreshMessages()
         refreshConversations()
+        com.scooter1084.texts.watch.WatchLink.unreadChanged(context)
     }
 }

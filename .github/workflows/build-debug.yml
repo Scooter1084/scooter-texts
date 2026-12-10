@@ -29,14 +29,35 @@ jobs:
       - name: Set up Gradle (with caching for faster builds)
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Build the debug APK
+      - name: Build the phone app and the watch app
+        # Both are built in one go so they are signed the same way, which the phone-to-watch link needs.
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
-        run: ./gradlew assembleFossDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew assembleFossDebug :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
-      - name: Upload the APK
+      - name: Check that neither app asks for internet access
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          for apk in app/build/outputs/apk/foss/debug/*.apk wear/build/outputs/apk/debug/*.apk; do
+            echo "== $apk"
+            "$AAPT" dump permissions "$apk"
+            if "$AAPT" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
+              echo "::error::$apk asks for internet access"
+              exit 1
+            fi
+          done
+
+      - name: Upload the phone app
         uses: actions/upload-artifact@v5
         with:
           name: scooter-texts-debug
           path: app/build/outputs/apk/foss/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the watch app
+        uses: actions/upload-artifact@v5
+        with:
+          name: scooter-texts-watch-debug
+          path: wear/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

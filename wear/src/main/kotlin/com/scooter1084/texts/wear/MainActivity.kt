@@ -1,0 +1,494 @@
+package com.scooter1084.texts.wear
+
+import android.app.RemoteInput
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.text.format.DateUtils
+import android.view.inputmethod.EditorInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.CircularProgressIndicator
+import androidx.wear.compose.material.Colors
+import androidx.wear.compose.material.CompactChip
+import androidx.wear.compose.material.ListHeader
+import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.PositionIndicator
+import androidx.wear.compose.material.Scaffold
+import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.TimeText
+import androidx.wear.compose.material.Vignette
+import androidx.wear.compose.material.VignettePosition
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import androidx.wear.input.RemoteInputIntentHelper
+import androidx.wear.input.wearableExtender
+import kotlinx.coroutines.delay
+
+private val Orange = Color(0xFFFF7B1C)
+private val OrangeDark = Color(0xFFB8520A)
+private val Surface = Color(0xFF2B2420)
+private const val KEY_TEXT = "text"
+private const val MILLIS = 1000L
+
+private object Screens {
+    const val CHATS = "chats"
+    const val THREAD = "thread"
+    const val REPLY = "reply"
+    const val CONFIRM = "confirm"
+    const val NEW = "new"
+    val all = setOf(CHATS, THREAD, REPLY, CONFIRM, NEW)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // A test build can be opened with made-up chats, to look at the screens without a phone.
+        val isTestBuild = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val demo = isTestBuild && intent?.getBooleanExtra("demo", false) == true
+        val first = intent?.getStringExtra("screen")?.takeIf { demo && it in Screens.all } ?: Screens.CHATS
+        setContent { ScooterWatchApp(demo, first) }
+    }
+}
+
+@Composable
+private fun ScooterTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colors = Colors(
+            primary = Orange,
+            primaryVariant = OrangeDark,
+            secondary = Orange,
+            secondaryVariant = OrangeDark,
+            surface = Surface,
+            onPrimary = Color.Black,
+            onSecondary = Color.Black,
+        ),
+        content = content,
+    )
+}
+
+@Composable
+private fun ScooterWatchApp(demo: Boolean, first: String) {
+    val model: WatchModel = viewModel()
+    if (!model.started) model.start(demo)
+    val nav = rememberSwipeDismissableNavController()
+
+    ScooterTheme {
+        SwipeDismissableNavHost(navController = nav, startDestination = first) {
+            composable(Screens.CHATS) {
+                ChatsScreen(
+                    model = model,
+                    onOpen = {
+                        model.openThread(it)
+                        nav.navigate(Screens.THREAD)
+                    },
+                    onNew = {
+                        model.loadPeople("")
+                        nav.navigate(Screens.NEW)
+                    },
+                )
+            }
+            composable(Screens.THREAD) {
+                ThreadScreen(model) {
+                    model.startReply()
+                    nav.navigate(Screens.REPLY)
+                }
+            }
+            composable(Screens.REPLY) {
+                ReplyScreen(model) {
+                    model.draft = it
+                    nav.navigate(Screens.CONFIRM)
+                }
+            }
+            composable(Screens.CONFIRM) {
+                ConfirmScreen(
+                    model = model,
+                    onChange = { nav.popBackStack() },
+                    onDone = {
+                        val backTo = if (model.replyingInChat) Screens.THREAD else Screens.CHATS
+                        if (model.replyingInChat) model.reloadThread()
+                        if (!nav.popBackStack(backTo, inclusive = false)) nav.popBackStack()
+                    },
+                )
+            }
+            composable(Screens.NEW) {
+                NewTextScreen(model) {
+                    model.startNew(it)
+                    nav.navigate(Screens.REPLY)
+                }
+            }
+        }
+    }
+}
+
+/** A scrolling watch screen with the time on top and a scroll bar on the side. */
+@Composable
+private fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> Unit) {
+    val state = rememberScalingLazyListState()
+    if (scrollTo >= 0) {
+        LaunchedEffect(scrollTo) { state.scrollToItem(scrollTo) }
+    }
+    Scaffold(
+        timeText = { TimeText() },
+        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
+        positionIndicator = { PositionIndicator(scalingLazyListState = state) },
+    ) {
+        ScalingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = state,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text = text,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.body2,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun BigChip(label: String, primary: Boolean = false, second: String? = null, onClick: () -> Unit) {
+    val secondLabel: (@Composable RowScope.() -> Unit)? = if (second.isNullOrEmpty()) {
+        null
+    } else {
+        { Text(second, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+    Chip(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = if (primary) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        secondaryLabel = secondLabel,
+    )
+}
+
+/** What to show when something is loading or the phone can't be reached. Returns true if it drew something. */
+private fun ScalingLazyListScope.loadStatus(load: Load, loadingText: String, retry: () -> Unit): Boolean {
+    when (load) {
+        Load.LOADING -> item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                Note(loadingText)
+            }
+        }
+
+        Load.NO_PHONE, Load.FAILED -> {
+            item { Note(stringResource(if (load == Load.NO_PHONE) R.string.no_phone else R.string.failed)) }
+            item { BigChip(stringResource(R.string.try_again), primary = true, onClick = retry) }
+        }
+
+        Load.READY -> return false
+    }
+    return true
+}
+
+private fun timeAgo(seconds: Long): String = DateUtils.getRelativeTimeSpanString(
+    seconds * MILLIS,
+    System.currentTimeMillis(),
+    DateUtils.MINUTE_IN_MILLIS,
+    DateUtils.FORMAT_ABBREV_ALL,
+).toString()
+
+// ------------------------------------------------------------------ chats
+
+@Composable
+private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> Unit) {
+    LaunchedEffect(Unit) { model.loadChats() }
+    WatchList {
+        item { ListHeader { Text(stringResource(R.string.app_name), color = Orange) } }
+        item { BigChip(stringResource(R.string.new_text), primary = true, onClick = onNew) }
+        val showedStatus = if (model.chats.isEmpty() || model.chatsLoad != Load.LOADING) {
+            loadStatus(model.chatsLoad, "") { model.loadChats() }
+        } else {
+            false
+        }
+        if (!showedStatus && model.chats.isEmpty()) item { Note(stringResource(R.string.no_chats)) }
+        items(model.chats, key = { it.id }) { chat ->
+            Chip(
+                onClick = { onOpen(chat) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ChipDefaults.secondaryChipColors(),
+                label = {
+                    Text(
+                        text = chat.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
+                        color = if (chat.unread) Orange else Color.White,
+                    )
+                },
+                secondaryLabel = { Text(chat.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ one chat
+
+@Composable
+private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
+    val chat = model.openChat
+    val context = LocalContext.current
+    val speaker = remember { Speaker(context) }
+    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+    var picked by remember { mutableStateOf<Long?>(null) }
+    val messages = model.messages
+
+    // header + texts + the reply button: start at the newest text
+    WatchList(scrollTo = if (messages.isEmpty()) -1 else messages.size) {
+        item { ListHeader { Text(chat?.title.orEmpty(), color = Orange, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+        if (model.threadLocked) {
+            item { Note(stringResource(R.string.locked_on_watch)) }
+            return@WatchList
+        }
+        if (loadStatus(model.threadLoad, "") { model.reloadThread() }) return@WatchList
+        if (messages.isEmpty()) item { Note(stringResource(R.string.no_texts)) }
+
+        items(messages, key = { it.id }) { message ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = if (message.mine) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (message.mine) Orange else Surface)
+                            .clickable { picked = if (picked == message.id) null else message.id }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        val ink = if (message.mine) Color.Black else Color.White
+                        if (message.sender.isNotEmpty()) {
+                            Text(message.sender, color = Orange, style = MaterialTheme.typography.caption2)
+                        }
+                        if (message.body.isNotEmpty()) Text(message.body, color = ink)
+                        if (message.extra.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.on_phone, message.extra),
+                                color = ink,
+                                style = MaterialTheme.typography.caption1,
+                            )
+                        }
+                        Text(timeAgo(message.date), color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.caption3)
+                    }
+                }
+                // "Read it" only shows after a text is tapped, and only reads when it is tapped too
+                if (picked == message.id && message.body.isNotBlank()) {
+                    CompactChip(
+                        onClick = { speaker.toggle(message.body) },
+                        label = {
+                            Text(stringResource(if (speaker.speaking == message.body) R.string.stop_reading else R.string.read_it))
+                        },
+                    )
+                    if (speaker.noVoice) Note(stringResource(R.string.no_voice))
+                }
+            }
+        }
+
+        item {
+            if (chat?.canReply == false) {
+                Note(stringResource(R.string.cannot_reply))
+            } else {
+                BigChip(stringResource(R.string.reply), primary = true, onClick = onReply)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ writing a text
+
+/** Opens the watch's voice typing or keyboard and hands back what was said or typed. */
+@Composable
+private fun rememberTextInput(onText: (String) -> Unit, onMissing: () -> Unit): Pair<() -> Unit, () -> Unit> {
+    val speakLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) onText(said.trim())
+    }
+    val typeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val typed = result.data?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(KEY_TEXT)?.toString() }
+        if (!typed.isNullOrBlank()) onText(typed.trim())
+    }
+    val speak: () -> Unit = {
+        try {
+            speakLauncher.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            )
+        } catch (_: ActivityNotFoundException) {
+            onMissing()
+        }
+    }
+    val type: () -> Unit = {
+        try {
+            val input = RemoteInput.Builder(KEY_TEXT)
+                .wearableExtender {
+                    setEmojisAllowed(true)
+                    setInputActionType(EditorInfo.IME_ACTION_DONE)
+                }
+                .build()
+            val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
+            RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
+            typeLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            onMissing()
+        }
+    }
+    return speak to type
+}
+
+@Composable
+private fun ReplyScreen(model: WatchModel, onText: (String) -> Unit) {
+    var missing by remember { mutableStateOf(false) }
+    val (speak, type) = rememberTextInput(onText) { missing = true }
+    WatchList {
+        item { ListHeader { Text(stringResource(R.string.to_person, model.targetName), color = Orange, maxLines = 1) } }
+        item { BigChip(stringResource(R.string.speak), primary = true, onClick = speak) }
+        item { BigChip(stringResource(R.string.type), onClick = type) }
+        if (missing) item { Note(stringResource(R.string.no_input)) }
+        if (model.phrases.isNotEmpty()) item { ListHeader { Text(stringResource(R.string.quick_replies)) } }
+        // a quick reply is never sent straight away: it goes to the next screen, which has the Send button
+        items(model.phrases) { phrase -> BigChip(phrase) { onText(phrase) } }
+    }
+}
+
+private enum class Stage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE }
+
+/** Shows the text before it goes. Nothing is sent without tapping Send here, and Undo stops it in time. */
+@Composable
+private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () -> Unit) {
+    var stage by remember { mutableStateOf(Stage.REVIEW) }
+    var left by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(stage) {
+        when (stage) {
+            Stage.COUNTDOWN -> {
+                left = model.undoSeconds
+                while (left > 0) {
+                    delay(MILLIS)
+                    left--
+                }
+                stage = Stage.SENDING
+            }
+
+            Stage.SENDING -> stage = if (model.send()) Stage.SENT else Stage.NOT_SURE
+            Stage.SENT -> {
+                delay(MILLIS)
+                onDone()
+            }
+
+            else -> Unit
+        }
+    }
+
+    WatchList {
+        when (stage) {
+            Stage.REVIEW -> {
+                item { ListHeader { Text(stringResource(R.string.to_person, model.targetName), color = Orange, maxLines = 1) } }
+                item {
+                    Text(
+                        text = model.draft,
+                        color = Color.Black,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Orange)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+                item { BigChip(stringResource(R.string.send), primary = true) { stage = Stage.COUNTDOWN } }
+                item { BigChip(stringResource(R.string.change), onClick = onChange) }
+            }
+
+            Stage.COUNTDOWN -> {
+                item { Note(stringResource(R.string.sending_in, left)) }
+                item { BigChip(stringResource(R.string.undo), primary = true) { stage = Stage.REVIEW } }
+            }
+
+            Stage.SENDING -> item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    Note(stringResource(R.string.sending))
+                }
+            }
+
+            Stage.SENT -> item { Note(stringResource(R.string.sent)) }
+            Stage.NOT_SURE -> {
+                item { Note(stringResource(R.string.not_sure_sent)) }
+                item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ a new text
+
+@Composable
+private fun NewTextScreen(model: WatchModel, onPick: (Person) -> Unit) {
+    var missing by remember { mutableStateOf(false) }
+    val (speak, type) = rememberTextInput({ model.loadPeople(it) }) { missing = true }
+    val query = model.peopleQuery
+    val digits = query.filter { it.isDigit() || it == '+' }
+    val finding = stringResource(R.string.finding_people)
+
+    WatchList {
+        item { ListHeader { Text(stringResource(R.string.find_person), color = Orange) } }
+        item { BigChip(stringResource(R.string.say_a_name), primary = true, onClick = speak) }
+        item { BigChip(stringResource(R.string.type_a_name), onClick = type) }
+        if (missing) item { Note(stringResource(R.string.no_input)) }
+        // a phone number that was typed in can be texted directly
+        if (digits.length >= 7 && digits.length >= query.count { !it.isWhitespace() } - 2) {
+            item { BigChip(stringResource(R.string.text_number, digits)) { onPick(Person("", digits)) } }
+        }
+        if (loadStatus(model.peopleLoad, finding) { model.loadPeople(query) }) return@WatchList
+        if (model.people.isEmpty()) item { Note(stringResource(R.string.no_people)) }
+        items(model.people) { person -> BigChip(person.name, second = person.number) { onPick(person) } }
+    }
+}

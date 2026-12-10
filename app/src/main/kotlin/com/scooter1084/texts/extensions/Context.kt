@@ -1,6 +1,7 @@
 package com.scooter1084.texts.extensions
 
 import android.annotation.SuppressLint
+import com.scooter1084.texts.watch.WatchLink
 import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -1067,6 +1068,7 @@ fun Context.markThreadMessagesRead(threadId: Long) {
 
     messagesDB.markThreadRead(threadId)
     conversationsDB.markRead(threadId)
+    WatchLink.unreadChanged(this)
 }
 
 fun Context.markThreadMessagesUnread(threadId: Long) {
@@ -1080,6 +1082,7 @@ fun Context.markThreadMessagesUnread(threadId: Long) {
         contentResolver.update(uri, contentValues, selection, selectionArgs)
     }
     conversationsDB.markUnread(threadId)
+    WatchLink.unreadChanged(this)
 } 
 
 @SuppressLint("NewApi")

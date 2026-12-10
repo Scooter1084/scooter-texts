@@ -1,0 +1,197 @@
+package com.scooter1084.texts.watch
+
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.WearableListenerService
+import org.fossify.commons.extensions.notificationManager
+import org.fossify.commons.helpers.SimpleContactsHelper
+import org.fossify.commons.models.SimpleContact
+import org.json.JSONArray
+import org.json.JSONObject
+import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.extensions.getAddresses
+import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.extensions.getThreadParticipants
+import com.scooter1084.texts.extensions.markThreadMessagesRead
+import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
+import com.scooter1084.texts.extensions.updateLastConversationMessage
+import com.scooter1084.texts.helpers.refreshConversations
+import com.scooter1084.texts.helpers.refreshMessages
+import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import com.scooter1084.texts.messaging.sendMessageCompat
+import com.scooter1084.texts.models.Conversation
+import com.scooter1084.texts.models.Message
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Answers the watch app. Only the Scooter Texts watch app paired with this phone can reach it
+ * (Wear OS only delivers between the same app, signed the same way, on paired devices).
+ * Locked chats and the Spam folder are never sent to the watch.
+ */
+class WatchBridgeService : WearableListenerService() {
+    private val executor = Executors.newSingleThreadExecutor()
+
+    override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
+        if (!path.startsWith(WatchLink.PATH_PREFIX)) return null
+        return Tasks.call(executor) {
+            val answer = try {
+                handle(path, String(request, Charsets.UTF_8))
+            } catch (e: Exception) {
+                failed(e.message ?: e.javaClass.simpleName)
+            }
+            answer.toString().toByteArray(Charsets.UTF_8)
+        }
+    }
+
+    private fun ok() = JSONObject().put("ok", true)
+
+    private fun failed(why: String) = JSONObject().put("ok", false).put("error", why)
+
+    private fun handle(path: String, body: String): JSONObject = when (path) {
+        WatchLink.PATH_CHATS -> chats()
+        WatchLink.PATH_THREAD -> thread(body.toLongOrNull() ?: 0L)
+        WatchLink.PATH_SEND -> send(JSONObject(body))
+        WatchLink.PATH_CONTACTS -> contacts(body)
+        else -> failed("unknown request")
+    }
+
+    private fun chats(): JSONObject {
+        val flags = chatFlags
+        val spam = flags.spamThreads
+        val locked = flags.lockedThreads
+        val pinned = config.pinnedConversations
+        val list = conversationsDB.getNonArchived()
+            .filterNot { it.threadId in spam }
+            .sortedWith(
+                compareByDescending<Conversation> { pinned.contains(it.threadId.toString()) }.thenByDescending { it.date }
+            )
+            .take(MAX_CHATS)
+
+        val chats = JSONArray()
+        list.forEach {
+            val isLocked = it.threadId in locked
+            chats.put(
+                JSONObject()
+                    .put("id", it.threadId)
+                    .put("title", it.title)
+                    .put("snippet", if (isLocked) getString(R.string.locked_chat) else it.snippet.take(MAX_SNIPPET))
+                    .put("date", it.date.toLong())
+                    .put("unread", !it.read)
+                    .put("locked", isLocked)
+                    .put("canReply", !isShortCodeWithLetters(it.phoneNumber))
+            )
+        }
+        return ok()
+            .put("chats", chats)
+            .put("phrases", JSONArray(WatchSettings(this).phrases))
+            .put("undo", config.undoSendSeconds)
+    }
+
+    /** The last texts of one chat. Opening a chat on the watch marks it read, like on the phone. */
+    private fun thread(threadId: Long): JSONObject {
+        if (threadId <= 0) return failed("no chat")
+        if (chatFlags.isLocked(threadId)) return ok().put("locked", true).put("messages", JSONArray())
+
+        val messages = JSONArray()
+        getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
+            .sortedBy { it.date }
+            .forEach {
+                messages.put(
+                    JSONObject()
+                        .put("id", it.id)
+                        .put("body", it.body)
+                        .put("mine", !it.isReceivedMessage())
+                        .put("date", it.date.toLong())
+                        .put("extra", attachmentName(it))
+                        .put("sender", if (it.isReceivedMessage() && it.participants.size > 1) it.senderName else "")
+                )
+            }
+
+        markThreadMessagesRead(threadId)
+        notificationManager.cancel(threadId.hashCode())
+        refreshMessages()
+        refreshConversations()
+        return ok().put("locked", false).put("messages", messages)
+    }
+
+    /** Photos and other attachments stay on the phone; the watch only says what is there. */
+    private fun attachmentName(message: Message): String {
+        val type = message.attachment?.attachments?.firstOrNull { !it.mimetype.startsWith("text/") }?.mimetype ?: return ""
+        return getString(
+            when {
+                type.startsWith("image/") -> R.string.watch_photo
+                type.startsWith("video/") -> R.string.watch_video
+                type.startsWith("audio/") -> R.string.watch_voice_note
+                else -> R.string.watch_attachment
+            }
+        )
+    }
+
+    /** Sends one text. The watch only asks for this after Send was tapped there and the Undo time passed. */
+    private fun send(json: JSONObject): JSONObject {
+        val text = json.optString("text").trim()
+        var threadId = json.optLong("thread")
+        if (text.isEmpty()) return failed("nothing to send")
+
+        val addresses = if (threadId > 0) {
+            if (chatFlags.isLocked(threadId)) return failed("locked")
+            getThreadParticipants(threadId, null).getAddresses()
+        } else {
+            listOf(json.optString("address").trim()).filter { it.isNotEmpty() }
+        }
+        if (addresses.isEmpty()) return failed("nobody to send to")
+
+        sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, null, emptyList())
+
+        if (threadId <= 0) threadId = getThreadId(addresses.toSet())
+        if (threadId > 0) {
+            getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
+            updateLastConversationMessage(threadId)
+        }
+        refreshMessages()
+        refreshConversations()
+        return ok().put("thread", threadId)
+    }
+
+    /** People to start a new text with. An empty search gives the first names in the address book. */
+    private fun contacts(query: String): JSONObject {
+        val wanted = query.trim()
+        val wantedDigits = wanted.filter { it.isDigit() }
+        val latch = CountDownLatch(1)
+        var found: List<SimpleContact> = emptyList()
+        SimpleContactsHelper(this).getAvailableContacts(false) {
+            found = it
+            latch.countDown()
+        }
+        latch.await(CONTACTS_WAIT_SECONDS, TimeUnit.SECONDS)
+
+        val people = JSONArray()
+        found.asSequence()
+            .filter { it.phoneNumbers.isNotEmpty() }
+            .filter { person ->
+                wanted.isEmpty() || person.name.contains(wanted, ignoreCase = true) ||
+                    (wantedDigits.length >= MIN_DIGITS && person.phoneNumbers.any { it.normalizedNumber.contains(wantedDigits) })
+            }
+            .distinctBy { it.name }
+            .sortedBy { it.name.lowercase() }
+            .take(MAX_CONTACTS)
+            .forEach { people.put(JSONObject().put("name", it.name).put("number", it.phoneNumbers.first().normalizedNumber)) }
+        return ok().put("contacts", people)
+    }
+
+    companion object {
+        private const val MAX_CHATS = 40
+        private const val MAX_MESSAGES = 30
+        private const val MAX_SNIPPET = 120
+        private const val MAX_CONTACTS = 40
+        private const val MIN_DIGITS = 3
+        private const val CONTACTS_WAIT_SECONDS = 10L
+    }
+}

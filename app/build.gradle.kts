@@ -142,6 +142,7 @@ detekt {
 dependencies {
     implementation(project(":commons"))
     implementation(libs.androidx.biometric.ktx)
+    implementation(libs.play.services.wearable)
     testImplementation(libs.junit)
     implementation(libs.eventbus)
     implementation(libs.indicator.fast.scroll)

@@ -145,6 +145,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         refreshMessages()
         refreshConversations()
+        com.scooter1084.texts.watch.WatchLink.unreadChanged(context)
         if (context.shouldTreatAsSpam(threadId, address, senderName, body)) {
             // spam stays quiet: it is kept in the Spam folder, with no notification
             refreshConversations()
