@@ -1101,7 +1101,7 @@ adb shell cmd notification cancel_all > /dev/null 2>&1 || true
 adb emu sms send "$FRIEND" "Bubble test" || true
 wait_for_notification "Bubble test" 45 || true
 adb shell dumpsys notification --noredact > "$OUT/notifications-bubble.txt" 2>&1 || true
-if grep -q -i "bubblemetadata" "$OUT/notifications-bubble.txt"; then
+if grep -q "isBubble=true" "$OUT/notifications-bubble.txt"; then
     pass "a text's notification can open the chat as a floating bubble"
 else
     fail "the notification has no chat bubble (see notifications-bubble.txt)"
