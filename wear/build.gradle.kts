@@ -8,8 +8,27 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+fun hasSigningVars(): Boolean {
+    return providers.environmentVariable("SIGNING_KEY_ALIAS").orNull != null
+            && providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull != null
+            && providers.environmentVariable("SIGNING_STORE_FILE").orNull != null
+            && providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull != null
+}
+
 android {
     namespace = "com.scooter1084.texts.wear"
+
+    // The same permanent key as the phone app: the two must be signed the same way to talk.
+    signingConfigs {
+        if (hasSigningVars()) {
+            register("permanent") {
+                keyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").get()
+                storeFile = file(providers.environmentVariable("SIGNING_STORE_FILE").get())
+                storePassword = providers.environmentVariable("SIGNING_STORE_PASSWORD").get()
+            }
+        }
+    }
     compileSdk = project.libs.versions.app.build.compileSDKVersion.get().toInt()
 
     defaultConfig {
@@ -27,6 +46,9 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            if (hasSigningVars()) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
         }
         release {
             isMinifyEnabled = false

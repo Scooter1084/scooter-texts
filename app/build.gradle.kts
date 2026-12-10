@@ -70,6 +70,11 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // With the permanent key, every build is signed the same way: updates install over the
+            // old app, and the phone and watch apps can talk to each other.
+            if (keystorePropertiesFile.exists() || hasSigningVars()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = true
