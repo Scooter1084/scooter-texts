@@ -67,6 +67,16 @@ wait_for() {
     return 1
 }
 
+# Waits until the given text is no longer on screen.
+wait_for_gone() {
+    local needle="$1" seconds="${2:-30}" i
+    for i in $(seq 1 "$seconds"); do
+        if dump_ui "$OUT/current.xml" && ! screen_has "$needle"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
 tap() {
     local pos
     pos=$(center_of "$OUT/current.xml" "$1") || return 1
@@ -719,6 +729,61 @@ if go_to_chat_list && wait_for "$VISITOR" 30 && tap "text=\"$VISITOR\"" && wait_
     fi
 else
     fail "the microphone button is not on the chat screen"
+fi
+check_no_freeze_or_crash "after voice notes"
+
+# ---------------------------------------------------------------- 12. Read it and voice note words
+log "Checking Read it"
+dump_ui "$OUT/current.xml" || true
+if screen_has 'text="Hello again"' && tap 'text="Hello again"' && wait_for 'text="Read it"' 8; then
+    pass "tapping a text offers Read it"
+    snap "read-it-offered"
+    tap 'text="Read it"' || true
+    sleep 1
+    dump_ui "$OUT/current.xml" || true
+    snap "read-it-reading"
+    if wait_for_gone "Reading this text" 30; then
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "no reading voice"; then
+            fail "Read it: the simulated phone has no reading voice"
+        else
+            pass "Read it reads the text and finishes"
+        fi
+    else
+        fail "Read it kept reading for over 30 seconds"
+    fi
+else
+    fail "tapping a text did not offer Read it"
+fi
+
+# nothing is read without a tap: a new text arriving in the open chat is not read
+adb emu sms send "$VISITOR" "Do not read me" || true
+sleep 6
+dump_ui "$OUT/current.xml" || true
+if screen_has "Reading this text"; then fail "a new text was read out without a tap"; else pass "a new text is not read out by itself"; fi
+
+log "Checking words from a voice note"
+dump_ui "$OUT/current.xml" || true
+if screen_has "$PKG:id/audio_attachment_holder" && tap "$PKG:id/thread_send_message"; then
+    sleep 12
+    dump_ui "$OUT/current.xml" || true
+    snap "voice-note-sent"
+    if tap 'text="Show words"'; then
+        sleep 2
+        if wait_for_gone "Listening to the voice note" 100; then
+            dump_ui "$OUT/current.xml" || true
+            snap "voice-note-words"
+            WORDS=$(grep -o "$PKG:id/thread_voice_words[^>]*" "$OUT/current.xml" | head -1)
+            log "voice note words result: $(echo "$WORDS" | grep -o 'text="[^"]*"' | head -1)"
+            pass "Show words finishes with an answer under the voice note"
+        else
+            fail "Show words was still listening after 100 seconds"
+        fi
+    else
+        fail "no Show words link under the sent voice note"
+    fi
+else
+    fail "could not send the recorded voice note"
 fi
 check_no_freeze_or_crash "at the end"
 

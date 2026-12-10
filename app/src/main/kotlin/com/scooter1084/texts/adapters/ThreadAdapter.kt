@@ -3,6 +3,10 @@ package com.scooter1084.texts.adapters
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.widget.TextView
+import org.fossify.commons.extensions.getProperTextColor
+import com.scooter1084.texts.helpers.Transcripts
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
@@ -111,6 +115,9 @@ class ThreadAdapter(
     /** Star, React, Copy code and Remind me later are handled by the chat screen. */
     var onMessageTool: ((menuId: Int, messages: List<Message>) -> Unit)? = null
 
+    /** Turns a voice note into words; the second part shows the result under the note. */
+    var onShowWords: ((audio: Uri, show: (String) -> Unit) -> Unit)? = null
+
     /** The small line under a bubble: its reactions and a star. */
     var badgeFor: (Message) -> String = { "" }
     var badgeVersion: () -> Int = { 0 }
@@ -122,6 +129,7 @@ class ThreadAdapter(
     private val maxChatBubbleWidth = (activity.usableScreenSize.x * 0.8f).toInt()
 
     companion object {
+        private const val WORDS_TEXT_SP = 15f
         private const val MAX_MEDIA_HEIGHT_RATIO = 3
         private const val SIM_BITS = 21
         private const val SIM_MASK = (1L shl SIM_BITS) - 1
@@ -621,6 +629,40 @@ class ThreadAdapter(
             )
         }.root
         parent.addView(audioView)
+        addShowWords(parent, attachment.getUri())
+    }
+
+    /** A small "Show words" link under a voice note. Words are only made when it is tapped, and kept after. */
+    private fun addShowWords(parent: LinearLayout, uri: Uri) {
+        if (onShowWords == null) return
+        val saved = Transcripts(activity).get(uri)
+        val primary = activity.getProperPrimaryColor()
+        val plain = activity.getProperTextColor()
+        val padding = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin)
+        val words = TextView(activity).apply {
+            id = R.id.thread_voice_words
+            setPadding(padding, padding / 2, padding, padding / 2)
+            textSize = WORDS_TEXT_SP
+            if (saved != null) {
+                text = saved
+                setTextColor(plain)
+            } else {
+                text = activity.getString(R.string.show_words)
+                setTextColor(primary)
+                typeface = Typeface.DEFAULT_BOLD
+                setOnClickListener {
+                    if (actModeCallback.isSelectable) return@setOnClickListener
+                    setOnClickListener(null)
+                    text = activity.getString(R.string.making_words)
+                    typeface = Typeface.DEFAULT
+                    onShowWords?.invoke(uri) { result ->
+                        text = result
+                        setTextColor(plain)
+                    }
+                }
+            }
+        }
+        parent.addView(words)
     }
 
     private fun setupVCardView(holder: ViewHolder, parent: LinearLayout, message: Message, attachment: Attachment) {

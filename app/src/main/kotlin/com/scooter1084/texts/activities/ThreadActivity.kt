@@ -13,7 +13,10 @@ import com.bumptech.glide.Glide
 import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
 import com.scooter1084.texts.helpers.ChatLock
+import com.scooter1084.texts.helpers.ReadAloud
+import com.scooter1084.texts.helpers.Transcripts
 import com.scooter1084.texts.helpers.VoiceRecorder
+import com.scooter1084.texts.helpers.VoiceTranscriber
 import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.Stars
@@ -223,6 +226,9 @@ import java.io.File
 class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
+    private var readItBar: Snackbar? = null
+    private var readAloud: ReadAloud? = null
+    private var voiceTranscriber: VoiceTranscriber? = null
     private var isUnlocking = false
     private val voiceRecorder by lazy { VoiceRecorder(applicationContext) }
     private var isChatShown = true
@@ -351,6 +357,7 @@ class ThreadActivity : SimpleActivity() {
         super.onPause()
         sendPendingMessageNow()
         stopVoiceNote(keep = false)
+        readAloud?.stop()
         if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
@@ -375,6 +382,9 @@ class ThreadActivity : SimpleActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        readAloud?.shutdown()
+        readAloud = null
+        voiceTranscriber?.cancel()
         bus?.unregister(this)
     }
 
@@ -653,6 +663,7 @@ class ThreadActivity : SimpleActivity() {
             binding.threadMessagesList.adapter = currAdapter
             currAdapter.updateLook(chatLooks.resolve(threadId), useChatPhoto = participants.size == 1)
             currAdapter.onMessageTool = { menuId, selected -> handleMessageTool(menuId, selected) }
+            currAdapter.onShowWords = { audio, show -> showWordsFor(audio, show) }
             currAdapter.badgeVersion = { badgeVersion }
             currAdapter.badgeFor = { message ->
                 listOfNotNull(
@@ -777,6 +788,7 @@ class ThreadActivity : SimpleActivity() {
     private fun handleItemClick(any: Any) {
         when {
             any is Message && any.isScheduled -> showScheduledMessageInfo(any)
+            any is Message && any.body.isNotBlank() -> offerReadIt(any)
             any is ThreadError -> {
                 binding.messageHolder.threadTypeMessage.setText(any.messageText)
                 messageToResend = any.messageId
@@ -1726,6 +1738,59 @@ class ThreadActivity : SimpleActivity() {
         sendMessage()
     }
 
+    // ------------------------------------------------------------------ Read it
+
+    /** Tapping a text offers to read it out loud. Nothing is ever read without this tap. */
+    private fun offerReadIt(message: Message) {
+        if (undoSendBar?.isShown == true) return
+        readItBar?.dismiss()
+        val bar = Snackbar.make(binding.threadCoordinator, R.string.read_it_hint, READ_IT_OFFER_MILLIS)
+        bar.anchorView = binding.messageHolder.root
+        bar.setAction(R.string.read_it) { readOut(message) }
+        readItBar = bar
+        bar.show()
+    }
+
+    private fun readOut(message: Message) {
+        val voice = readAloud ?: ReadAloud(applicationContext).also { readAloud = it }
+        val bar = Snackbar.make(binding.threadCoordinator, R.string.reading_text, Snackbar.LENGTH_INDEFINITE)
+        bar.anchorView = binding.messageHolder.root
+        bar.setAction(R.string.stop_reading) { voice.stop() }
+        readItBar = bar
+        bar.show()
+        voice.speak(message.body) { wasRead ->
+            if (isDestroyed) return@speak
+            if (readItBar === bar) bar.dismiss()
+            if (!wasRead) {
+                val problem = Snackbar.make(binding.threadCoordinator, R.string.no_reading_voice, Snackbar.LENGTH_LONG)
+                problem.anchorView = binding.messageHolder.root
+                readItBar = problem
+                problem.show()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ words from voice notes
+
+    private fun showWordsFor(audio: Uri, show: (String) -> Unit) {
+        val transcriber = voiceTranscriber ?: VoiceTranscriber(applicationContext).also { voiceTranscriber = it }
+        transcriber.transcribe(audio) { result ->
+            when (result) {
+                is VoiceTranscriber.Result.Words -> {
+                    Transcripts(this).put(audio, result.text)
+                    show(result.text)
+                }
+
+                VoiceTranscriber.Result.NoSpeech -> show(getString(R.string.no_words))
+                VoiceTranscriber.Result.NotAvailable -> show(getString(R.string.words_not_available))
+                VoiceTranscriber.Result.Failed -> show(getString(R.string.words_failed))
+                VoiceTranscriber.Result.NeedsPermission -> handlePermission(PERMISSION_RECORD_AUDIO) { granted ->
+                    if (granted) showWordsFor(audio, show) else show(getString(R.string.words_failed))
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ voice notes
 
     /** Hold the microphone to record, let go to attach the voice note, slide away to throw it away. */
@@ -2554,6 +2619,7 @@ class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        private const val READ_IT_OFFER_MILLIS = 6000
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val VOICE_TICK_MILLIS = 500L
         private const val SECONDS_IN_MINUTE = 60
