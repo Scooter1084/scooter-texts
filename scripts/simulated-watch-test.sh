@@ -94,10 +94,18 @@ open_screen chats
 if wait_for "Mom" 30; then pass "the chat list shows the chats"; else fail "the chat list did not show"; fi
 snap "chats"
 if screen_has "New text"; then pass "the chat list has a New text button"; else fail "no New text button on the chat list"; fi
+# the locked chat is further down the list
+adb shell input swipe 225 330 225 150 400
+sleep 2
+dump_ui || true
+snap "chats-lower"
 if screen_has "Locked chat"; then pass "a locked chat shows no text in the list"; else fail "the locked chat's row is missing"; fi
 still_running "chat list"
 
 # opening a chat from the list
+adb shell input swipe 225 150 225 330 400
+sleep 2
+dump_ui || true
 if tap_text "Mom" && wait_for "Dinner on Sunday?" 15 && wait_for "Reply" 5; then
     pass "tapping a chat opens it"
 else

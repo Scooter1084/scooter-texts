@@ -125,9 +125,9 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
 
     fun openThread(chat: Chat) {
         openChat = chat
-        messages = emptyList()
         threadLocked = chat.locked
         if (demo) return
+        messages = emptyList()
         if (chat.locked) {
             threadLoad = Load.READY
             return

@@ -304,7 +304,7 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (message.mine) Orange else Surface)
                             .clickable { picked = if (picked == message.id) null else message.id }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
                     ) {
                         val ink = if (message.mine) Color.Black else Color.White
                         if (message.sender.isNotEmpty()) {
