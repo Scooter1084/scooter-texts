@@ -79,16 +79,10 @@ class AutoReply(private val context: Context) {
             WHEN_HOURS -> {
                 val calendar = Calendar.getInstance().apply { timeInMillis = now }
                 val minute = calendar.get(Calendar.HOUR_OF_DAY) * MINUTES_IN_HOUR + calendar.get(Calendar.MINUTE)
-                val start = startMinutes
-                val end = endMinutes
-                if (start <= end) minute in start until end else minute >= start || minute < end
+                isWithinHours(minute, startMinutes, endMinutes)
             }
 
-            WHEN_DATES -> {
-                val from = fromDay
-                val until = untilDay
-                from > 0 && until > 0 && now >= from && now < until + MILLIS_IN_DAY
-            }
+            WHEN_DATES -> isWithinDays(now, fromDay, untilDay)
 
             else -> true
         }
@@ -156,6 +150,14 @@ class AutoReply(private val context: Context) {
         private const val MILLIS_IN_DAY = 24 * 60 * 60 * 1000L
         private const val MIN_PHONE_DIGITS = 7
         private const val COMPARE_DIGITS = 10
+
+        /** True when [minute] (after midnight) falls in the daily hours; an end before the start means overnight. */
+        fun isWithinHours(minute: Int, start: Int, end: Int): Boolean =
+            if (start <= end) minute in start until end else minute >= start || minute < end
+
+        /** True when [now] falls on or between the first and last chosen days. */
+        fun isWithinDays(now: Long, fromDay: Long, untilDay: Long): Boolean =
+            fromDay > 0 && untilDay > 0 && now >= fromDay && now < untilDay + MILLIS_IN_DAY
 
         fun digits(number: String) = number.filter { it.isDigit() }.takeLast(COMPARE_DIGITS)
 

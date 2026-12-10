@@ -31,7 +31,7 @@ jobs:
 
       - name: Build the debug APK
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
-        run: ./gradlew assembleFossDebug --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew assembleFossDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v5
