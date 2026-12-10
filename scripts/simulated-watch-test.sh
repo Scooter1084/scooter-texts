@@ -90,6 +90,10 @@ adb shell settings put system screen_off_timeout 1800000 || true
 sleep 20
 
 # ---------------------------------------------------------------- chat list
+# The simulated watch shows its own "charging" screen over the first app opened after it starts,
+# so open the app once, let that pass, and then open it for real.
+open_screen chats
+sleep 15
 open_screen chats
 if wait_for "Mom" 30; then pass "the chat list shows the chats"; else fail "the chat list did not show"; fi
 snap "chats"
