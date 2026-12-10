@@ -76,14 +76,15 @@
             android:parentActivityName=".activities.MainActivity"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- one chat in a floating chat bubble -->
+        <!-- one chat in a pop-up window, opened from its notification -->
         <activity
-            android:name=".activities.BubbleChatActivity"
-            android:allowEmbedded="true"
-            android:documentLaunchMode="always"
+            android:name=".activities.PopupChatActivity"
+            android:excludeFromRecents="true"
             android:exported="false"
-            android:label="@string/chat_bubble"
-            android:resizeableActivity="true"
+            android:label="@string/chat_look_this_chat"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/PopupChatTheme"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

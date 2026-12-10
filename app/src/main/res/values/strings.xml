@@ -343,9 +343,8 @@
     <string name="show_the_recycle_bin">Recycle bin</string>
     <string name="text_pills_title">What would you like to do with this text?</string>
     <string name="remove_person_confirm">Take %s off the list? They will get the away message again.</string>
-    <string name="chat_bubble">Chat bubble</string>
-    <string name="chat_bubbles">Chat bubbles</string>
-    <string name="chat_bubbles_detail">Let chats pop up in a small floating window. On Samsung also pick Bubbles under Floating notifications.</string>
+    <string name="open_in_popup">Open texts in a pop-up window</string>
+    <string name="open_in_popup_detail">Tapping a notification shows the chat over what you\'re doing. It closes after you send, or swipe its title away.</string>
     <!-- Chat look, as pill cards -->
     <string name="more_colors">More…</string>
     <string name="chat_look_themes">🎨  One-tap themes</string>

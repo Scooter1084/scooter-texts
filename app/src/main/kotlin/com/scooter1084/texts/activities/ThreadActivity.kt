@@ -227,22 +227,53 @@ import org.joda.time.DateTime
 import java.io.File
 
 open class ThreadActivity : SimpleActivity() {
-    /** True when this chat is shown in a floating chat bubble (see [BubbleChatActivity]). */
-    protected open val isBubble = false
+    /** True when this chat is shown in a pop-up window (see [PopupChatActivity]). */
+    protected open val isPopup = false
 
-    /** Clears this chat's notification. In a bubble it stays, because clearing it closes the bubble. */
     private fun cancelChatNotification() {
-        if (!isBubble) notificationManager.cancel(threadId.hashCode())
+        notificationManager.cancel(threadId.hashCode())
     }
 
-    /** After a text has gone out from a bubble, the bubble closes by itself a moment later. */
-    private fun closeBubbleAfterSending() {
-        if (!isBubble) return
+    /** After a text has gone out from the pop-up, the pop-up closes by itself a moment later. */
+    private fun closePopupAfterSending() {
+        if (!isPopup) return
         binding.root.postDelayed({
-            if (isDestroyed || pendingSend != null) return@postDelayed
-            notificationManager.cancel(threadId.hashCode())
+            if (isDestroyed || isFinishing || pendingSend != null) return@postDelayed
             finish()
-        }, BUBBLE_CLOSE_DELAY_MILLIS)
+        }, POPUP_CLOSE_DELAY_MILLIS)
+    }
+
+    /**
+     * Makes the pop-up a rounded window in the middle of the screen, with what was there before
+     * dimmed behind it. A quick swipe on its title bar, in any direction, closes it.
+     */
+    private fun setupPopupWindow() {
+        val metrics = resources.displayMetrics
+        val radius = POPUP_RADIUS_DP * metrics.density
+        val shape = GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(getProperBackgroundColor())
+        }
+        window.setLayout((metrics.widthPixels * POPUP_WIDTH).toInt(), (metrics.heightPixels * POPUP_HEIGHT).toInt())
+        window.setGravity(Gravity.CENTER)
+        window.setBackgroundDrawable(shape)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(POPUP_DIM)
+        binding.root.clipToOutline = true
+
+        val minFling = POPUP_FLING_DP * metrics.density
+        val swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (kotlin.math.abs(velocityX) < minFling && kotlin.math.abs(velocityY) < minFling) return false
+                finish()
+                return true
+            }
+        })
+        binding.threadToolbar.setOnTouchListener { _, event ->
+            swipe.onTouchEvent(event)
+            false
+        }
     }
 
     private var threadId = 0L
@@ -313,6 +344,7 @@ open class ThreadActivity : SimpleActivity() {
         )
         setupMessagingEdgeToEdge()
         setupMaterialScrollListener(null, binding.threadAppbar)
+        if (isPopup) setupPopupWindow()
 
         val extras = intent.extras
         if (extras == null) {
@@ -2246,7 +2278,7 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
             clearCurrentMessage()
-            closeBubbleAfterSending()
+            closePopupAfterSending()
 
         } catch (e: Exception) {
             showErrorToast(e)
@@ -2779,7 +2811,12 @@ open class ThreadActivity : SimpleActivity() {
 
     companion object {
         private const val SHEET_RADIUS_DP = 28
-        private const val BUBBLE_CLOSE_DELAY_MILLIS = 900L
+        private const val POPUP_CLOSE_DELAY_MILLIS = 900L
+        private const val POPUP_RADIUS_DP = 28
+        private const val POPUP_WIDTH = 0.94f
+        private const val POPUP_HEIGHT = 0.8f
+        private const val POPUP_DIM = 0.45f
+        private const val POPUP_FLING_DP = 600
         private const val SHEET_PADDING_DP = 16
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val LOCKED_BUTTON_ALPHA = 0.4f

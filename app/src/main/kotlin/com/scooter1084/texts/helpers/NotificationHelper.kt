@@ -22,8 +22,7 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.ThreadActivity
-import com.scooter1084.texts.activities.BubbleChatActivity
-import android.os.Build
+import com.scooter1084.texts.activities.PopupChatActivity
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
@@ -41,26 +40,6 @@ class NotificationHelper(private val context: Context) {
         .build()
 
     @SuppressLint("NewApi")
-    /**
-     * The floating bubble for one chat (Android 11 and newer). It opens the chat in a small window.
-     * Whether a chat really bubbles is up to the phone's bubble setting for this app.
-     */
-    private fun chatBubble(threadId: Long, notificationId: Int): NotificationCompat.BubbleMetadata? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val intent = Intent(context, BubbleChatActivity::class.java).apply {
-            putExtra(THREAD_ID, threadId)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId + BUBBLE_REQUEST_OFFSET,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        )
-        return NotificationCompat.BubbleMetadata.Builder(pendingIntent, IconCompat.createWithResource(context, R.mipmap.ic_launcher))
-            .setDesiredHeight(BUBBLE_HEIGHT_DP)
-            .build()
-    }
-
     fun showMessageNotification(
         messageId: Long,
         isMms: Boolean,
@@ -80,7 +59,9 @@ class NotificationHelper(private val context: Context) {
         }
 
         val notificationId = threadId.hashCode()
-        val contentIntent = Intent(context, ThreadActivity::class.java).apply {
+        // tapping the notification opens the chat in a pop-up window, unless that is switched off
+        val chatScreen = if (context.config.openTextsInPopup) PopupChatActivity::class.java else ThreadActivity::class.java
+        val contentIntent = Intent(context, chatScreen).apply {
             putExtra(THREAD_ID, threadId)
         }
         val contentPendingIntent =
@@ -189,8 +170,6 @@ class NotificationHelper(private val context: Context) {
             color = context.getProperPrimaryColor()
             if (statusBarIcon != null) setSmallIcon(statusBarIcon) else setSmallIcon(R.drawable.ic_messenger)
             setContentIntent(contentPendingIntent)
-            // lets Android show this chat as a floating bubble, when bubbles are allowed for it
-            chatBubble(threadId, notificationId)?.let { setBubbleMetadata(it) }
             priority = NotificationCompat.PRIORITY_MAX
             setDefaults(Notification.DEFAULT_LIGHTS)
             setCategory(Notification.CATEGORY_MESSAGE)
@@ -351,5 +330,3 @@ class NotificationHelper(private val context: Context) {
     }
 }
 
-private const val BUBBLE_REQUEST_OFFSET = 7_000_000
-private const val BUBBLE_HEIGHT_DP = 600

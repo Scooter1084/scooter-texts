@@ -1092,21 +1092,50 @@ else
 fi
 go_to_chat_list || true
 
-# ---------------------------------------------------------------- 16. chat bubbles
-log "Checking chat bubbles"
-adb shell cmd notification set_bubbles "$PKG" 1 > /dev/null 2>&1 || true
+# ---------------------------------------------------------------- 16. pop-up chat from a notification
+log "Checking the pop-up chat"
+resumed_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -1; }
 adb shell input keyevent KEYCODE_HOME
 sleep 1
 adb shell cmd notification cancel_all > /dev/null 2>&1 || true
-adb emu sms send "$FRIEND" "Bubble test" || true
-wait_for_notification "Bubble test" 45 || true
-adb shell dumpsys notification --noredact > "$OUT/notifications-bubble.txt" 2>&1 || true
-if grep -q "isBubble=true" "$OUT/notifications-bubble.txt"; then
-    pass "a text's notification can open the chat as a floating bubble"
+adb emu sms send "$FRIEND" "Popup test" || true
+wait_for_notification "Popup test" 45 || true
+open_shade
+if wait_for "Popup test" 10 && tap "Popup test"; then
+    sleep 4
+    resumed_screen > "$OUT/popup-resumed.txt"
+    if grep -q "PopupChatActivity" "$OUT/popup-resumed.txt"; then
+        pass "tapping a notification opens the chat in a pop-up window"
+        snap "popup-chat"
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "Popup test"; then pass "the pop-up shows the chat's texts"; else fail "the pop-up does not show the new text"; fi
+        tap "$PKG:id/thread_type_message" || true
+        sleep 1
+        adb shell input text "Popup%sreply"
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        tap "$PKG:id/thread_send_message" || true
+        sleep 12
+        adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-popup.txt" 2>&1 || true
+        if grep -F "body=Popup reply" "$OUT/sms-after-popup.txt" | grep -q "type=2"; then
+            pass "a text sent from the pop-up goes out"
+        else
+            fail "the text typed in the pop-up was not sent (see sms-after-popup.txt)"
+        fi
+        resumed_screen > "$OUT/popup-after-send.txt"
+        if grep -q "PopupChatActivity" "$OUT/popup-after-send.txt"; then
+            fail "the pop-up stayed open after the text went out"
+        else
+            pass "the pop-up closes by itself after the text goes out"
+        fi
+    else
+        fail "tapping the notification did not open the pop-up (see popup-resumed.txt)"
+        snap "no-popup"
+    fi
 else
-    fail "the notification has no chat bubble (see notifications-bubble.txt)"
+    fail "could not tap the notification to open the pop-up"
 fi
-snap "chat-bubble"
+close_shade || true
 go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
 

@@ -159,6 +159,11 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()
 
     /** Seconds a text waits before it is sent, so it can be taken back. 0 switches this off. */
+    /** Tapping a text's notification opens the chat in a pop-up window instead of the whole app. */
+    var openTextsInPopup: Boolean
+        get() = prefs.getBoolean("scooter_open_texts_in_popup", true)
+        set(value) = prefs.edit().putBoolean("scooter_open_texts_in_popup", value).apply()
+
     var undoSendSeconds: Int
         get() = prefs.getInt("scooter_undo_send_seconds", DEFAULT_UNDO_SEND_SECONDS)
         set(value) = prefs.edit().putInt("scooter_undo_send_seconds", value).apply()
