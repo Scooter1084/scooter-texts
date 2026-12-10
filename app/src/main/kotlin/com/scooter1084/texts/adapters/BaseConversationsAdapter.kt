@@ -25,6 +25,8 @@ import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.databinding.ItemConversationBinding
 import com.scooter1084.texts.extensions.chatLooks
+import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
 import com.scooter1084.texts.models.Conversation
@@ -161,7 +163,12 @@ abstract class BaseConversationsAdapter(
             }
 
             conversationBodyShort.apply {
-                text = smsDraft ?: conversation.snippet
+                // a locked chat keeps its last text out of the list
+                text = if (activity.chatFlags.isLocked(conversation.threadId)) {
+                    activity.getString(R.string.locked_chat)
+                } else {
+                    smsDraft ?: conversation.snippet
+                }
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 0.9f)
             }
 

@@ -141,6 +141,7 @@ detekt {
 
 dependencies {
     implementation(project(":commons"))
+    implementation(libs.androidx.biometric.ktx)
     implementation(libs.eventbus)
     implementation(libs.indicator.fast.scroll)
     implementation(libs.mmslib)

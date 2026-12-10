@@ -12,6 +12,7 @@ import android.graphics.Color
 import com.bumptech.glide.Glide
 import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
+import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.Stars
@@ -121,6 +122,8 @@ import com.scooter1084.texts.dialogs.InvalidNumberDialog
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.dialogs.ScheduleMessageDialog
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
+import org.fossify.commons.extensions.beInvisible
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
@@ -216,6 +219,8 @@ import java.io.File
 class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
+    private var isUnlocking = false
+    private var isChatShown = true
     private val starStore by lazy { Stars(applicationContext) }
 
     @Volatile
@@ -279,6 +284,10 @@ class ThreadActivity : SimpleActivity() {
         }
 
         threadId = intent.getLongExtra(THREAD_ID, 0L)
+        if (chatFlags.isLocked(threadId)) {
+            // a locked chat stays out of screenshots and the recent-apps preview
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         intent.getStringExtra(THREAD_TITLE)?.let {
             binding.threadToolbar.title = it
         }
@@ -304,6 +313,7 @@ class ThreadActivity : SimpleActivity() {
 
         isActivityVisible = true
         applyChatLook()
+        ensureUnlocked()
 
         notificationManager.cancel(threadId.hashCode())
 
@@ -335,6 +345,7 @@ class ThreadActivity : SimpleActivity() {
     override fun onPause() {
         super.onPause()
         sendPendingMessageNow()
+        if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
         isActivityVisible = false
@@ -388,6 +399,13 @@ class ThreadActivity : SimpleActivity() {
             findItem(R.id.block_number).title =
                 getString(org.fossify.commons.R.string.block_number)
             findItem(R.id.block_number).isVisible = !isRecycleBin
+
+            val flags = chatFlags
+            val canFlag = threadItems.isNotEmpty() && !isRecycleBin
+            findItem(R.id.lock_chat).isVisible = canFlag && !flags.isLocked(threadId)
+            findItem(R.id.unlock_chat).isVisible = canFlag && flags.isLocked(threadId)
+            findItem(R.id.move_to_spam).isVisible = canFlag && !flags.isSpam(threadId)
+            findItem(R.id.not_spam).isVisible = canFlag && flags.isSpam(threadId)
             findItem(R.id.dial_number).isVisible =
                 participants.size == 1 && !isSpecialNumber() && !isRecycleBin
             findItem(R.id.manage_people).isVisible = !isSpecialNumber() && !isRecycleBin
@@ -417,6 +435,10 @@ class ThreadActivity : SimpleActivity() {
             R.id.unarchive -> unarchiveConversation()
             R.id.rename_conversation -> renameConversation()
             R.id.chat_look -> launchChatLook(threadId)
+            R.id.lock_chat -> lockChat()
+            R.id.unlock_chat -> removeChatLock()
+            R.id.move_to_spam -> setSpam(true)
+            R.id.not_spam -> setSpam(false)
             R.id.photos_and_links -> launchChatGallery(threadId)
             R.id.conversation_details -> launchConversationDetails(threadId)
             R.id.add_number_to_contact -> addNumberToContact()
@@ -1694,6 +1716,67 @@ class ThreadActivity : SimpleActivity() {
         undoSendBar = null
         bar.dismiss()
         sendMessage()
+    }
+
+    // ------------------------------------------------------------------ locked chats and spam
+
+    /** A locked chat stays hidden until the phone's fingerprint or screen-lock check passes. */
+    private fun ensureUnlocked() {
+        if (isUnlocking) return
+        if (!chatFlags.isLocked(threadId) || ChatLock.wasJustUnlocked(threadId)) {
+            isChatShown = true
+            binding.threadCoordinator.beVisible()
+            return
+        }
+
+        isUnlocking = true
+        isChatShown = false
+        binding.threadCoordinator.beInvisible()
+        ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+            isUnlocking = false
+            if (unlocked) {
+                ChatLock.markUnlocked(threadId)
+                isChatShown = true
+                binding.threadCoordinator.beVisible()
+            } else {
+                finish()
+            }
+        }
+    }
+
+    private fun lockChat() {
+        if (!ChatLock.canLock(this)) {
+            toast(R.string.set_screen_lock_first, Toast.LENGTH_LONG)
+            return
+        }
+        chatFlags.setLocked(threadId, true)
+        ChatLock.markUnlocked(threadId)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        notificationManager.cancel(threadId.hashCode())
+        toast(R.string.chat_locked)
+        refreshMenuItems()
+    }
+
+    private fun removeChatLock() {
+        ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+            if (unlocked) {
+                chatFlags.setLocked(threadId, false)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                refreshMenuItems()
+            }
+        }
+    }
+
+    private fun setSpam(spam: Boolean) {
+        chatFlags.setSpam(threadId, spam)
+        bus?.post(Events.RefreshConversations())
+        if (spam) {
+            notificationManager.cancel(threadId.hashCode())
+            toast(R.string.moved_to_spam)
+            finish()
+        } else {
+            refreshMenuItems()
+        }
     }
 
     // ------------------------------------------------------------------ tools on a held text

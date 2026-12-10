@@ -173,6 +173,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("scooter_auto_copy_codes", true)
         set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()
 
+    /** Texts from strangers that look like junk go to the Spam folder without a notification. */
+    var filterSpam: Boolean
+        get() = prefs.getBoolean("scooter_filter_spam", true)
+        set(value) = prefs.edit().putBoolean("scooter_filter_spam", value).apply()
+
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)
         set(value) = prefs.edit().putInt("scooter_whats_new_seen_version", value).apply()

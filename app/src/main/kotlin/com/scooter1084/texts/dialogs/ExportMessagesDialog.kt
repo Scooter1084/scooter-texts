@@ -20,6 +20,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.databinding.DialogExportMessagesBinding
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.helpers.BackupCrypto
 import com.scooter1084.texts.helpers.MessagesReader
 
 class ExportMessagesDialog(
@@ -99,10 +100,12 @@ class ExportMessagesDialog(
                         return@getMessagesToExport
                     }
                     val json = Json { encodeDefaults = true }
-                    activity.contentResolver.openOutputStream(uri)!!.buffered()
-                        .use { outputStream ->
-                            json.encodeToStream(messagesToExport, outputStream)
-                        }
+                    val password = binding.exportMessagesPassword.text?.toString().orEmpty()
+                    val file = activity.contentResolver.openOutputStream(uri)!!.buffered()
+                    val target = if (password.isEmpty()) file else BackupCrypto.encrypt(file, password).buffered()
+                    target.use { outputStream ->
+                        json.encodeToStream(messagesToExport, outputStream)
+                    }
                     success = true
                     activity.toast(org.fossify.commons.R.string.exporting_successful)
                 }

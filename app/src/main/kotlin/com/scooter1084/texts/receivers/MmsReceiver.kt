@@ -18,6 +18,7 @@ import com.scooter1084.texts.extensions.getLatestMMS
 import com.scooter1084.texts.extensions.getNameFromAddress
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.shouldUnarchive
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
@@ -82,7 +83,7 @@ class MmsReceiver : MmsReceivedReceiver() {
             context.getNameFromAddress(address, it)
         }
 
-        context.showReceivedMessageNotification(
+        if (!context.chatFlags.isSpam(mms.threadId)) context.showReceivedMessageNotification(
             messageId = mms.id,
             isMms = true,
             address = address,

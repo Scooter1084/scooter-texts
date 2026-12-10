@@ -54,7 +54,9 @@ import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databases.MessagesDatabase
 import com.scooter1084.texts.helpers.AttachmentUtils.parseAttachmentNames
+import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.ChatLooks
+import com.scooter1084.texts.helpers.SpamFilter
 import com.scooter1084.texts.helpers.Config
 import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.Stars
@@ -94,6 +96,29 @@ val Context.chatLooks: ChatLooks
 
 val Context.stars: Stars
     get() = Stars(applicationContext)
+
+val Context.chatFlags: ChatFlags
+    get() = ChatFlags(applicationContext)
+
+/**
+ * True when a text that just arrived belongs in the Spam folder: its chat is already there,
+ * or the spam setting is on and the text looks like junk from a stranger (the chat is then moved there).
+ */
+fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: String, body: String): Boolean {
+    val flags = chatFlags
+    if (flags.isSpam(threadId)) return true
+    if (!config.filterSpam) return false
+    val userHasTextedThem = try {
+        val selection = "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} = ?"
+        val args = arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_SENT.toString())
+        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms._ID), selection, args, null)?.use { it.count > 0 } ?: false
+    } catch (_: Exception) {
+        true
+    }
+    val isSpam = SpamFilter.looksLikeSpam(body, senderIsContact = senderName != address, userHasTextedThem = userHasTextedThem)
+    if (isSpam) flags.setSpam(threadId, true)
+    return isSpam
+}
 
 fun Context.getMessagesDB() = MessagesDatabase.getInstance(this)
 
@@ -877,6 +902,7 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 fun Context.deleteConversation(threadId: Long) {
     chatLooks.forgetThread(threadId)
     stars.forgetThread(threadId)
+    chatFlags.forgetThread(threadId)
     NotificationLooks(applicationContext).forgetThread(threadId)
     var uri = Sms.CONTENT_URI
     val selection = "${Sms.THREAD_ID} = ?"

@@ -109,6 +109,21 @@
             </androidx.constraintlayout.widget.ConstraintLayout>
 
             <RelativeLayout
+                android:id="@+id/settings_filter_spam_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/settings_filter_spam"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_spam" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/settings_auto_copy_codes_holder"
                 style="@style/SettingsHolderSwitchStyle"
                 android:layout_width="match_parent"

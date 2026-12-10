@@ -1,6 +1,7 @@
 package com.scooter1084.texts.helpers
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager.IMPORTANCE_HIGH
@@ -126,7 +127,12 @@ class NotificationHelper(private val context: Context) {
         val notificationLooks = NotificationLooks(context)
         val notificationLook = notificationLooks.resolve(threadId)
         val statusBarIcon = notificationLooks.statusBarIcon(notificationLook, threadId, sender ?: address)
-        val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false
+        // a locked chat never shows its text; "hide on lock screen" hides it while the phone is locked
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val hideText = ChatFlags(context).isLocked(threadId) ||
+            (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
+        val shownBody = if (hideText) context.getString(R.string.new_message) else body
+        val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false && !hideText
         val largeIcon = (if (showPhoto) bitmap else null)
             ?: notificationLooks.roundPicture(notificationLook, threadId)
             ?: (if (isMms) null else bitmap)
@@ -140,7 +146,7 @@ class NotificationHelper(private val context: Context) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
                     val personPicture = notificationLooks.roundPicture(notificationLook, threadId)
-                    setStyle(getMessagesStyle(address, body, notificationId, sender, personPicture))
+                    setStyle(getMessagesStyle(address, shownBody, notificationId, sender, personPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {
@@ -148,7 +154,7 @@ class NotificationHelper(private val context: Context) {
                     setLargeIcon(largeIcon)
                     val summaryText = context.getString(R.string.new_message)
                     setStyle(
-                        NotificationCompat.BigTextStyle().setSummaryText(summaryText).bigText(body)
+                        NotificationCompat.BigTextStyle().setSummaryText(summaryText).bigText(shownBody)
                     )
                 }
             }
@@ -175,7 +181,7 @@ class NotificationHelper(private val context: Context) {
         )
             .setChannelId(notificationChannelId)
         // a sign-in code gets its own button, so it can be pasted without opening the text
-        VerificationCodes.find(body)?.let { code ->
+        VerificationCodes.find(if (hideText) "" else body)?.let { code ->
             val copyIntent = Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.CODE, code)
             val copyPendingIntent = PendingIntent.getBroadcast(
                 context,

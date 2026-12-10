@@ -365,6 +365,12 @@ class ChatLookActivity : SimpleActivity() {
             ownNotificationLook = ownNotificationLook.copy(photoPreviews = !previews)
         }
 
+        val hidden = shown.hideOnLockScreen == true
+        val hiddenLabel = getString(if (hidden) R.string.setting_on else R.string.setting_off)
+        row(getString(R.string.hide_on_lock_screen, hiddenLabel)) {
+            ownNotificationLook = ownNotificationLook.copy(hideOnLockScreen = !hidden)
+        }
+
         if (!own.isEmpty()) {
             val reset = if (isForAllChats) R.string.reset_notifications_all else R.string.reset_notifications_this
             row(getString(reset)) { ownNotificationLook = NotificationLook() }

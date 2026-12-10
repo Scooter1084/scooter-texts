@@ -55,6 +55,7 @@ import com.scooter1084.texts.databinding.ActivityMainBinding
 import com.scooter1084.texts.extensions.checkAndDeleteOldRecycleBinMessages
 import com.scooter1084.texts.extensions.clearAllMessagesIfNeeded
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.getConversations
@@ -177,6 +178,7 @@ class MainActivity : SimpleActivity() {
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.starred_texts -> startActivity(Intent(this, StarredTextsActivity::class.java))
+                R.id.spam_folder -> startActivity(Intent(this, SpamActivity::class.java))
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
                 R.id.settings -> launchSettings()
@@ -404,9 +406,12 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun setupConversations(
-        conversations: ArrayList<Conversation>,
+        allConversations: ArrayList<Conversation>,
         cached: Boolean = false,
     ) {
+        // chats in the Spam folder are kept out of the main list
+        val spamThreads = chatFlags.spamThreads
+        val conversations = ArrayList(allConversations.filterNot { it.threadId in spamThreads })
         val sortedConversations = conversations
             .sortedWith(
                 compareByDescending<Conversation> {

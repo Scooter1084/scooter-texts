@@ -161,6 +161,13 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.SpamActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/spam_folder"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
             android:name=".activities.StarredTextsActivity"
             android:configChanges="orientation"
             android:exported="false"

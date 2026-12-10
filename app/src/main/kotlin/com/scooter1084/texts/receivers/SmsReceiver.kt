@@ -20,6 +20,7 @@ import com.scooter1084.texts.extensions.insertNewSMS
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.shouldUnarchive
+import com.scooter1084.texts.extensions.shouldTreatAsSpam
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
@@ -143,6 +144,11 @@ class SmsReceiver : BroadcastReceiver() {
 
         refreshMessages()
         refreshConversations()
+        if (context.shouldTreatAsSpam(threadId, address, senderName, body)) {
+            // spam stays quiet: it is kept in the Spam folder, with no notification
+            refreshConversations()
+            return
+        }
         context.showReceivedMessageNotification(
             messageId = newMessageId,
             isMms = false,

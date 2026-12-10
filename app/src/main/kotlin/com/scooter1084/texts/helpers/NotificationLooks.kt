@@ -28,6 +28,7 @@ data class NotificationLook(
     val emoji: String? = null,
     val emojiColor: Int? = null,
     val photoPreviews: Boolean? = null,
+    val hideOnLockScreen: Boolean? = null,
 ) {
     fun isEmpty() = this == NotificationLook()
 
@@ -38,6 +39,7 @@ data class NotificationLook(
         emoji = emoji ?: other.emoji,
         emojiColor = emojiColor ?: other.emojiColor,
         photoPreviews = photoPreviews ?: other.photoPreviews,
+        hideOnLockScreen = hideOnLockScreen ?: other.hideOnLockScreen,
     )
 
     fun toJson() = JSONObject().apply {
@@ -47,6 +49,7 @@ data class NotificationLook(
         emoji?.let { put("emoji", it) }
         emojiColor?.let { put("emojiColor", it) }
         photoPreviews?.let { put("photoPreviews", it) }
+        hideOnLockScreen?.let { put("hideOnLockScreen", it) }
     }
 
     companion object {
@@ -80,6 +83,7 @@ data class NotificationLook(
                 emoji = string("emoji"),
                 emojiColor = if (json.has("emojiColor")) json.optInt("emojiColor") else null,
                 photoPreviews = if (json.has("photoPreviews")) json.optBoolean("photoPreviews") else null,
+                hideOnLockScreen = if (json.has("hideOnLockScreen")) json.optBoolean("hideOnLockScreen") else null,
             )
         }
     }

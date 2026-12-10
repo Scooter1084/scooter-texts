@@ -111,6 +111,7 @@ class SettingsActivity : SimpleActivity() {
         setupUndoSend()
         setupQuickReactions()
         setupAutoCopyCodes()
+        setupFilterSpam()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -212,6 +213,14 @@ class SettingsActivity : SimpleActivity() {
                         alertDialog.showKeyboard(input)
                     }
                 }
+        }
+    }
+
+    private fun setupFilterSpam() = binding.apply {
+        settingsFilterSpam.isChecked = config.filterSpam
+        settingsFilterSpamHolder.setOnClickListener {
+            settingsFilterSpam.toggle()
+            config.filterSpam = settingsFilterSpam.isChecked
         }
     }
 

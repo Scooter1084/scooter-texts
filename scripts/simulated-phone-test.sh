@@ -515,6 +515,99 @@ fi
 open_shade
 snap "notification-with-chosen-icon"
 close_shade
+check_no_freeze_or_crash "after notifications"
+
+# ---------------------------------------------------------------- 9. spam folder and locked chats
+log "Checking the Spam folder"
+STRANGER="5550177"
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+adb emu sms send "$STRANGER" "You have won a prize! Claim now at http://win.example.com/x" || true
+sleep 12
+if notifications_show "won a prize"; then
+    fail "a junk text from a stranger raised a notification"
+else
+    pass "a junk text from a stranger raises no notification"
+fi
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+if wait_for "$FRIEND" 30; then
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "$STRANGER"; then fail "the junk text is in the main list"; else pass "the junk text is kept out of the main list"; fi
+    tap 'content-desc="More options"' || true
+    if wait_for 'text="Spam"' 8 && tap 'text="Spam"' && wait_for "$STRANGER" 15; then
+        pass "the junk text is in the Spam folder"
+    else
+        fail "the junk text is not in the Spam folder"
+    fi
+    snap "spam-folder"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+else
+    fail "could not open the app to check the Spam folder"
+fi
+
+log "Checking locked chats"
+adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
+sleep 2
+dump_ui "$OUT/current.xml" || true
+LOCKED=0
+if tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    tap 'content-desc="More options"' || true
+    if wait_for 'text="Lock this chat"' 8 && tap 'text="Lock this chat"'; then
+        sleep 2
+        adb shell input keyevent KEYCODE_BACK
+        sleep 1
+        adb shell input keyevent KEYCODE_BACK
+        if wait_for 'text="Locked chat"' 15; then
+            LOCKED=1
+            pass "a locked chat hides its last text in the chat list"
+        else
+            fail "the chat list still shows the locked chat's text"
+        fi
+        snap "locked-chat-in-list"
+    else
+        fail "could not find Lock this chat in the chat's menu"
+    fi
+else
+    fail "could not open the chat to lock it"
+fi
+
+if [ "$LOCKED" = 1 ]; then
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$FRIEND" "Secret words" || true
+    if wait_for_notification "$FRIEND" 45 && ! notifications_show "Secret words"; then
+        pass "a locked chat's notification does not show the text"
+    else
+        fail "a locked chat's notification showed the text (or never arrived)"
+    fi
+
+    # the lock does not ask again for a minute after the chat was open
+    sleep 62
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\""; then
+        sleep 4
+        dump_ui "$OUT/current.xml" || true
+        snap "locked-chat-asks"
+        if screen_has "Secret words" || screen_has "$INCOMING"; then
+            fail "a locked chat opened without asking for the phone's lock"
+        else
+            pass "a locked chat asks for the phone's lock before showing anything"
+        fi
+        adb shell input text 1234
+        adb shell input keyevent KEYCODE_ENTER
+        if wait_for "Secret words" 20; then
+            pass "the right PIN opens the locked chat"
+        else
+            fail "the locked chat did not open after the PIN"
+        fi
+        snap "locked-chat-opened"
+    else
+        fail "could not tap the locked chat"
+    fi
+fi
+adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

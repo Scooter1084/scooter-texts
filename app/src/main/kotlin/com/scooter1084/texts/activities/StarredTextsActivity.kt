@@ -14,6 +14,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.adapters.ScooterListAdapter
 import com.scooter1084.texts.adapters.ScooterListItem
 import com.scooter1084.texts.databinding.ActivityScooterListBinding
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.stars
 import com.scooter1084.texts.helpers.THREAD_ID
 
@@ -38,10 +39,15 @@ class StarredTextsActivity : SimpleActivity() {
     }
 
     private fun showStars() {
+        val locked = chatFlags.lockedThreads
         val items = stars.all().map { star ->
             val date = (star.date * MILLIS).formatDateOrTime(this, hideTimeOnOtherDays = true, showCurrentYear = false)
             ScooterListItem.Row(
-                title = star.body.ifEmpty { getString(R.string.photos_and_videos) },
+                title = if (star.threadId in locked) {
+                    getString(R.string.locked_chat)
+                } else {
+                    star.body.ifEmpty { getString(R.string.photos_and_videos) }
+                },
                 subtitle = "${star.who} · $date",
                 onClick = {
                     startActivity(Intent(this, ThreadActivity::class.java).putExtra(THREAD_ID, star.threadId))
