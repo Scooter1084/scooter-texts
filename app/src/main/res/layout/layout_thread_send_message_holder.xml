@@ -101,6 +101,19 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@+id/thread_type_message" />
 
+    <ImageView
+        android:id="@+id/thread_record_voice"
+        android:layout_width="@dimen/normal_icon_size"
+        android:layout_height="@dimen/normal_icon_size"
+        android:alpha="0.9"
+        android:background="?selectableItemBackgroundBorderless"
+        android:contentDescription="@string/record_voice_note"
+        android:padding="@dimen/normal_margin"
+        android:src="@drawable/ic_mic_vector"
+        app:layout_constraintBottom_toBottomOf="@+id/thread_type_message"
+        app:layout_constraintStart_toEndOf="@+id/thread_add_attachment"
+        app:layout_constraintTop_toTopOf="@+id/thread_type_message" />
+
     <org.fossify.commons.views.MyEditText
         android:id="@+id/thread_type_message"
         android:layout_width="0dp"
@@ -115,7 +128,7 @@
         android:maxLines="8"
         app:layout_constraintBottom_toTopOf="@+id/attachment_picker_divider"
         app:layout_constraintEnd_toStartOf="@id/thread_select_sim_icon"
-        app:layout_constraintStart_toEndOf="@+id/thread_add_attachment" />
+        app:layout_constraintStart_toEndOf="@+id/thread_record_voice" />
 
     <ImageView
         android:id="@+id/thread_select_sim_icon"

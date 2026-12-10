@@ -234,6 +234,12 @@
     <string name="backup_password">Password (leave empty for none)</string>
     <string name="backup_password_needed">This backup has a password</string>
     <string name="wrong_backup_password">Wrong password</string>
+    <!-- Voice notes -->
+    <string name="record_voice_note">Hold to record a voice note</string>
+    <string name="recording_voice_note">Recording %s. Let go to finish, slide away to cancel.</string>
+    <string name="voice_note_too_short">Hold the microphone to record, let go when done</string>
+    <string name="voice_note_cancelled">Voice note thrown away</string>
+    <string name="voice_note_failed">Could not use the microphone</string>
     <!-- Auto-reply -->
     <string name="auto_reply">Auto-reply</string>
     <string name="auto_reply_switch">Reply for me</string>

@@ -8,7 +8,6 @@ import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.fossify.commons.extensions.adjustAlpha
@@ -99,21 +98,34 @@ class PillUi(private val context: Context) {
 
     /** A line of pills to pick one of. The chosen one is filled in. */
     fun choices(parent: ViewGroup, options: List<String>, selected: Int, onPick: (Int) -> Unit): View {
-        val line = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), dp(SMALL_GAP_DP))
+        val lines = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), 0)
         }
+        // pills that do not fit on a line move down to the next one, so none is ever cut off
+        val room = context.resources.displayMetrics.widthPixels - dp(SCREEN_SIDE_SPACE_DP)
+        var line: LinearLayout? = null
+        var used = 0
         options.forEachIndexed { index, option ->
             val chip = pill(option, selected = index == selected)
             chip.setOnClickListener { onPick(index) }
-            line.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(SMALL_GAP_DP) })
+            chip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            val width = chip.measuredWidth + dp(SMALL_GAP_DP)
+            val current = line
+            val target = if (current == null || used + width > room) {
+                used = 0
+                LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also {
+                    lines.addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(SMALL_GAP_DP) })
+                    line = it
+                }
+            } else {
+                current
+            }
+            used += width
+            target.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(SMALL_GAP_DP) })
         }
-        val scroller = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(line)
-        }
-        parent.addView(scroller, LinearLayout.LayoutParams(MATCH, WRAP))
-        return scroller
+        parent.addView(lines, LinearLayout.LayoutParams(MATCH, WRAP))
+        return lines
     }
 
     /** One pill. Filled with the app's colour when [selected], outlined otherwise. */
@@ -156,6 +168,7 @@ class PillUi(private val context: Context) {
         private const val ROW_PADDING_DP = 14
         private const val SECTION_GAP_DP = 18
         private const val SMALL_GAP_DP = 8
+        private const val SCREEN_SIDE_SPACE_DP = 76
         private const val ROW_MIN_HEIGHT_DP = 60
         private const val PILL_MIN_HEIGHT_DP = 44
         private const val PILL_PADDING_DP = 18

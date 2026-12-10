@@ -178,6 +178,7 @@ adb shell settings put global transition_animation_scale 0 || true
 adb shell settings put global animator_duration_scale 0 || true
 
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
@@ -688,6 +689,36 @@ if [ "$AUTO_ON" = 1 ]; then
     else
         fail "auto-reply answered a company sender"
     fi
+fi
+check_no_freeze_or_crash "after auto-reply"
+
+# ---------------------------------------------------------------- 11. voice notes
+log "Checking voice notes"
+if go_to_chat_list && wait_for "$VISITOR" 30 && tap "text=\"$VISITOR\"" && wait_for "$PKG:id/thread_record_voice" 20; then
+    MIC=$(center_of "$OUT/current.xml" "$PKG:id/thread_record_voice" || true)
+    if [ -n "$MIC" ]; then
+        # hold the microphone for three seconds, then let go
+        adb shell input swipe $MIC $MIC 3000
+        if wait_for "$PKG:id/audio_attachment_holder" 15; then
+            pass "holding the microphone records a voice note and attaches it"
+        else
+            fail "no voice note was attached after holding the microphone"
+        fi
+        snap "voice-note-attached"
+        # a quick tap must not attach anything more
+        adb shell input tap $MIC
+        sleep 3
+        dump_ui "$OUT/current.xml" || true
+        if [ "$(grep -o "$PKG:id/audio_attachment_holder" "$OUT/current.xml" | wc -l)" -le 1 ]; then
+            pass "a quick tap on the microphone does not attach a voice note"
+        else
+            fail "a quick tap on the microphone attached a voice note"
+        fi
+    else
+        fail "could not find where the microphone button is"
+    fi
+else
+    fail "the microphone button is not on the chat screen"
 fi
 check_no_freeze_or_crash "at the end"
 

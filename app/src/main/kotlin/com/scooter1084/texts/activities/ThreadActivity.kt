@@ -13,6 +13,7 @@ import com.bumptech.glide.Glide
 import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
 import com.scooter1084.texts.helpers.ChatLock
+import com.scooter1084.texts.helpers.VoiceRecorder
 import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.Stars
@@ -38,6 +39,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
@@ -65,6 +67,8 @@ import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.addBlockedNumber
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
+import org.fossify.commons.helpers.PERMISSION_RECORD_AUDIO
+import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.copyToClipboard
@@ -220,6 +224,7 @@ class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
     private var isUnlocking = false
+    private val voiceRecorder by lazy { VoiceRecorder(applicationContext) }
     private var isChatShown = true
     private val starStore by lazy { Stars(applicationContext) }
 
@@ -345,6 +350,7 @@ class ThreadActivity : SimpleActivity() {
     override fun onPause() {
         super.onPause()
         sendPendingMessageNow()
+        stopVoiceNote(keep = false)
         if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
@@ -947,6 +953,7 @@ class ThreadActivity : SimpleActivity() {
 
             confirmManageContacts.applyColorFilter(textColor)
             threadAddAttachment.applyColorFilter(textColor)
+            threadRecordVoice.applyColorFilter(textColor)
 
             val properPrimaryColor = getProperPrimaryColor()
             threadMessagesFastscroller.updateColors(properPrimaryColor)
@@ -1024,6 +1031,7 @@ class ThreadActivity : SimpleActivity() {
             }
 
             threadTypeMessage.setText(intent.getStringExtra(THREAD_TEXT))
+            setupVoiceNoteButton()
             threadAddAttachment.setOnClickListener {
                 if (attachmentPickerHolder.isVisible()) {
                     isAttachmentPickerVisible = false
@@ -1716,6 +1724,78 @@ class ThreadActivity : SimpleActivity() {
         undoSendBar = null
         bar.dismiss()
         sendMessage()
+    }
+
+    // ------------------------------------------------------------------ voice notes
+
+    /** Hold the microphone to record, let go to attach the voice note, slide away to throw it away. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupVoiceNoteButton() {
+        val button = binding.messageHolder.threadRecordVoice
+        button.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (hasPermission(PERMISSION_RECORD_AUDIO)) {
+                        startVoiceNote()
+                    } else {
+                        // the first time, Android asks to allow the microphone; hold again after that
+                        handlePermission(PERMISSION_RECORD_AUDIO) { granted ->
+                            toast(if (granted) R.string.voice_note_too_short else R.string.voice_note_failed)
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val slack = view.height * VOICE_CANCEL_DISTANCE
+                    val isOutside = event.x < -slack || event.x > view.width + slack || event.y < -slack || event.y > view.height + slack
+                    if (isOutside && voiceRecorder.isRecording) {
+                        stopVoiceNote(keep = false)
+                        toast(R.string.voice_note_cancelled)
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> if (voiceRecorder.isRecording) stopVoiceNote(keep = true)
+                MotionEvent.ACTION_CANCEL -> stopVoiceNote(keep = false)
+            }
+            true
+        }
+    }
+
+    private fun startVoiceNote() {
+        val file = File.createTempFile("voice_note_", ".amr", getAttachmentsDir())
+        if (!voiceRecorder.start(file)) {
+            toast(R.string.voice_note_failed)
+            return
+        }
+        binding.messageHolder.threadRecordVoice.applyColorFilter(getProperPrimaryColor())
+        showVoiceNoteTime()
+    }
+
+    private fun showVoiceNoteTime() {
+        if (!voiceRecorder.isRecording) return
+        val elapsed = voiceRecorder.elapsedMillis
+        if (elapsed >= VoiceRecorder.MAX_MILLIS) {
+            // long enough for a picture text: stop here and keep what was recorded
+            stopVoiceNote(keep = true)
+            return
+        }
+        val seconds = (elapsed / MILLIS_IN_SECOND).toInt()
+        val time = "%d:%02d".format(seconds / SECONDS_IN_MINUTE, seconds % SECONDS_IN_MINUTE)
+        binding.messageHolder.threadTypeMessage.hint = getString(R.string.recording_voice_note, time)
+        binding.messageHolder.threadTypeMessage.postDelayed(::showVoiceNoteTime, VOICE_TICK_MILLIS)
+    }
+
+    private fun stopVoiceNote(keep: Boolean) {
+        if (!voiceRecorder.isRecording) return
+        val file = if (keep) voiceRecorder.finish() else null.also { voiceRecorder.cancel() }
+        binding.messageHolder.threadTypeMessage.setHint(R.string.type_a_message)
+        binding.messageHolder.threadRecordVoice.applyColorFilter(getProperTextColor())
+        if (!keep) return
+        if (file == null) {
+            toast(R.string.voice_note_too_short)
+            return
+        }
+        addAttachment(getMyFileUri(file))
     }
 
     // ------------------------------------------------------------------ locked chats and spam
@@ -2474,6 +2554,9 @@ class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        private const val VOICE_CANCEL_DISTANCE = 1.5f
+        private const val VOICE_TICK_MILLIS = 500L
+        private const val SECONDS_IN_MINUTE = 60
         private const val MAX_ALPHA = 255
         private const val MILLIS_IN_SECOND = 1000
         private const val MILLIS_IN_MINUTE = 60_000L
