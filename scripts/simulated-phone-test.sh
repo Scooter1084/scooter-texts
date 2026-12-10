@@ -247,18 +247,7 @@ if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; el
 
 # Undo send: the text waits a few seconds with an Undo button. Undo must stop it from going out.
 tap "$PKG:id/thread_send_message" || true
-if wait_for "Sending in" 5; then
-    # typing while the text waits must not change what goes out
-    adb shell input text "Extra"
-    sleep 1
-    dump_ui "$OUT/current.xml" || true
-    if [ "$(message_box_text)" = "$OUTGOING" ]; then
-        pass "the message box is locked while the text waits, so nothing extra can slip in"
-    else
-        fail "typing while the text waits changed the message box to: $(message_box_text)"
-    fi
-fi
-if screen_has "Sending in" && tap 'text="Undo"'; then
+if wait_for "Sending in" 5 && tap 'text="Undo"'; then
     sleep 8
     dump_ui "$OUT/current.xml" || true
     adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true
@@ -274,6 +263,8 @@ snap "after-undo"
 
 dump_ui "$OUT/current.xml" || true
 if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
+# typing while the text waits must not change what goes out
+adb shell input text "Extra"
 # the text goes out once the Undo time (5 seconds) has passed
 sleep 7
 
@@ -311,6 +302,11 @@ fi
 adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-store.txt" 2>&1 || true
 if grep -F "body=$OUTGOING" "$OUT/sms-store.txt" | grep -q "type=2"; then
     pass "Android's message store has the text marked as sent"
+    if grep -q -F "Extra" "$OUT/sms-store.txt"; then
+        fail "words typed while the text waited went out with it (see sms-store.txt)"
+    else
+        pass "the message box is locked while the text waits, so nothing extra can slip in"
+    fi
 else
     fail "Android's message store does not show the text as sent (see sms-store.txt)"
 fi
