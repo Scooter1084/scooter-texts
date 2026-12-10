@@ -106,6 +106,8 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    private var shownLockedThreads: Set<Long>? = null
+
     override fun onResume() {
         super.onResume()
         updateMenuColors()
@@ -121,6 +123,13 @@ class MainActivity : SimpleActivity() {
             }
 
             updateDrafts()
+
+            // a chat locked or unlocked elsewhere must show or hide its last text right away
+            val locked = chatFlags.lockedThreads
+            if (locked != shownLockedThreads) {
+                shownLockedThreads = locked
+                notifyDataSetChanged()
+            }
         }
 
         updateTextColors(binding.mainCoordinator)
