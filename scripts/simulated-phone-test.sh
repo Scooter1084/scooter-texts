@@ -504,7 +504,8 @@ else
 fi
 
 # Choosing a status bar icon for this chat.
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+go_to_chat_list || true
+snap "before-status-bar-icon"
 ICON_SET=0
 if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
     # The sign-in code from the last text should already be on the clipboard: paste it into the message box.
@@ -542,6 +543,7 @@ if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_t
         fail "Chat look did not open for the notification settings"
     fi
 else
+    snap "could-not-open-chat-for-icon"
     fail "could not open the chat to set its status bar icon"
 fi
 adb shell input keyevent KEYCODE_HOME
