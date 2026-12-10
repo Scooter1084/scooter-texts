@@ -12,8 +12,8 @@ class ChatFlags(context: Context) {
     fun isSpam(threadId: Long) = threadId in spamThreads
     fun isLocked(threadId: Long) = threadId in lockedThreads
 
-    fun setSpam(threadId: Long, spam: Boolean) = write(KEY_SPAM, spamThreads, threadId, spam)
-    fun setLocked(threadId: Long, locked: Boolean) = write(KEY_LOCKED, lockedThreads, threadId, locked)
+    fun setSpam(threadId: Long, spam: Boolean) = write(KEY_SPAM, threadId, spam)
+    fun setLocked(threadId: Long, locked: Boolean) = write(KEY_LOCKED, threadId, locked)
 
     fun forgetThread(threadId: Long) {
         setSpam(threadId, false)
@@ -23,13 +23,16 @@ class ChatFlags(context: Context) {
     private fun read(key: String): Set<Long> =
         prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
-    private fun write(key: String, current: Set<Long>, threadId: Long, add: Boolean) {
+    // one change at a time, so two changes close together can never undo each other
+    private fun write(key: String, threadId: Long, add: Boolean) = synchronized(LOCK) {
+        val current = read(key)
         val updated = if (add) current + threadId else current - threadId
         prefs.edit().putStringSet(key, updated.map { it.toString() }.toSet()).apply()
     }
 
     companion object {
         private const val PREFS = "chat_flags"
+        private val LOCK = Any()
         private const val KEY_SPAM = "spam"
         private const val KEY_LOCKED = "locked"
     }

@@ -326,6 +326,13 @@
     <string name="auto_reply_first_day">First day</string>
     <string name="auto_reply_last_day">Last day</string>
     <string name="auto_reply_pick_day">Pick a day</string>
+    <string name="auto_reply_who">Who gets it</string>
+    <string name="auto_reply_contacts_only">Only my contacts</string>
+    <string name="auto_reply_contacts_only_detail">Strangers, banks and shops get no reply</string>
+    <string name="spam_notice_channel">Spam folder notes</string>
+    <string name="spam_notice_title">A text went to Spam</string>
+    <string name="spam_notice_body">Tap to check the Spam folder, in case it is a real one.</string>
+    <string name="send_text">Send</string>
     <string name="auto_reply_exceptions">People who don\'t get it</string>
     <string name="auto_reply_add_contacts">Add from contacts</string>
     <string name="auto_reply_add_number">Add a phone number</string>

@@ -61,9 +61,8 @@ object BuiltInVoice {
                 if (mine == turn.get()) read(app, text, voice, speed, mine)
                 true
             } catch (e: Throwable) {
-                // a phone this voice cannot run on: remember that and let the phone's voice take over
+                // this one text could not be read: the phone's voice takes over for it
                 Log.w(TAG, "built-in voice failed", e)
-                broken = true
                 false
             }
             main.post { done(ok) }
@@ -89,7 +88,13 @@ object BuiltInVoice {
     private fun load(app: Context): OfflineTts {
         engine?.let { return it }
         val started = SystemClock.elapsedRealtime()
-        piperPhonemizeInitialize(app)
+        try {
+            piperPhonemizeInitialize(app)
+        } catch (e: Throwable) {
+            // a phone this voice cannot run on: remember that, so the phone's own voice is used from now on
+            broken = true
+            throw e
+        }
         val config = OfflineTtsConfig(
             model = OfflineTtsModelConfig(
                 kitten = OfflineTtsKittenModelConfig(
@@ -100,10 +105,15 @@ object BuiltInVoice {
                 numThreads = THREADS,
             ),
         )
-        return OfflineTts(assetManager = app.assets, config = config).also {
-            engine = it
-            Log.i(TAG, "built-in voice loaded in ${SystemClock.elapsedRealtime() - started} ms")
+        val loaded = try {
+            OfflineTts(assetManager = app.assets, config = config)
+        } catch (e: Throwable) {
+            broken = true
+            throw e
         }
+        engine = loaded
+        Log.i(TAG, "built-in voice loaded in ${SystemClock.elapsedRealtime() - started} ms")
+        return loaded
     }
 
     private fun read(app: Context, text: String, voice: Int, speed: Float, mine: Int) {

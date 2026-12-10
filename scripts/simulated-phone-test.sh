@@ -203,6 +203,7 @@ adb shell settings put global animator_duration_scale 0 || true
 
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
+adb shell pm grant "$PKG" android.permission.READ_CONTACTS > /dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
@@ -700,6 +701,46 @@ else
 fi
 
 if [ "$AUTO_ON" = 1 ]; then
+    adb shell input keyevent KEYCODE_HOME
+    # out of the box only contacts get the reply: a stranger gets nothing, a saved contact gets it
+    adb emu sms send "5550199" "Hi, who is this" || true
+    sleep 15
+    if [ "$(count_auto_replies "5550199")" = "0" ]; then
+        pass "auto-reply does not answer a stranger while Only my contacts is on"
+    else
+        fail "auto-reply answered a stranger while Only my contacts was on"
+    fi
+    adb shell content insert --uri content://com.android.contacts/raw_contacts --bind account_type:s:local --bind account_name:s:local > /dev/null 2>&1 || true
+    RAW_ID=$(adb shell content query --uri content://com.android.contacts/raw_contacts --projection _id 2>/dev/null | tr -d '\r' | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | tail -1)
+    if [ -n "$RAW_ID" ]; then
+        adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$RAW_ID" --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:PatFriend > /dev/null 2>&1 || true
+        adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$RAW_ID" --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:5550166 > /dev/null 2>&1 || true
+        sleep 3
+        adb emu sms send "5550166" "Hi it is Pat" || true
+        sleep 15
+        if [ "$(count_auto_replies "5550166")" = "1" ]; then
+            pass "auto-reply answers a saved contact"
+        else
+            fail "auto-reply did not answer a saved contact (found $(count_auto_replies "5550166") replies)"
+        fi
+    else
+        fail "could not save a test contact for auto-reply"
+    fi
+    # now let everyone get it, for the checks below
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    sleep 3
+    for i in 1 2 3; do
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "Only my contacts"; then break; fi
+        adb shell input swipe 540 1700 540 900 300
+        sleep 1
+    done
+    if tap "Only my contacts"; then
+        sleep 2
+        snap "auto-reply-everyone"
+    else
+        fail "could not find the Only my contacts switch"
+    fi
     adb shell input keyevent KEYCODE_HOME
     adb emu sms send "$VISITOR" "Hello again" || true
     sleep 15

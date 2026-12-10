@@ -19,6 +19,38 @@ class BackupCryptoTest {
     }
 
     @Test
+    fun aBigBackupComesBackTheSame() {
+        // bigger than several of the 1 MB pieces the file is written in, and not a whole number of them
+        val big = ByteArray(3 * 1024 * 1024 + 12345) { (it * 31 + it / 7).toByte() }
+        val file = ByteArrayOutputStream()
+        BackupCrypto.encrypt(file, "scooter 123").use { out -> big.asList().chunked(70_000).forEach { out.write(it.toByteArray()) } }
+        val opened = BackupCrypto.decrypt(ByteArrayInputStream(file.toByteArray()), "scooter 123").readBytes()
+        assertArrayEquals(big, opened)
+    }
+
+    @Test
+    fun aBackupThatIsCutShortIsRejected() {
+        val big = ByteArray(2 * 1024 * 1024 + 99) { it.toByte() }
+        val file = ByteArrayOutputStream()
+        BackupCrypto.encrypt(file, "scooter 123").use { it.write(big) }
+        val whole = file.toByteArray()
+        // cut exactly after the first whole piece: every remaining piece is intact, but the end is missing
+        val firstPieceEnd = 17 + 16 + 8 + 4 + 1 + 1024 * 1024 + 16
+        try {
+            BackupCrypto.decrypt(ByteArrayInputStream(whole.copyOf(firstPieceEnd)), "scooter 123").readBytes()
+            fail("a backup with its end missing must not open")
+        } catch (_: Exception) {
+        }
+    }
+
+    @Test
+    fun anEmptyBackupWorks() {
+        val file = ByteArrayOutputStream()
+        BackupCrypto.encrypt(file, "pw").close()
+        assertArrayEquals(ByteArray(0), BackupCrypto.decrypt(ByteArrayInputStream(file.toByteArray()), "pw").readBytes())
+    }
+
+    @Test
     fun rightPasswordGivesBackTheSameBackup() {
         val protected = protect("scooter 123")
         val opened = BackupCrypto.decrypt(ByteArrayInputStream(protected), "scooter 123").readBytes()

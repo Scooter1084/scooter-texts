@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getNameFromAddress
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.updateLastConversationMessage
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
@@ -54,6 +55,11 @@ class AutoReply(private val context: Context) {
         get() = prefs.getLong(KEY_UNTIL_DAY, 0L)
         set(value) = prefs.edit().putLong(KEY_UNTIL_DAY, value).apply()
 
+    /** When on (the usual), only people in the address book get the reply: no strangers, banks or shops. */
+    var contactsOnly: Boolean
+        get() = prefs.getBoolean(KEY_CONTACTS_ONLY, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONTACTS_ONLY, value).apply()
+
     var exceptions: List<AutoReplyException>
         get() = try {
             val array = JSONArray(prefs.getString(KEY_EXCEPTIONS, "[]"))
@@ -95,6 +101,7 @@ class AutoReply(private val context: Context) {
         // short codes, company names and email senders cannot take a reply
         if (number.length < MIN_PHONE_DIGITS || address.any { it.isLetter() } || isShortCodeWithLetters(address)) return false
         if (context.isNumberBlocked(address)) return false
+        if (contactsOnly && context.getNameFromAddress(address, null) == address) return false
         if (exceptions.any { sameNumber(it.number, address) }) return false
         return prefs.getString(KEY_LAST + number, null) != dayKey(now)
     }
@@ -135,6 +142,7 @@ class AutoReply(private val context: Context) {
         const val WHEN_DATES = 2
 
         private const val PREFS = "auto_reply"
+        private const val KEY_CONTACTS_ONLY = "contacts_only"
         private const val KEY_ON = "on"
         private const val KEY_MESSAGE = "message"
         private const val KEY_WHEN = "when"

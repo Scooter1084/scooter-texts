@@ -19,6 +19,7 @@ import com.scooter1084.texts.extensions.getMessages
 import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.extensions.isVideoMimeType
 import com.scooter1084.texts.extensions.launchViewIntent
+import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.Links
 import com.scooter1084.texts.helpers.THREAD_ID
 
@@ -35,6 +36,10 @@ class ChatGalleryActivity : SimpleActivity() {
         binding.scooterListEmpty.setText(R.string.nothing_shared_yet)
 
         val threadId = intent.getLongExtra(THREAD_ID, 0L)
+        // a locked chat's photos stay out of screenshots and the recent-apps picture
+        if (ChatFlags(applicationContext).isLocked(threadId)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         ensureBackgroundThread {
             val items = try {
                 buildItems(threadId)

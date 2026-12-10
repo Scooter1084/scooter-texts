@@ -53,7 +53,7 @@ class SpamActivity : SimpleActivity() {
             val items = chats.map { chat ->
                 ScooterListItem.Row(
                     title = chat.title,
-                    subtitle = chat.snippet,
+                    subtitle = if (flags.isLocked(chat.threadId)) getString(R.string.locked_chat) else chat.snippet,
                     onClick = {
                         startActivity(Intent(this, ThreadActivity::class.java).putExtra(THREAD_ID, chat.threadId))
                     },

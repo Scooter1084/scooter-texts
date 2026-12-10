@@ -186,7 +186,7 @@
         android:alpha="0.4"
         android:background="?selectableItemBackgroundBorderless"
         android:clickable="false"
-        android:contentDescription="@string/ok"
+        android:contentDescription="@string/send_text"
         android:drawableTop="@drawable/ic_send_vector"
         android:paddingVertical="@dimen/small_margin"
         android:text="@string/sms"

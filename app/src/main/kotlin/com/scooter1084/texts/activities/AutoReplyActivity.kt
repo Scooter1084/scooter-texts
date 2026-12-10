@@ -105,6 +105,18 @@ class AutoReplyActivity : SimpleActivity() {
             }
         }
 
+        ui.toggle(
+            parent = ui.card(holder, getString(R.string.auto_reply_who)),
+            label = getString(R.string.auto_reply_contacts_only),
+            detail = getString(R.string.auto_reply_contacts_only_detail),
+            isOn = autoReply.contactsOnly,
+            onText = getString(R.string.setting_on),
+            offText = getString(R.string.setting_off),
+        ) {
+            autoReply.contactsOnly = it
+            build()
+        }
+
         val peopleCard = ui.card(holder, getString(R.string.auto_reply_exceptions))
         val exceptions = autoReply.exceptions
         exceptions.forEach { person ->

@@ -35,7 +35,7 @@ class VoiceTranscriber(private val context: Context) {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
+    private val running = mutableListOf<() -> Unit>()
 
     fun isAvailable(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
@@ -75,17 +75,35 @@ class VoiceTranscriber(private val context: Context) {
 
         val parts = mutableListOf<String>()
         var finished = false
-        fun finish(result: Result) {
-            if (finished) return
-            finished = true
+        var recognizer: SpeechRecognizer? = null
+        var timeout: Runnable? = null
+        var cancelThis: (() -> Unit)? = null
+        fun release() {
             recognizer?.destroy()
             recognizer = null
             try {
                 readEnd.close()
             } catch (_: Exception) {
             }
+            timeout?.let { main.removeCallbacks(it) }
+            cancelThis?.let { running.remove(it) }
+        }
+
+        fun finish(result: Result) {
+            if (finished) return
+            finished = true
+            release()
             done(result)
         }
+        // cancelling stops quietly: the screen that asked is gone, so it is not called back
+        val cancel = {
+            if (!finished) {
+                finished = true
+                release()
+            }
+        }
+        cancelThis = cancel
+        running.add(cancel)
 
         val listener = object : RecognitionListener {
             override fun onResults(results: Bundle) {
@@ -138,15 +156,17 @@ class VoiceTranscriber(private val context: Context) {
                     putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
                 })
             }
-            main.postDelayed({ finish(if (parts.isEmpty()) Result.Failed else Result.Words(parts.joinToString(" "))) }, TIMEOUT_MILLIS)
+            val giveUp = Runnable { finish(if (parts.isEmpty()) Result.Failed else Result.Words(parts.joinToString(" "))) }
+            timeout = giveUp
+            main.postDelayed(giveUp, TIMEOUT_MILLIS)
         } catch (_: Exception) {
             finish(Result.Failed)
         }
     }
 
     fun cancel() {
-        recognizer?.destroy()
-        recognizer = null
+        running.toList().forEach { it() }
+        running.clear()
     }
 
     private fun bestOf(results: Bundle): String? =

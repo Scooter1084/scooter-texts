@@ -1297,7 +1297,7 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun askConfirmRestoreAll() {
-        ConfirmationDialog(this, getString(R.string.restore_confirmation)) {
+        ConfirmationDialog(this, getString(R.string.restore_whole_conversation_confirmation)) {
             ensureBackgroundThread {
                 restoreAllMessagesFromRecycleBinForConversation(threadId)
                 runOnUiThread {

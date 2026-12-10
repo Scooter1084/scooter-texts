@@ -24,8 +24,9 @@ class VoiceRecorder(private val context: Context) {
     @Suppress("DEPRECATION")
     fun start(target: File): Boolean {
         cancel()
+        var created: MediaRecorder? = null
         return try {
-            val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+            created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
             created.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 // AMR is the voice format every phone and carrier accepts in a picture text, and it is tiny
@@ -41,6 +42,11 @@ class VoiceRecorder(private val context: Context) {
             startedAt = SystemClock.elapsedRealtime()
             true
         } catch (_: Exception) {
+            // give the microphone back even though recording never started
+            try {
+                created?.release()
+            } catch (_: Exception) {
+            }
             recorder = null
             file = null
             target.delete()

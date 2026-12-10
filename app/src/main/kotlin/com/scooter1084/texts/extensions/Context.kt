@@ -1113,7 +1113,7 @@ fun Context.showReceivedMessageNotification(
     bitmap: Bitmap?,
 ) {
     Handler(Looper.getMainLooper()).post {
-        copySignInCodeIfWanted(body)
+        if (!chatFlags.isLocked(threadId)) copySignInCodeIfWanted(body)
         notificationHelper.showMessageNotification(
             messageId = messageId,
             isMms = isMms,

@@ -23,6 +23,8 @@ class ReadAloud(context: Context) {
     private var isReady = false
     private var waiting: Pair<String, (Boolean) -> Unit>? = null
     private var onDone: ((Boolean) -> Unit)? = null
+    private var currentId: String? = null
+    private var readings = 0
 
     /** True while a text is being read out loud. */
     var isSpeaking = false
@@ -44,14 +46,14 @@ class ReadAloud(context: Context) {
                     main.post { this@ReadAloud.isSpeaking = true }
                 }
 
-                override fun onDone(utteranceId: String?) = finished(true)
+                override fun onDone(utteranceId: String?) = finished(utteranceId, true)
 
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) = finished(false)
+                override fun onError(utteranceId: String?) = finished(utteranceId, false)
 
-                override fun onError(utteranceId: String?, errorCode: Int) = finished(false)
+                override fun onError(utteranceId: String?, errorCode: Int) = finished(utteranceId, false)
 
-                override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(true)
+                override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(utteranceId, true)
             })
         }
     }
@@ -86,10 +88,13 @@ class ReadAloud(context: Context) {
         }
         stopPhoneVoice()
         onDone = done
+        // every reading has its own name, so a late signal from an earlier one is ignored
+        val id = UTTERANCE_ID + (++readings)
+        currentId = id
         val locale = Locale.getDefault()
         if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) tts.language = locale
-        val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), UTTERANCE_ID)
-        if (result != TextToSpeech.SUCCESS) finished(false)
+        val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+        if (result != TextToSpeech.SUCCESS) finished(id, false)
     }
 
     fun stop() {
@@ -103,19 +108,27 @@ class ReadAloud(context: Context) {
 
     private fun stopPhoneVoice() {
         waiting = null
+        // the reading being stopped is told so now; its late "stopped" signal must not reach the next one
+        val stopped = onDone
+        onDone = null
+        currentId = null
         if (isSpeaking) engine?.stop()
         isSpeaking = false
+        stopped?.invoke(true)
     }
 
     fun shutdown() {
-        stop()
+        // the screen is going away: nobody is told
         onDone = null
+        stop()
         engine?.shutdown()
         engine = null
     }
 
-    private fun finished(ok: Boolean) {
+    private fun finished(id: String?, ok: Boolean) {
         main.post {
+            if (id == null || id != currentId) return@post
+            currentId = null
             isSpeaking = false
             val callback = onDone
             onDone = null
