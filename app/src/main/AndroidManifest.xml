@@ -76,6 +76,16 @@
             android:parentActivityName=".activities.MainActivity"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- one chat in a floating chat bubble -->
+        <activity
+            android:name=".activities.BubbleChatActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:label="@string/chat_bubble"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".activities.NewConversationActivity"
             android:configChanges="orientation"

@@ -1091,6 +1091,23 @@ else
     fail "the Watch screen did not open"
 fi
 go_to_chat_list || true
+
+# ---------------------------------------------------------------- 16. chat bubbles
+log "Checking chat bubbles"
+adb shell cmd notification set_bubbles "$PKG" 1 > /dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+adb emu sms send "$FRIEND" "Bubble test" || true
+wait_for_notification "Bubble test" 45 || true
+adb shell dumpsys notification --noredact > "$OUT/notifications-bubble.txt" 2>&1 || true
+if grep -q -i "bubblemetadata" "$OUT/notifications-bubble.txt"; then
+    pass "a text's notification can open the chat as a floating bubble"
+else
+    fail "the notification has no chat bubble (see notifications-bubble.txt)"
+fi
+snap "chat-bubble"
+go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

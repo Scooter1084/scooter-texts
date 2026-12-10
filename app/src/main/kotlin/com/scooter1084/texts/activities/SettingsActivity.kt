@@ -181,6 +181,9 @@ class SettingsActivity : SimpleActivity() {
             config.lockScreenVisibilitySetting = lockChoices[it]
             build()
         }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            ui.row(notifications, getString(R.string.chat_bubbles), getString(R.string.chat_bubbles_detail)) { openBubbleSettings() }
+        }
         onOff(notifications, R.string.auto_copy_codes, R.string.auto_copy_codes_detail, config.autoCopyCodes) { config.autoCopyCodes = it }
 
         // ---------------------------------------------------------------- helpers
@@ -247,6 +250,18 @@ class SettingsActivity : SimpleActivity() {
             ui.row(about, getString(org.fossify.commons.R.string.language), value = Locale.getDefault().displayLanguage) {
                 launchChangeAppLanguageIntent()
             }
+        }
+    }
+
+    /** The phone's own page where chat bubbles are allowed for this app. */
+    private fun openBubbleSettings() {
+        try {
+            startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+            )
+        } catch (_: Exception) {
+            launchCustomizeNotificationsIntent()
         }
     }
 

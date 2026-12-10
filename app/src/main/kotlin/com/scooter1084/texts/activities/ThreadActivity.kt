@@ -226,7 +226,25 @@ import org.greenrobot.eventbus.ThreadMode
 import org.joda.time.DateTime
 import java.io.File
 
-class ThreadActivity : SimpleActivity() {
+open class ThreadActivity : SimpleActivity() {
+    /** True when this chat is shown in a floating chat bubble (see [BubbleChatActivity]). */
+    protected open val isBubble = false
+
+    /** Clears this chat's notification. In a bubble it stays, because clearing it closes the bubble. */
+    private fun cancelChatNotification() {
+        if (!isBubble) notificationManager.cancel(threadId.hashCode())
+    }
+
+    /** After a text has gone out from a bubble, the bubble closes by itself a moment later. */
+    private fun closeBubbleAfterSending() {
+        if (!isBubble) return
+        binding.root.postDelayed({
+            if (isDestroyed || pendingSend != null) return@postDelayed
+            notificationManager.cancel(threadId.hashCode())
+            finish()
+        }, BUBBLE_CLOSE_DELAY_MILLIS)
+    }
+
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
     private var pendingSend: (() -> Unit)? = null
@@ -336,7 +354,7 @@ class ThreadActivity : SimpleActivity() {
         ensureUnlocked()
 
         // a locked chat only counts as read once it has really been unlocked and shown
-        if (isChatShown) notificationManager.cancel(threadId.hashCode())
+        if (isChatShown) cancelChatNotification()
 
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
@@ -1996,7 +2014,7 @@ class ThreadActivity : SimpleActivity() {
                 ChatLock.markUnlocked(threadId)
                 isChatShown = true
                 binding.threadCoordinator.beVisible()
-                notificationManager.cancel(threadId.hashCode())
+                cancelChatNotification()
                 ensureBackgroundThread { markThreadMessagesRead(threadId) }
             } else {
                 finish()
@@ -2012,7 +2030,7 @@ class ThreadActivity : SimpleActivity() {
         chatFlags.setLocked(threadId, true)
         ChatLock.markUnlocked(threadId)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        notificationManager.cancel(threadId.hashCode())
+        cancelChatNotification()
         toast(R.string.chat_locked)
         refreshMenuItems()
     }
@@ -2031,7 +2049,7 @@ class ThreadActivity : SimpleActivity() {
         chatFlags.setSpam(threadId, spam)
         bus?.post(Events.RefreshConversations())
         if (spam) {
-            notificationManager.cancel(threadId.hashCode())
+            cancelChatNotification()
             toast(R.string.moved_to_spam)
             finish()
         } else {
@@ -2228,6 +2246,7 @@ class ThreadActivity : SimpleActivity() {
                 }
             }
             clearCurrentMessage()
+            closeBubbleAfterSending()
 
         } catch (e: Exception) {
             showErrorToast(e)
@@ -2404,7 +2423,7 @@ class ThreadActivity : SimpleActivity() {
         allMessagesFetched = false
 
         if (isActivityVisible) {
-            notificationManager.cancel(threadId.hashCode())
+            cancelChatNotification()
         }
 
         val messageSnapshot = messages.toSortedMessages()
@@ -2760,6 +2779,7 @@ class ThreadActivity : SimpleActivity() {
 
     companion object {
         private const val SHEET_RADIUS_DP = 28
+        private const val BUBBLE_CLOSE_DELAY_MILLIS = 900L
         private const val SHEET_PADDING_DP = 16
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val LOCKED_BUTTON_ALPHA = 0.4f
