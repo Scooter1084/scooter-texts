@@ -146,6 +146,23 @@ class PillUi(private val context: Context) {
         }
     }
 
+    /** A large pill button for the main choices on a prompt. */
+    fun bigPill(label: String, filled: Boolean): TextView = TextView(context).apply {
+        text = label
+        textSize = BIG_PILL_SP
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        minHeight = dp(BIG_PILL_MIN_HEIGHT_DP)
+        setPadding(dp(PILL_PADDING_DP), 0, dp(PILL_PADDING_DP), 0)
+        if (filled) {
+            setTextColor(primary.getContrastColor())
+            background = pressable(rounded(primary, BIG_PILL_MIN_HEIGHT_DP / 2))
+        } else {
+            setTextColor(this@PillUi.text)
+            background = pressable(rounded(0, BIG_PILL_MIN_HEIGHT_DP / 2, strokeColor = this@PillUi.text.adjustAlpha(OUTLINE_ALPHA)))
+        }
+    }
+
     /** A short explanation in smaller, softer text. */
     fun note(parent: ViewGroup, message: String): View = TextView(context).apply {
         text = message
@@ -176,5 +193,7 @@ class PillUi(private val context: Context) {
         private const val LABEL_SP = 17f
         private const val DETAIL_SP = 14f
         private const val PILL_SP = 15f
+        private const val BIG_PILL_MIN_HEIGHT_DP = 64
+        private const val BIG_PILL_SP = 20f
     }
 }

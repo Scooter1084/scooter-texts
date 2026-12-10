@@ -36,6 +36,9 @@ class ConversationsAdapter(
 ) : BaseConversationsAdapter(activity, recyclerView, onRefresh, itemClick) {
     override fun getActionMenuId() = R.menu.cab_conversations
 
+    /** True while chats are being selected with a long press: swipes are switched off then. */
+    val isSelecting get() = actModeCallback.isSelectable
+
     override fun prepareActionMode(menu: Menu) {
         val selectedItems = getSelectedItems()
         val isSingleSelection = isOneItemSelected()

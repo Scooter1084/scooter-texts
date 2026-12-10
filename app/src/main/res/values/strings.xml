@@ -256,6 +256,19 @@
     <string name="voice_note_failed">Could not use the microphone</string>
     <!-- Auto-reply -->
     <string name="auto_reply">Auto-reply</string>
+    <string name="swipes">Swipes on the chat list</string>
+    <string name="swipe_left_to_right">Swipe a chat left to right</string>
+    <string name="swipe_right_to_left">Swipe a chat right to left</string>
+    <string name="swipe_action_read">Read / unread</string>
+    <string name="swipe_action_call">Call</string>
+    <string name="swipe_action_pin">Pin / unpin</string>
+    <string name="swipe_action_nothing">Nothing</string>
+    <string name="swipes_note">Call always asks first, so a stray swipe never dials anyone. A swipe never deletes or sends anything.</string>
+    <string name="swipe_mark_read">Read</string>
+    <string name="swipe_mark_unread">Unread</string>
+    <string name="swipe_pin">Pin</string>
+    <string name="call_now">Call</string>
+    <string name="call_question">Call %s?</string>
     <string name="auto_reply_switch">Reply for me</string>
     <string name="auto_reply_status_off">Off. Nobody gets an automatic reply.</string>
     <string name="auto_reply_status_on_now">On now. People who text you get your reply.</string>

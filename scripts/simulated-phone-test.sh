@@ -856,6 +856,67 @@ if [ "$HIDE_ON" = 1 ]; then
     adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
     sleep 2
 fi
+# ---------------------------------------------------------------- 14. swipes on the chat list
+log "Swiping a chat on the chat list"
+unread_count() {
+    adb shell content query --uri content://sms/inbox --projection address:read 2>/dev/null \
+        | grep -F "address=$FRIEND" | grep -c "read=0" || true
+}
+# Swipes the friend's chat row sideways: swipe_chat <from x> <to x>
+swipe_chat() {
+    local pos y
+    dump_ui "$OUT/current.xml" || return 1
+    pos=$(center_of "$OUT/current.xml" "text=\"$FRIEND\"") || return 1
+    y=${pos##* }
+    adb shell input swipe "$1" "$y" "$2" "$y" 300
+    sleep 3
+}
+if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
+    # right to left: asks before calling, and Cancel calls nobody
+    swipe_chat 950 120 || true
+    if wait_for "Call $FRIEND?" 10; then
+        pass "swiping a chat right to left asks before calling"
+        snap "call-prompt"
+        tap 'text="Cancel"' || true
+        sleep 2
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "$PKG:id/conversations_list" && ! screen_has "Call $FRIEND?"; then
+            pass "Cancel closes the call prompt and stays on the chat list"
+        else
+            fail "Cancel did not close the call prompt"
+        fi
+        if adb shell dumpsys telecom 2>/dev/null | grep -q "state=DIALING\|state=CONNECTING\|state=ACTIVE"; then
+            fail "a call was started even though Cancel was tapped"
+        else
+            pass "no call was started"
+        fi
+    else
+        fail "swiping a chat right to left did not ask about calling"
+        snap "no-call-prompt"
+    fi
+
+    # left to right: flips read / unread, and back again
+    go_to_chat_list || true
+    BEFORE=$(unread_count)
+    swipe_chat 120 950 || true
+    AFTER=$(unread_count)
+    swipe_chat 120 950 || true
+    AGAIN=$(unread_count)
+    snap "after-read-swipes"
+    if { [ "$BEFORE" = 0 ] && [ "$AFTER" != 0 ] && [ "$AGAIN" = 0 ]; } || { [ "$BEFORE" != 0 ] && [ "$AFTER" = 0 ] && [ "$AGAIN" != 0 ]; }; then
+        pass "swiping a chat left to right flips it between read and unread"
+    else
+        fail "swiping left to right did not flip read/unread (unread texts: $BEFORE, then $AFTER, then $AGAIN)"
+    fi
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "text=\"$FRIEND\""; then
+        pass "the chat is still in the list after swiping"
+    else
+        fail "the chat disappeared from the list after swiping"
+    fi
+else
+    fail "could not get to the chat list to test swipes"
+fi
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

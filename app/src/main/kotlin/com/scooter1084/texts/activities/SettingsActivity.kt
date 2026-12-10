@@ -113,6 +113,7 @@ class SettingsActivity : SimpleActivity() {
         setupAutoCopyCodes()
         setupFilterSpam()
         setupAutoReply()
+        setupSwipes()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -214,6 +215,12 @@ class SettingsActivity : SimpleActivity() {
                         alertDialog.showKeyboard(input)
                     }
                 }
+        }
+    }
+
+    private fun setupSwipes() = binding.apply {
+        settingsSwipesHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, SwipesActivity::class.java))
         }
     }
 

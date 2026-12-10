@@ -1,6 +1,16 @@
 package com.scooter1084.texts.activities
 
 import android.annotation.SuppressLint
+import androidx.recyclerview.widget.ItemTouchHelper
+import com.scooter1084.texts.dialogs.CallPromptDialog
+import com.scooter1084.texts.extensions.dialNumber
+import com.scooter1084.texts.extensions.markThreadMessagesRead
+import com.scooter1084.texts.extensions.markThreadMessagesUnread
+import com.scooter1084.texts.helpers.ChatSwipeCallback
+import com.scooter1084.texts.helpers.ChatSwipes
+import com.scooter1084.texts.helpers.refreshConversations
+import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import org.fossify.commons.extensions.notificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -107,6 +117,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private var shownLockedThreads: Set<Long>? = null
+    private var chatSwipesAttached = false
 
     override fun onResume() {
         super.onResume()
@@ -410,8 +421,77 @@ class MainActivity : SimpleActivity() {
             if (areSystemAnimationsEnabled) {
                 binding.conversationsList.scheduleLayoutAnimation()
             }
+            attachChatSwipes()
         }
         return currAdapter as ConversationsAdapter
+    }
+
+    // ------------------------------------------------------------------ swipes on the chat list
+
+    private fun chatAt(position: Int) =
+        (binding.conversationsList.adapter as? ConversationsAdapter)?.currentList?.getOrNull(position)
+
+    private fun attachChatSwipes() {
+        if (chatSwipesAttached) return
+        chatSwipesAttached = true
+        val callback = ChatSwipeCallback(
+            context = this,
+            swipes = ChatSwipes(applicationContext),
+            canSwipe = { (binding.conversationsList.adapter as? ConversationsAdapter)?.isSelecting == false },
+            labelFor = { position, action -> chatAt(position)?.let { swipeLabel(it, action) } },
+            onSwipe = { position, action ->
+                val conversation = chatAt(position)
+                // the row slides back into place: a swipe never removes a chat
+                binding.conversationsList.adapter?.notifyItemChanged(position)
+                if (conversation != null) runChatSwipe(conversation, action)
+            },
+        )
+        ItemTouchHelper(callback).attachToRecyclerView(binding.conversationsList)
+    }
+
+    private fun canCall(conversation: Conversation) = !conversation.isGroupConversation &&
+        conversation.phoneNumber.any { it.isDigit() } && !isShortCodeWithLetters(conversation.phoneNumber)
+
+    /** The word shown behind a chat while it is swiped, or null when this chat cannot do the action. */
+    private fun swipeLabel(conversation: Conversation, action: Int): String? = when (action) {
+        ChatSwipes.READ -> getString(if (conversation.read) R.string.swipe_mark_unread else R.string.swipe_mark_read)
+        ChatSwipes.CALL -> if (canCall(conversation)) getString(R.string.call_now) else null
+        ChatSwipes.PIN -> {
+            val pinned = config.pinnedConversations.contains(conversation.threadId.toString())
+            getString(if (pinned) R.string.unpin_conversation else R.string.swipe_pin)
+        }
+
+        else -> null
+    }
+
+    private fun runChatSwipe(conversation: Conversation, action: Int) {
+        when (action) {
+            ChatSwipes.READ -> ensureBackgroundThread {
+                if (conversation.read) {
+                    markThreadMessagesUnread(conversation.threadId)
+                } else {
+                    markThreadMessagesRead(conversation.threadId)
+                    notificationManager.cancel(conversation.threadId.hashCode())
+                }
+                runOnUiThread { refreshConversations() }
+            }
+
+            ChatSwipes.CALL -> if (canCall(conversation)) {
+                // always asks first, so a stray swipe never dials anyone
+                CallPromptDialog(this, conversation.title, conversation.phoneNumber) {
+                    dialNumber(conversation.phoneNumber)
+                }
+            }
+
+            ChatSwipes.PIN -> {
+                if (config.pinnedConversations.contains(conversation.threadId.toString())) {
+                    config.removePinnedConversations(listOf(conversation))
+                } else {
+                    config.addPinnedConversations(listOf(conversation))
+                }
+                refreshConversations()
+            }
+        }
     }
 
     private fun setupConversations(
