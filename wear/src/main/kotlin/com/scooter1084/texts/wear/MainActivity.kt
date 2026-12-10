@@ -7,7 +7,6 @@ import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.text.format.DateUtils
-import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -63,7 +62,6 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
-import androidx.wear.input.wearableExtender
 import kotlinx.coroutines.delay
 
 private val Orange = Color(0xFFFF7B1C)
@@ -368,12 +366,7 @@ private fun rememberTextInput(onText: (String) -> Unit, onMissing: () -> Unit): 
     }
     val type: () -> Unit = {
         try {
-            val input = RemoteInput.Builder(KEY_TEXT)
-                .wearableExtender {
-                    setEmojisAllowed(true)
-                    setInputActionType(EditorInfo.IME_ACTION_DONE)
-                }
-                .build()
+            val input = RemoteInput.Builder(KEY_TEXT).build()
             val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
             RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
             typeLauncher.launch(intent)
