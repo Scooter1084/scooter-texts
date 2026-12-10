@@ -566,9 +566,7 @@ if tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
     tap 'content-desc="More options"' || true
     if wait_for 'text="Lock this chat"' 8 && tap 'text="Lock this chat"'; then
         sleep 2
-        adb shell input keyevent KEYCODE_BACK
-        sleep 1
-        adb shell input keyevent KEYCODE_BACK
+        go_to_chat_list || true
         if wait_for 'text="Locked chat"' 15; then
             LOCKED=1
             pass "a locked chat hides its last text in the chat list"
