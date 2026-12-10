@@ -785,6 +785,54 @@ if screen_has "$PKG:id/audio_attachment_holder" && tap "$PKG:id/thread_send_mess
 else
     fail "could not send the recorded voice note"
 fi
+check_no_freeze_or_crash "after Read it"
+
+# ---------------------------------------------------------------- 13. hide text on the lock screen
+log "Checking hide text on lock screen"
+HIDE_ON=0
+dump_ui "$OUT/current.xml" || true
+tap 'content-desc="More options"' || true
+if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if screen_has "Hide text on lock screen"; then break; fi
+        adb shell input swipe 540 1800 540 700 300
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+    done
+    if tap "Hide text on lock screen: Off" && wait_for "Hide text on lock screen: On" 10; then
+        HIDE_ON=1
+        pass "hide text on lock screen can be switched on for one chat"
+    else
+        fail "could not switch on hide text on lock screen"
+    fi
+    snap "hide-on-lock-screen-on"
+else
+    fail "Chat look did not open to hide text on the lock screen"
+fi
+
+if [ "$HIDE_ON" = 1 ]; then
+    adb shell settings put secure lock_screen_lock_after_timeout 0 > /dev/null 2>&1 || true
+    adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell input keyevent KEYCODE_SLEEP
+    sleep 4
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$VISITOR" "Hidden words here" || true
+    if wait_for_notification "New message" 45; then
+        if notifications_show "Hidden words here"; then
+            fail "the notification showed the text while the phone was locked"
+        else
+            pass "while the phone is locked, the notification hides the text"
+        fi
+    else
+        fail "no notification arrived while the phone was locked"
+    fi
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+    adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
+    sleep 2
+fi
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up
