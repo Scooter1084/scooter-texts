@@ -14,6 +14,7 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
+import com.scooter1084.texts.R
 
 /**
  * The app's friendly settings look: rounded cards, big tappable rows and pill-shaped choices.
@@ -90,6 +91,8 @@ class PillUi(private val context: Context) {
     /** A big on/off pill: filled when on, outlined when off. */
     fun toggle(parent: ViewGroup, label: String, detail: String?, isOn: Boolean, onText: String, offText: String, onChange: (Boolean) -> Unit): View =
         row(parent, label, detail, onClick = { onChange(!isOn) }).also { row ->
+            // read out (and findable) as "Label: On" or "Label: Off"
+            row.contentDescription = "$label: ${if (isOn) onText else offText}"
             (row as LinearLayout).addView(
                 pill(if (isOn) onText else offText, selected = isOn),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) }
@@ -137,13 +140,54 @@ class PillUi(private val context: Context) {
         minHeight = dp(PILL_MIN_HEIGHT_DP)
         minWidth = dp(PILL_MIN_HEIGHT_DP)
         setPadding(dp(PILL_PADDING_DP), 0, dp(PILL_PADDING_DP), 0)
+        isSelected = selected
         if (selected) {
+            contentDescription = context.getString(R.string.pill_chosen, label)
             setTextColor(primary.getContrastColor())
             background = pressable(rounded(primary, PILL_RADIUS_DP))
         } else {
             setTextColor(this@PillUi.text)
             background = pressable(rounded(0, PILL_RADIUS_DP, strokeColor = this@PillUi.text.adjustAlpha(OUTLINE_ALPHA)))
         }
+    }
+
+    /**
+     * A row of round colour samples to tap, with a "More" pill at the end for any other colour.
+     * The chosen colour has a thick ring. [names] are read out for each colour.
+     */
+    fun swatches(parent: ViewGroup, colors: List<Int>, names: List<String>, selected: Int?, moreLabel: String, onPick: (Int) -> Unit, onMore: () -> Unit): View {
+        val lines = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), 0)
+        }
+        val size = dp(SWATCH_DP)
+        val gap = dp(SMALL_GAP_DP)
+        val room = context.resources.displayMetrics.widthPixels - dp(SCREEN_SIDE_SPACE_DP)
+        val perLine = (room / (size + gap)).coerceAtLeast(1)
+        var line: LinearLayout? = null
+        colors.forEachIndexed { index, color ->
+            if (index % perLine == 0) {
+                line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also {
+                    lines.addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = gap })
+                }
+            }
+            val chosen = selected != null && (selected or OPAQUE) == (color or OPAQUE)
+            val dot = View(context).apply {
+                background = pressable(GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(if (chosen) dp(SWATCH_RING_DP) else dp(1).coerceAtLeast(1), if (chosen) this@PillUi.text else this@PillUi.text.adjustAlpha(OUTLINE_ALPHA))
+                })
+                isSelected = chosen
+                contentDescription = names.getOrElse(index) { "" }.let { if (chosen) context.getString(R.string.pill_chosen, it) else it }
+                setOnClickListener { onPick(color) }
+            }
+            line?.addView(dot, LinearLayout.LayoutParams(size, size).apply { marginEnd = gap })
+        }
+        val more = pill(moreLabel, selected = false).apply { setOnClickListener { onMore() } }
+        lines.addView(more, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = gap })
+        parent.addView(lines, LinearLayout.LayoutParams(MATCH, WRAP))
+        return lines
     }
 
     /** A large pill button for the main choices on a prompt. */
@@ -195,5 +239,8 @@ class PillUi(private val context: Context) {
         private const val PILL_SP = 15f
         private const val BIG_PILL_MIN_HEIGHT_DP = 64
         private const val BIG_PILL_SP = 20f
+        private const val SWATCH_DP = 40
+        private const val SWATCH_RING_DP = 4
+        private const val OPAQUE = 0xFF000000.toInt()
     }
 }

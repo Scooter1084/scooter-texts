@@ -110,7 +110,8 @@ still_running "chat list"
 adb shell input swipe 225 150 225 330 400
 sleep 2
 dump_ui || true
-if tap_text "Mom" && wait_for "Dinner on Sunday?" 15 && wait_for "Reply" 5; then
+# unread chats start with a dot
+if tap_text "● Mom" && wait_for "Dinner on Sunday?" 15 && wait_for "Reply" 5; then
     pass "tapping a chat opens it"
 else
     fail "tapping a chat did not open it"

@@ -284,14 +284,17 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
                 colors = ChipDefaults.secondaryChipColors(),
                 label = {
                     Text(
-                        text = chat.title,
+                        // a dot in front makes unread chats easy to spot at a glance
+                        text = if (chat.unread) "● ${chat.title}" else chat.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
                         color = if (chat.unread) Orange else Color.White,
                     )
                 },
-                secondaryLabel = { Text(chat.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                secondaryLabel = {
+                    Text("${timeAgo(chat.date)} · ${chat.snippet}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
             )
         }
     }
@@ -316,7 +319,7 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
             return@WatchList
         }
         if (loadStatus(model.threadLoad, "") { model.reloadThread() }) return@WatchList
-        if (messages.isEmpty()) item { Note(stringResource(R.string.no_texts)) }
+        if (messages.isEmpty()) item { Note(stringResource(R.string.no_texts)) } else item { Note(stringResource(R.string.tap_to_hear)) }
 
         items(messages, key = { it.id }) { message ->
             Column(modifier = Modifier.fillMaxWidth()) {

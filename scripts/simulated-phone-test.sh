@@ -337,9 +337,13 @@ if wait_for "$PKG:id/thread_type_message" 20; then
     if wait_for "Color of my bubbles" 15; then
         pass "Chat look screen opens from the chat's menu"
         snap "chat-look-screen"
-        adb shell input swipe 540 1700 540 700 300
-        sleep 1
-        if wait_for "Font: App font" 10 && tap "Font: App font" && wait_for 'text="Typewriter"' 10 && tap 'text="Typewriter"'             && wait_for "Font: Typewriter" 10; then
+        for i in 1 2 3 4 5 6 7 8; do
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'text="Typewriter"'; then break; fi
+            adb shell input swipe 540 1800 540 1100 300
+            sleep 1
+        done
+        if tap 'text="Typewriter"' && wait_for 'content-desc="Typewriter, chosen"' 10; then
             pass "changing the font for this chat is shown on the Chat look screen"
         else
             fail "could not change the font on the Chat look screen"
@@ -527,13 +531,13 @@ if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_t
     dump_ui "$OUT/current.xml" || true
     tap 'content-desc="More options"' || true
     if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
-        for i in 1 2 3 4 5 6 7 8; do
-            if screen_has "Status bar icon"; then break; fi
-            adb shell input swipe 540 1800 540 700 300
-            sleep 1
+        for i in 1 2 3 4 5 6 7 8 9 10; do
             dump_ui "$OUT/current.xml" || true
+            if screen_has 'text="Star"'; then break; fi
+            adb shell input swipe 540 1800 540 1100 300
+            sleep 1
         done
-        if tap "Status bar icon" && wait_for 'text="Star"' 10 && tap 'text="Star"' && wait_for "Status bar icon: Star" 10; then
+        if tap 'text="Star"' && wait_for 'content-desc="Star, chosen"' 10; then
             ICON_SET=1
             pass "a status bar icon can be chosen for one chat"
         else
@@ -575,12 +579,18 @@ if notifications_show "won a prize"; then
 else
     pass "a junk text from a stranger raises no notification"
 fi
+if notifications_show "A text went to Spam"; then
+    pass "a quiet note says a text went to Spam, without showing it"
+else
+    fail "no quiet note that a text went to Spam"
+fi
 if go_to_chat_list && wait_for "$FRIEND" 30; then
     sleep 2
     dump_ui "$OUT/current.xml" || true
     if screen_has "$STRANGER"; then fail "the junk text is in the main list"; else pass "the junk text is kept out of the main list"; fi
     tap 'content-desc="More options"' || true
-    if wait_for 'text="Spam"' 8 && tap 'text="Spam"' && wait_for "$STRANGER" 15; then
+    # the menu entry shows how many chats are in Spam, like "Spam (1)"
+    if wait_for 'text="Spam (' 8 && tap 'text="Spam (' && wait_for "$STRANGER" 15; then
         pass "the junk text is in the Spam folder"
     else
         fail "the junk text is not in the Spam folder"
@@ -863,13 +873,13 @@ HIDE_ON=0
 dump_ui "$OUT/current.xml" || true
 tap 'content-desc="More options"' || true
 if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
-    for i in 1 2 3 4 5 6 7 8 9 10; do
-        if screen_has "Hide text on lock screen"; then break; fi
-        adb shell input swipe 540 1800 540 700 300
-        sleep 1
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
         dump_ui "$OUT/current.xml" || true
+        if screen_has 'content-desc="Hide text on lock screen: Off"'; then break; fi
+        adb shell input swipe 540 1800 540 1100 300
+        sleep 1
     done
-    if tap "Hide text on lock screen: Off" && wait_for "Hide text on lock screen: On" 10; then
+    if tap 'content-desc="Hide text on lock screen: Off"' && wait_for 'content-desc="Hide text on lock screen: On"' 10; then
         HIDE_ON=1
         pass "hide text on lock screen can be switched on for one chat"
     else

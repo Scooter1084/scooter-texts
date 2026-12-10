@@ -12,6 +12,9 @@ import android.graphics.Color
 import com.bumptech.glide.Glide
 import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import android.graphics.drawable.GradientDrawable
+import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.ReadAloud
 import com.scooter1084.texts.helpers.Transcripts
@@ -238,6 +241,7 @@ class ThreadActivity : SimpleActivity() {
     private val voiceRecorder by lazy { VoiceRecorder(applicationContext) }
     private var isChatShown = true
     private val starStore by lazy { Stars(applicationContext) }
+    private var textPills: BottomSheetDialog? = null
 
     @Volatile
     private var reactionBadges: Map<Long, String> = emptyMap()
@@ -1808,15 +1812,56 @@ class ThreadActivity : SimpleActivity() {
 
     // ------------------------------------------------------------------ Read it
 
-    /** Tapping a text offers to read it out loud. Nothing is ever read without this tap. */
+    /**
+     * Tapping a text shows big pills for what can be done with it: Read it, React, Star, Remind me
+     * and, for sign-in codes, Copy code. Nothing happens until a pill is tapped; nothing is ever read
+     * out or sent without that tap.
+     */
     private fun offerReadIt(message: Message) {
         if (pendingSend != null) return
         readItBar?.dismiss()
-        val bar = Snackbar.make(binding.threadCoordinator, R.string.read_it_hint, READ_IT_OFFER_MILLIS)
-        bar.anchorView = binding.messageHolder.root
-        bar.setAction(R.string.read_it) { readOut(message) }
-        readItBar = bar
-        bar.show()
+        textPills?.dismiss()
+        val ui = PillUi(this)
+        val sheet = BottomSheetDialog(this)
+        val density = resources.displayMetrics.density
+        val radius = SHEET_RADIUS_DP * density
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (SHEET_PADDING_DP * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(getProperBackgroundColor())
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
+        }
+        ui.note(box, getString(R.string.text_pills_title))
+
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun add(label: Int, action: () -> Unit) {
+            actions += getString(label) to action
+        }
+        add(R.string.read_it) { readOut(message) }
+        if (!message.isScheduled) {
+            add(R.string.react) { pickReaction(message) }
+            val starred = starStore.isStarred(message)
+            add(if (starred) R.string.unstar_text else R.string.star_text) {
+                handleMessageTool(if (starred) R.id.cab_unstar else R.id.cab_star, listOf(message))
+            }
+            add(R.string.remind_me_later) { pickReminderTime(message) }
+            VerificationCodes.find(message.body)?.let { code ->
+                add(R.string.copy_code) { copyToClipboard(code) }
+            }
+        }
+        ui.choices(box, actions.map { it.first }, -1) { index ->
+            sheet.dismiss()
+            if (pendingSend == null || index == 0) actions[index].second()
+        }
+        sheet.setContentView(box)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        textPills = sheet
+        sheet.show()
     }
 
     private fun readOut(message: Message) {
@@ -2714,7 +2759,8 @@ class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
-        private const val READ_IT_OFFER_MILLIS = 6000
+        private const val SHEET_RADIUS_DP = 28
+        private const val SHEET_PADDING_DP = 16
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val LOCKED_BUTTON_ALPHA = 0.4f
         private const val VOICE_TICK_MILLIS = 500L

@@ -7,13 +7,14 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.FrameLayout
-import android.widget.SeekBar
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.graphics.drawable.IconCompat
 import com.bumptech.glide.Glide
 import org.fossify.commons.dialogs.ColorPickerDialog
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getProperBackgroundColor
@@ -30,9 +31,6 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.RadioItem
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivityChatLookBinding
-import com.scooter1084.texts.databinding.ItemChatLookHeadingBinding
-import com.scooter1084.texts.databinding.ItemChatLookRowBinding
-import com.scooter1084.texts.databinding.ItemChatLookSliderBinding
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.conversationsDB
@@ -42,14 +40,16 @@ import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.helpers.ChatLook
 import com.scooter1084.texts.helpers.NotificationLook
 import com.scooter1084.texts.helpers.NotificationLooks
+import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.SavedChatLook
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.models.Conversation
 
 /**
- * Where the look of a chat is changed: bubble colours and shape, background, text, nickname and picture.
- * Opened for one chat it edits only that chat; opened with thread id 0 it edits the look for all chats.
- * Every change is saved straight away and shown in the two sample bubbles at the top.
+ * Where the look of a chat is changed: one-tap themes, bubble colours and shape, background, text,
+ * nickname and picture, and how its notifications look. Opened for one chat it edits only that chat;
+ * opened with thread id 0 it edits the look for all chats. Every change is saved straight away and
+ * shown in the sample chat pinned at the top.
  */
 class ChatLookActivity : SimpleActivity() {
     private val binding by viewBinding(ActivityChatLookBinding::inflate)
@@ -91,6 +91,13 @@ class ChatLookActivity : SimpleActivity() {
         binding.chatLookToolbar.title = getString(if (isForAllChats) R.string.chat_look_all_chats else R.string.chat_look)
         binding.chatLookScope.setText(if (isForAllChats) R.string.chat_look_scope_all else R.string.chat_look_scope_this)
 
+        // the sample chat gets round corners like everything else on the screen
+        binding.chatLookPreview.background = GradientDrawable().apply {
+            cornerRadius = PREVIEW_RADIUS_DP * resources.displayMetrics.density
+            setColor(Color.TRANSPARENT)
+        }
+        binding.chatLookPreview.clipToOutline = true
+
         if (!isForAllChats) {
             ensureBackgroundThread {
                 val found = conversationsDB.getConversationWithThreadId(threadId)
@@ -113,12 +120,12 @@ class ChatLookActivity : SimpleActivity() {
         outState.putInt(STATE_PENDING_PICTURE, pendingPicture)
     }
 
-    private fun save(look: ChatLook, rebuildRows: Boolean = true) {
+    private fun save(look: ChatLook) {
         ownLook = look
-        if (rebuildRows) buildRows() else showPreview()
+        buildRows()
     }
 
-    // ------------------------------------------------------------------ the sample bubbles
+    // ------------------------------------------------------------------ the sample chat
 
     private fun showPreview() {
         val look = chatLooks.resolve(shownLook)
@@ -149,111 +156,133 @@ class ChatLookActivity : SimpleActivity() {
         style(binding.chatLookPreviewSent, isReceived = false)
     }
 
-    // ------------------------------------------------------------------ the list of settings
+    // ------------------------------------------------------------------ the cards of choices
 
     private fun buildRows() {
+        val ui = PillUi(this)
+        val holder = binding.chatLookRows
+        val scroll = binding.chatLookNestedScrollview.scrollY
+        holder.removeAllViews()
+
         val own = ownLook
         val shown = shownLook
         val resolved = chatLooks.resolve(shown)
-        binding.chatLookRows.removeAllViews()
+        val colorNames = SWATCH_NAMES.map { getString(it) }
+        val more = getString(R.string.more_colors)
 
-        heading(R.string.chat_look_bubbles)
-        colorRow(R.string.sent_bubble_color, resolved.sentColor) { save(ownLook.copy(sentColor = it)) }
-        colorRow(R.string.received_bubble_color, resolved.receivedColor) { save(ownLook.copy(receivedColor = it)) }
-        slider(
-            label = R.string.bubble_roundness,
-            min = ChatLook.MIN_CORNER_DP,
-            max = ChatLook.MAX_CORNER_DP,
-            value = shown.cornerDp ?: ChatLook.DEFAULT_CORNER_DP,
-        ) { save(ownLook.copy(cornerDp = it), rebuildRows = false) }
-        slider(
-            label = R.string.bubble_size,
-            min = ChatLook.MIN_PADDING_DP,
-            max = ChatLook.MAX_PADDING_DP,
-            value = shown.paddingDp ?: ChatLook.DEFAULT_PADDING_DP,
-        ) { save(ownLook.copy(paddingDp = it), rebuildRows = false) }
+        // one tap changes all the colours at once
+        val themes = ui.card(holder, getString(R.string.chat_look_themes))
+        val themeIndex = THEMES.indexOfFirst {
+            it.sent == shown.sentColor && it.received == shown.receivedColor && it.background == shown.backgroundColor
+        }
+        ui.choices(themes, THEMES.map { getString(it.name) }, themeIndex) {
+            val theme = THEMES[it]
+            save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background))
+        }
 
-        heading(R.string.chat_look_background)
-        colorRow(R.string.chat_background_color, resolved.backgroundColor ?: getProperBackgroundColor()) {
-            save(ownLook.copy(backgroundColor = it))
+        val bubbles = ui.card(holder, getString(R.string.chat_look_bubbles))
+        ui.row(bubbles, getString(R.string.sent_bubble_color))
+        ui.swatches(bubbles, SWATCHES, colorNames, resolved.sentColor, more, onPick = { save(ownLook.copy(sentColor = it)) }) {
+            pickColor(resolved.sentColor) { save(ownLook.copy(sentColor = it)) }
+        }
+        ui.row(bubbles, getString(R.string.received_bubble_color))
+        ui.swatches(bubbles, SWATCHES, colorNames, resolved.receivedColor, more, onPick = { save(ownLook.copy(receivedColor = it)) }) {
+            pickColor(resolved.receivedColor) { save(ownLook.copy(receivedColor = it)) }
+        }
+        ui.row(bubbles, getString(R.string.bubble_roundness))
+        val corner = shown.cornerDp ?: ChatLook.DEFAULT_CORNER_DP
+        ui.choices(bubbles, SHAPES.map { getString(it.first) }, SHAPES.indexOfFirst { it.second == corner }) {
+            save(ownLook.copy(cornerDp = SHAPES[it].second))
+        }
+        ui.row(bubbles, getString(R.string.bubble_size))
+        val padding = shown.paddingDp ?: ChatLook.DEFAULT_PADDING_DP
+        ui.choices(bubbles, SIZES.map { getString(it.first) }, SIZES.indexOfFirst { it.second == padding }) {
+            save(ownLook.copy(paddingDp = SIZES[it].second))
+        }
+
+        val background = ui.card(holder, getString(R.string.chat_look_background))
+        ui.row(background, getString(R.string.chat_background_color))
+        ui.swatches(
+            background, BACKGROUND_SWATCHES, BACKGROUND_NAMES.map { getString(it) }, resolved.backgroundColor, more,
+            onPick = { save(ownLook.copy(backgroundColor = it)) },
+        ) {
+            pickColor(resolved.backgroundColor ?: getProperBackgroundColor()) { save(ownLook.copy(backgroundColor = it)) }
         }
         if (own.backgroundColor != null) {
-            row(getString(R.string.remove_background_color)) { save(ownLook.copy(backgroundColor = null)) }
+            ui.row(background, getString(R.string.remove_background_color)) { save(ownLook.copy(backgroundColor = null)) }
         }
-        row(getString(R.string.chat_background_photo)) { choosePicture(PICTURE_BACKGROUND) }
+        ui.row(background, getString(R.string.chat_background_photo), getString(R.string.chat_background_photo_detail)) {
+            choosePicture(PICTURE_BACKGROUND)
+        }
         if (own.backgroundPhoto != null) {
-            row(getString(R.string.remove_background_photo)) { save(ownLook.copy(backgroundPhoto = null)) }
+            ui.row(background, getString(R.string.remove_background_photo)) { save(ownLook.copy(backgroundPhoto = null)) }
         }
         if (resolved.backgroundPhoto != null) {
-            slider(
-                label = R.string.photo_darkness,
-                min = 0,
-                max = ChatLook.MAX_PHOTO_DIM,
-                value = shown.photoDim ?: ChatLook.DEFAULT_PHOTO_DIM,
-            ) { save(ownLook.copy(photoDim = it), rebuildRows = false) }
+            ui.row(background, getString(R.string.photo_darkness))
+            val dim = shown.photoDim ?: ChatLook.DEFAULT_PHOTO_DIM
+            ui.choices(background, DIMS.map { getString(it.first) }, DIMS.indexOfFirst { it.second == dim }) {
+                save(ownLook.copy(photoDim = DIMS[it].second))
+            }
         }
 
-        heading(R.string.chat_look_text)
-        slider(
-            label = R.string.chat_text_size,
-            min = ChatLook.MIN_TEXT_SCALE,
-            max = ChatLook.MAX_TEXT_SCALE,
-            value = shown.textScale ?: ChatLook.DEFAULT_TEXT_SCALE,
-        ) { save(ownLook.copy(textScale = it), rebuildRows = false) }
-        val fontNames = mapOf(
-            ChatLook.FONT_APP to R.string.chat_font_app,
-            ChatLook.FONT_SANS to R.string.chat_font_plain,
-            ChatLook.FONT_SERIF to R.string.chat_font_serif,
-            ChatLook.FONT_MONO to R.string.chat_font_typewriter,
-        )
-        val currentFont = shown.font ?: ChatLook.FONT_APP
-        row(getString(R.string.chat_font, getString(fontNames.getValue(currentFont)))) {
-            val items = ArrayList(fontNames.map { RadioItem(it.key, getString(it.value)) })
-            RadioGroupDialog(this, items, currentFont) { save(ownLook.copy(font = it as Int)) }
+        val text = ui.card(holder, getString(R.string.chat_look_text))
+        ui.row(text, getString(R.string.chat_text_size))
+        val scale = shown.textScale ?: ChatLook.DEFAULT_TEXT_SCALE
+        ui.choices(text, TEXT_SIZES.map { getString(it.first) }, TEXT_SIZES.indexOfFirst { it.second == scale }) {
+            save(ownLook.copy(textScale = TEXT_SIZES[it].second))
+        }
+        ui.row(text, getString(R.string.chat_font_title))
+        val font = shown.font ?: ChatLook.FONT_APP
+        ui.choices(text, FONTS.map { getString(it.first) }, FONTS.indexOfFirst { it.second == font }) {
+            save(ownLook.copy(font = FONTS[it].second))
         }
 
         val chat = conversation
         if (!isForAllChats && chat != null) {
-            heading(R.string.chat_look_this_chat)
-            row(getString(R.string.chat_nickname, chat.title)) { renameChat(chat) }
-            row(getString(R.string.chat_picture)) { choosePicture(PICTURE_CHAT) }
+            val thisChat = ui.card(holder, getString(R.string.chat_look_this_chat))
+            ui.row(thisChat, getString(R.string.chat_nickname_title), value = chat.title) { renameChat(chat) }
+            ui.row(thisChat, getString(R.string.chat_picture), getString(R.string.chat_picture_detail)) { choosePicture(PICTURE_CHAT) }
             if (own.chatPhoto != null) {
-                row(getString(R.string.remove_chat_picture)) { save(ownLook.copy(chatPhoto = null)) }
+                ui.row(thisChat, getString(R.string.remove_chat_picture)) { save(ownLook.copy(chatPhoto = null)) }
             }
         }
 
-        buildNotificationRows(chat?.title.orEmpty(), own.chatPhoto != null)
+        buildNotificationCard(ui, holder, chat?.title.orEmpty(), own.chatPhoto != null)
 
-        heading(R.string.chat_look_saved_looks)
-        row(getString(R.string.save_this_look)) { askLookName() }
-        val saved = chatLooks.savedLooks
-        if (saved.isNotEmpty()) {
-            row(getString(R.string.use_saved_look)) {
-                pickSavedLook(saved) { save(it.look.copy(chatPhoto = ownLook.chatPhoto)) }
+        val saved = ui.card(holder, getString(R.string.chat_look_saved_looks))
+        val savedLooks = chatLooks.savedLooks
+        if (savedLooks.isNotEmpty()) {
+            ui.note(saved, getString(R.string.saved_looks_tap))
+            ui.choices(saved, savedLooks.map { it.name }, -1) {
+                save(savedLooks[it].look.copy(chatPhoto = ownLook.chatPhoto))
+                toast(getString(R.string.look_used, savedLooks[it].name))
             }
-            row(getString(R.string.delete_saved_look)) {
-                pickSavedLook(saved) { removed ->
-                    chatLooks.savedLooks = chatLooks.savedLooks.filter { it.name != removed.name }
-                    buildRows()
+        }
+        ui.row(saved, getString(R.string.save_this_look), value = "+") { askLookName() }
+        if (savedLooks.isNotEmpty()) {
+            ui.row(saved, getString(R.string.delete_saved_look)) { deleteSavedLook(savedLooks) }
+        }
+
+        val share = ui.card(holder, getString(R.string.chat_look_more))
+        ui.row(share, getString(R.string.copy_look_to_chat), getString(R.string.copy_look_to_chat_detail)) { copyLookToChat() }
+        if (isForAllChats) {
+            if (!own.isEmpty()) {
+                ui.row(share, getString(R.string.reset_chat_look_all)) {
+                    confirm(R.string.reset_look_all_confirm) { save(ChatLook()) }
                 }
             }
-        }
-        if (isForAllChats) {
-            if (!own.isEmpty()) row(getString(R.string.reset_chat_look_all)) { save(ChatLook()) }
         } else {
             if (!own.copy(chatPhoto = null).isEmpty()) {
-                row(getString(R.string.reset_chat_look_this)) { save(ChatLook(chatPhoto = ownLook.chatPhoto)) }
+                ui.row(share, getString(R.string.reset_chat_look_this)) {
+                    confirm(R.string.reset_look_this_confirm) { save(ChatLook(chatPhoto = ownLook.chatPhoto)) }
+                }
             }
-            row(getString(R.string.change_look_for_all_chats)) { launchChatLook(0L) }
+            ui.row(share, getString(R.string.change_look_for_all_chats)) { launchChatLook(0L) }
         }
 
         updateTextColors(binding.chatLookHolder)
-        val primaryColor = getProperPrimaryColor()
-        for (index in 0 until binding.chatLookRows.childCount) {
-            val child = binding.chatLookRows.getChildAt(index)
-            if (child.id == R.id.chat_look_heading) (child as TextView).setTextColor(primaryColor)
-        }
         showPreview()
+        binding.chatLookNestedScrollview.post { binding.chatLookNestedScrollview.scrollTo(0, scroll) }
     }
 
     // ------------------------------------------------------------------ notifications
@@ -277,10 +306,10 @@ class ChatLookActivity : SimpleActivity() {
             buildRows()
         }
 
-    private fun buildNotificationRows(chatName: String, hasChatPicture: Boolean) {
+    private fun buildNotificationCard(ui: PillUi, holder: LinearLayout, chatName: String, hasChatPicture: Boolean) {
         val own = ownNotificationLook
         val shown = notificationLooks.resolve(threadId)
-        heading(R.string.chat_look_notifications)
+        val card = ui.card(holder, getString(R.string.chat_look_notifications))
 
         val iconNames = linkedMapOf(
             NotificationLook.ICON_APP to R.string.icon_app,
@@ -297,32 +326,33 @@ class ChatLookActivity : SimpleActivity() {
         if (hasChatPicture) iconNames[NotificationLook.ICON_PICTURE] = R.string.icon_from_picture
         val iconKeys = iconNames.keys.toList()
         val currentIcon = (shown.icon ?: NotificationLook.ICON_APP).takeIf { it in iconNames } ?: NotificationLook.ICON_APP
-        val iconRow = row(getString(R.string.status_bar_icon, getString(iconNames.getValue(currentIcon)))) {
-            val items = ArrayList(iconKeys.mapIndexed { index, key -> RadioItem(index, getString(iconNames.getValue(key))) })
-            RadioGroupDialog(this, items, iconKeys.indexOf(currentIcon)) {
-                val picked = iconKeys[it as Int]
-                if (picked == NotificationLook.ICON_LETTER) {
-                    val start = shown.letter ?: chatName.take(1)
-                    askText(R.string.icon_letter, R.string.icon_letter_hint, start) { letter ->
-                        ownNotificationLook = ownNotificationLook.copy(icon = picked, letter = letter)
-                    }
-                } else {
-                    ownNotificationLook = ownNotificationLook.copy(icon = picked)
-                }
-            }
-        }
-        // a sample of the icon at the end of the row, drawn in one colour like the status bar does
-        val size = (SWATCH_DP * resources.displayMetrics.density).toInt()
+
+        // the label row shows a sample of the icon, drawn in one colour like the status bar does
+        val iconRow = ui.row(card, getString(R.string.status_bar_icon_title), getString(R.string.status_bar_icon_detail))
+        val size = (ICON_SAMPLE_DP * resources.displayMetrics.density).toInt()
         val sample = try {
             (notificationLooks.statusBarIcon(shown, threadId, chatName)
                 ?: IconCompat.createWithResource(this, R.drawable.ic_messenger)).loadDrawable(this)
         } catch (_: Exception) {
             null
         }
-        sample?.mutate()?.apply {
-            setTint(getProperTextColor())
-            setBounds(0, 0, size, size)
-            iconRow.setCompoundDrawablesRelative(null, null, this, null)
+        sample?.mutate()?.let { drawable ->
+            drawable.setTint(getProperTextColor())
+            (iconRow as LinearLayout).addView(android.widget.ImageView(this).apply {
+                setImageDrawable(drawable)
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(size, size))
+        }
+        ui.choices(card, iconKeys.map { getString(iconNames.getValue(it)) }, iconKeys.indexOf(currentIcon)) {
+            val picked = iconKeys[it]
+            if (picked == NotificationLook.ICON_LETTER) {
+                val start = shown.letter ?: chatName.take(1)
+                askText(R.string.icon_letter, R.string.icon_letter_hint, start, R.string.empty_letter) { letter ->
+                    ownNotificationLook = ownNotificationLook.copy(icon = picked, letter = letter)
+                }
+            } else {
+                ownNotificationLook = ownNotificationLook.copy(icon = picked)
+            }
         }
 
         val pictureNames = linkedMapOf(
@@ -333,52 +363,65 @@ class ChatLookActivity : SimpleActivity() {
         val pictureKeys = pictureNames.keys.toList()
         val currentPicture = (shown.picture ?: NotificationLook.PICTURE_CONTACT).takeIf { it in pictureNames }
             ?: NotificationLook.PICTURE_CONTACT
-        val pictureLabel = if (currentPicture == NotificationLook.PICTURE_EMOJI && shown.emoji != null) {
-            shown.emoji
-        } else {
-            getString(pictureNames.getValue(currentPicture))
-        }
-        row(getString(R.string.notification_picture, pictureLabel)) {
-            val items = ArrayList(pictureKeys.mapIndexed { index, key -> RadioItem(index, getString(pictureNames.getValue(key))) })
-            RadioGroupDialog(this, items, pictureKeys.indexOf(currentPicture)) {
-                val picked = pictureKeys[it as Int]
-                if (picked == NotificationLook.PICTURE_EMOJI) {
-                    askText(R.string.picture_emoji, R.string.picture_emoji_hint, shown.emoji.orEmpty()) { emoji ->
-                        val startColor = (shown.emojiColor ?: getProperPrimaryColor()) or OPAQUE
-                        ColorPickerDialog(this, startColor) { wasPositivePressed, color ->
-                            ownNotificationLook = ownNotificationLook.copy(
-                                picture = picked,
-                                emoji = emoji,
-                                emojiColor = if (wasPositivePressed) color else startColor,
-                            )
-                        }
+        val pictureValue = if (currentPicture == NotificationLook.PICTURE_EMOJI) shown.emoji else null
+        ui.row(card, getString(R.string.notification_picture_title), value = pictureValue)
+        ui.choices(card, pictureKeys.map { getString(pictureNames.getValue(it)) }, pictureKeys.indexOf(currentPicture)) {
+            val picked = pictureKeys[it]
+            if (picked == NotificationLook.PICTURE_EMOJI) {
+                askText(R.string.picture_emoji, R.string.picture_emoji_hint, shown.emoji.orEmpty(), R.string.empty_emoji) { emoji ->
+                    val startColor = (shown.emojiColor ?: getProperPrimaryColor()) or OPAQUE
+                    ColorPickerDialog(this, startColor) { wasPositivePressed, color ->
+                        ownNotificationLook = ownNotificationLook.copy(
+                            picture = picked,
+                            emoji = emoji,
+                            emojiColor = if (wasPositivePressed) color else startColor,
+                        )
                     }
-                } else {
-                    ownNotificationLook = ownNotificationLook.copy(picture = picked)
                 }
+            } else {
+                ownNotificationLook = ownNotificationLook.copy(picture = picked)
             }
         }
 
+        val on = getString(R.string.setting_on)
+        val off = getString(R.string.setting_off)
         val previews = shown.photoPreviews != false
-        val previewsLabel = getString(if (previews) R.string.setting_on else R.string.setting_off)
-        row(getString(R.string.photos_in_notifications, previewsLabel)) {
-            ownNotificationLook = ownNotificationLook.copy(photoPreviews = !previews)
+        ui.toggle(card, getString(R.string.photos_in_notifications_title), null, previews, on, off) {
+            ownNotificationLook = ownNotificationLook.copy(photoPreviews = it)
         }
-
         val hidden = shown.hideOnLockScreen == true
-        val hiddenLabel = getString(if (hidden) R.string.setting_on else R.string.setting_off)
-        row(getString(R.string.hide_on_lock_screen, hiddenLabel)) {
-            ownNotificationLook = ownNotificationLook.copy(hideOnLockScreen = !hidden)
+        ui.toggle(card, getString(R.string.hide_on_lock_screen_title), getString(R.string.hide_on_lock_screen_detail), hidden, on, off) {
+            ownNotificationLook = ownNotificationLook.copy(hideOnLockScreen = it)
         }
 
         if (!own.isEmpty()) {
             val reset = if (isForAllChats) R.string.reset_notifications_all else R.string.reset_notifications_this
-            row(getString(reset)) { ownNotificationLook = NotificationLook() }
+            ui.row(card, getString(reset)) {
+                confirm(R.string.reset_notifications_confirm) { ownNotificationLook = NotificationLook() }
+            }
         }
     }
 
-    /** A small dialog that asks for one short piece of text. */
-    private fun askText(titleId: Int, hintId: Int, start: String, onText: (String) -> Unit) {
+    // ------------------------------------------------------------------ small dialogs
+
+    private fun confirm(messageId: Int, onYes: () -> Unit) {
+        ConfirmationDialog(
+            activity = this,
+            message = "",
+            messageId = messageId,
+            positive = org.fossify.commons.R.string.yes,
+            negative = org.fossify.commons.R.string.no,
+        ) { onYes() }
+    }
+
+    private fun pickColor(start: Int, onPicked: (Int) -> Unit) {
+        ColorPickerDialog(this, start or OPAQUE) { wasPositivePressed, newColor ->
+            if (wasPositivePressed) onPicked(newColor)
+        }
+    }
+
+    /** A small dialog that asks for one short piece of text. [emptyId] says what to type if it is left empty. */
+    private fun askText(titleId: Int, hintId: Int, start: String, emptyId: Int, onText: (String) -> Unit) {
         val input = AppCompatEditText(this).apply {
             setSingleLine()
             hint = getString(hintId)
@@ -398,7 +441,7 @@ class ChatLookActivity : SimpleActivity() {
                     alertDialog.getButton(BUTTON_POSITIVE).setOnClickListener {
                         val text = input.text?.toString()?.trim().orEmpty()
                         if (text.isEmpty()) {
-                            toast(org.fossify.commons.R.string.empty_name)
+                            toast(emptyId)
                             return@setOnClickListener
                         }
                         alertDialog.dismiss()
@@ -406,56 +449,6 @@ class ChatLookActivity : SimpleActivity() {
                     }
                 }
             }
-    }
-
-    private fun heading(textId: Int) {
-        val heading = ItemChatLookHeadingBinding.inflate(layoutInflater, binding.chatLookRows, false)
-        heading.root.setText(textId)
-        binding.chatLookRows.addView(heading.root)
-    }
-
-    private fun row(text: String, onClick: () -> Unit): TextView {
-        val row = ItemChatLookRowBinding.inflate(layoutInflater, binding.chatLookRows, false).root
-        row.text = text
-        row.setOnClickListener { onClick() }
-        binding.chatLookRows.addView(row)
-        return row
-    }
-
-    /** A row with a round sample of the colour at its end. */
-    private fun colorRow(textId: Int, color: Int, onPicked: (Int) -> Unit) {
-        val row = row(getString(textId)) {
-            ColorPickerDialog(this, color or OPAQUE) { wasPositivePressed, newColor ->
-                if (wasPositivePressed) onPicked(newColor)
-            }
-        }
-        val size = (SWATCH_DP * resources.displayMetrics.density).toInt()
-        val swatch = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color)
-            setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), getProperTextColor())
-            setBounds(0, 0, size, size)
-        }
-        row.setCompoundDrawablesRelative(null, null, swatch, null)
-    }
-
-    private fun slider(label: Int, min: Int, max: Int, value: Int, onChanged: (Int) -> Unit) {
-        val item = ItemChatLookSliderBinding.inflate(layoutInflater, binding.chatLookRows, false)
-        item.chatLookSliderLabel.setText(label)
-        item.chatLookSlider.apply {
-            contentDescription = getString(label)
-            this.max = max - min
-            progress = (value - min).coerceIn(0, max - min)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    if (fromUser) onChanged(min + progress)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-            })
-        }
-        binding.chatLookRows.addView(item.root)
     }
 
     // ------------------------------------------------------------------ pictures
@@ -483,7 +476,7 @@ class ChatLookActivity : SimpleActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ nickname and saved looks
+    // ------------------------------------------------------------------ nickname, saved looks, copying
 
     private fun renameChat(chat: Conversation) {
         RenameConversationDialog(this, chat) { title ->
@@ -498,50 +491,122 @@ class ChatLookActivity : SimpleActivity() {
     }
 
     private fun askLookName() {
-        val input = AppCompatEditText(this).apply {
-            setSingleLine()
-            hint = getString(R.string.look_name)
+        askText(R.string.save_this_look, R.string.look_name, "", R.string.empty_look_name) { name ->
+            // a saved look is about colours, shape and text, never one chat's own picture
+            val look = shownLook.copy(chatPhoto = null)
+            chatLooks.savedLooks = chatLooks.savedLooks.filter { it.name != name } + SavedChatLook(name, look)
+            toast(R.string.look_saved)
+            buildRows()
         }
-        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
-        val holder = FrameLayout(this).apply {
-            setPadding(margin, margin, margin, 0)
-            addView(input)
-        }
-        getAlertDialogBuilder()
-            .setPositiveButton(org.fossify.commons.R.string.ok, null)
-            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-            .apply {
-                setupDialogStuff(holder, this, R.string.save_this_look) { alertDialog ->
-                    alertDialog.showKeyboard(input)
-                    alertDialog.getButton(BUTTON_POSITIVE).setOnClickListener {
-                        val name = input.text?.toString()?.trim().orEmpty()
-                        if (name.isEmpty()) {
-                            toast(org.fossify.commons.R.string.empty_name)
-                            return@setOnClickListener
-                        }
-                        // a saved look is about colours, shape and text, never one chat's own picture
-                        val look = shownLook.copy(chatPhoto = null)
-                        chatLooks.savedLooks = chatLooks.savedLooks.filter { it.name != name } + SavedChatLook(name, look)
-                        toast(R.string.look_saved)
-                        alertDialog.dismiss()
-                        buildRows()
-                    }
-                }
-            }
     }
 
-    private fun pickSavedLook(saved: List<SavedChatLook>, onPicked: (SavedChatLook) -> Unit) {
+    private fun deleteSavedLook(saved: List<SavedChatLook>) {
         val items = ArrayList(saved.mapIndexed { index, look -> RadioItem(index, look.name) })
-        RadioGroupDialog(this, items) { onPicked(saved[it as Int]) }
+        RadioGroupDialog(this, items) { picked ->
+            val removed = saved[picked as Int]
+            ConfirmationDialog(
+                activity = this,
+                message = getString(R.string.delete_saved_look_confirm, removed.name),
+                positive = org.fossify.commons.R.string.yes,
+                negative = org.fossify.commons.R.string.no,
+            ) {
+                chatLooks.savedLooks = chatLooks.savedLooks.filter { it.name != removed.name }
+                buildRows()
+            }
+        }
     }
+
+    /** Gives another chat the same colours, shape and text as this one. Its own picture stays. */
+    private fun copyLookToChat() {
+        ensureBackgroundThread {
+            val chats = try {
+                conversationsDB.getNonArchived().filter { it.threadId != threadId }.sortedByDescending { it.date }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (chats.isEmpty()) {
+                    toast(R.string.no_other_chats)
+                    return@runOnUiThread
+                }
+                val items = ArrayList(chats.mapIndexed { index, chat -> RadioItem(index, chat.title) })
+                RadioGroupDialog(this, items, titleId = R.string.copy_look_to_chat) { picked ->
+                    val target = chats[picked as Int]
+                    val look = shownLook.copy(chatPhoto = chatLooks.lookFor(target.threadId).chatPhoto)
+                    chatLooks.setLookFor(target.threadId, look)
+                    toast(getString(R.string.look_copied, target.title))
+                }
+            }
+        }
+    }
+
+    private class Theme(val name: Int, val sent: Int?, val received: Int?, val background: Int?)
 
     companion object {
         private const val STATE_PENDING_PICTURE = "pending_picture"
         private const val PICTURE_BACKGROUND = 0
         private const val PICTURE_CHAT = 1
-        private const val SWATCH_DP = 28
+        private const val ICON_SAMPLE_DP = 28
+        private const val PREVIEW_RADIUS_DP = 24
         private const val MAX_ALPHA = 255
         private const val PERCENT = 100
         private const val OPAQUE = 0xFF000000.toInt()
+
+        private val THEMES = listOf(
+            Theme(R.string.theme_plain, null, null, null),
+            Theme(R.string.theme_scooter, 0xFFF57C00.toInt(), 0xFFFFE0B2.toInt(), 0xFFFFF8F0.toInt()),
+            Theme(R.string.theme_ocean, 0xFF1E88E5.toInt(), 0xFFE3F2FD.toInt(), 0xFFF5FAFF.toInt()),
+            Theme(R.string.theme_mint, 0xFF2E9D6F.toInt(), 0xFFDDF3E9.toInt(), 0xFFF4FBF8.toInt()),
+            Theme(R.string.theme_grape, 0xFF7E57C2.toInt(), 0xFFEDE7F6.toInt(), 0xFFF8F5FC.toInt()),
+            Theme(R.string.theme_sunset, 0xFFE5486B.toInt(), 0xFFFFE4D6.toInt(), 0xFFFFF7F2.toInt()),
+            Theme(R.string.theme_night, 0xFF5C6BC0.toInt(), 0xFF2C2F3A.toInt(), 0xFF15171E.toInt()),
+        )
+
+        private val SWATCHES = listOf(
+            0xFFF57C00, 0xFFE53935, 0xFFD81B60, 0xFF8E24AA, 0xFF3949AB, 0xFF1E88E5, 0xFF00897B,
+            0xFF43A047, 0xFFFDD835, 0xFF6D4C41, 0xFF757575, 0xFF212121, 0xFFEEEEEE, 0xFFFFFFFF,
+        ).map { it.toInt() }
+        private val SWATCH_NAMES = listOf(
+            R.string.color_orange, R.string.color_red, R.string.color_pink, R.string.color_purple, R.string.color_indigo,
+            R.string.color_blue, R.string.color_teal, R.string.color_green, R.string.color_yellow, R.string.color_brown,
+            R.string.color_gray, R.string.color_black, R.string.color_light_gray, R.string.color_white,
+        )
+        private val BACKGROUND_SWATCHES = listOf(
+            0xFFFFFFFF, 0xFFFFF8F0, 0xFFF5FAFF, 0xFFF4FBF8, 0xFFF8F5FC, 0xFFFFF7F2, 0xFFEEEEEE, 0xFF15171E, 0xFF000000,
+        ).map { it.toInt() }
+        private val BACKGROUND_NAMES = listOf(
+            R.string.color_white, R.string.color_cream, R.string.color_sky, R.string.color_mint, R.string.color_lilac,
+            R.string.color_peach, R.string.color_light_gray, R.string.color_night, R.string.color_black,
+        )
+
+        private val SHAPES = listOf(
+            R.string.shape_square to 2,
+            R.string.shape_soft to 10,
+            R.string.shape_round to ChatLook.DEFAULT_CORNER_DP,
+            R.string.shape_bubbly to ChatLook.MAX_CORNER_DP,
+        )
+        private val SIZES = listOf(
+            R.string.size_snug to 8,
+            R.string.size_normal to ChatLook.DEFAULT_PADDING_DP,
+            R.string.size_roomy to 18,
+        )
+        private val TEXT_SIZES = listOf(
+            R.string.text_small to 85,
+            R.string.size_normal to ChatLook.DEFAULT_TEXT_SCALE,
+            R.string.text_big to 125,
+            R.string.text_huge to 155,
+        )
+        private val DIMS = listOf(
+            R.string.dim_light to 10,
+            R.string.dim_medium to ChatLook.DEFAULT_PHOTO_DIM,
+            R.string.dim_dark to 55,
+        )
+        private val FONTS = listOf(
+            R.string.chat_font_app to ChatLook.FONT_APP,
+            R.string.chat_font_plain to ChatLook.FONT_SANS,
+            R.string.chat_font_serif to ChatLook.FONT_SERIF,
+            R.string.chat_font_typewriter to ChatLook.FONT_MONO,
+        )
     }
 }

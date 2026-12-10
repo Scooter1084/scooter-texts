@@ -123,8 +123,15 @@ class AutoReplyActivity : SimpleActivity() {
             val name = person.name.ifEmpty { person.number }
             val detail = if (person.name.isEmpty()) null else person.number
             ui.row(peopleCard, name, detail, value = getString(R.string.remove_person)) {
-                autoReply.exceptions = autoReply.exceptions.filterNot { AutoReply.sameNumber(it.number, person.number) }
-                build()
+                org.fossify.commons.dialogs.ConfirmationDialog(
+                    activity = this,
+                    message = getString(R.string.remove_person_confirm, name),
+                    positive = org.fossify.commons.R.string.yes,
+                    negative = org.fossify.commons.R.string.no,
+                ) {
+                    autoReply.exceptions = autoReply.exceptions.filterNot { AutoReply.sameNumber(it.number, person.number) }
+                    build()
+                }
             }
         }
         ui.row(peopleCard, getString(R.string.auto_reply_add_contacts), value = "+") { pickContacts() }
