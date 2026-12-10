@@ -119,6 +119,18 @@ wait_for_notification() {
     return 1
 }
 
+# Opens the app and backs out of whatever screen was left open until the chat list shows.
+go_to_chat_list() {
+    local i
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    for i in 1 2 3 4 5 6; do
+        sleep 2
+        if dump_ui "$OUT/current.xml" && screen_has "$PKG:id/conversations_list"; then return 0; fi
+        adb shell input keyevent KEYCODE_BACK
+    done
+    return 1
+}
+
 open_shade() { adb shell cmd statusbar expand-notifications; sleep 2; }
 close_shade() { adb shell cmd statusbar collapse; sleep 1; }
 
@@ -528,8 +540,7 @@ if notifications_show "won a prize"; then
 else
     pass "a junk text from a stranger raises no notification"
 fi
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-if wait_for "$FRIEND" 30; then
+if go_to_chat_list && wait_for "$FRIEND" 30; then
     sleep 2
     dump_ui "$OUT/current.xml" || true
     if screen_has "$STRANGER"; then fail "the junk text is in the main list"; else pass "the junk text is kept out of the main list"; fi
@@ -585,8 +596,7 @@ if [ "$LOCKED" = 1 ]; then
 
     # the lock does not ask again for a minute after the chat was open
     sleep 62
-    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-    if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\""; then
+    if go_to_chat_list && wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\""; then
         sleep 4
         dump_ui "$OUT/current.xml" || true
         snap "locked-chat-asks"
