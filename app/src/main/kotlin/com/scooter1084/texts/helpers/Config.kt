@@ -7,6 +7,7 @@ import com.scooter1084.texts.models.Conversation
 
 class Config(context: Context) : BaseConfig(context) {
     companion object {
+        const val DEFAULT_UNDO_SEND_SECONDS = 5
         fun newInstance(context: Context) = Config(context)
     }
 
@@ -156,6 +157,16 @@ class Config(context: Context) : BaseConfig(context) {
     var scooterLookApplied: Boolean
         get() = prefs.getBoolean("scooter_look_applied", false)
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()
+
+    /** Seconds a text waits before it is sent, so it can be taken back. 0 switches this off. */
+    var undoSendSeconds: Int
+        get() = prefs.getInt("scooter_undo_send_seconds", DEFAULT_UNDO_SEND_SECONDS)
+        set(value) = prefs.edit().putInt("scooter_undo_send_seconds", value).apply()
+
+    /** The emoji offered when reacting to a text, with a space between each. */
+    var quickReactions: String
+        get() = prefs.getString("scooter_quick_reactions", Reactions.DEFAULT_QUICK_SET)!!
+        set(value) = prefs.edit().putString("scooter_quick_reactions", value).apply()
 
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)

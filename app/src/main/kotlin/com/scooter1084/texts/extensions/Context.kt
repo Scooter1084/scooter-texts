@@ -54,6 +54,7 @@ import com.scooter1084.texts.databases.MessagesDatabase
 import com.scooter1084.texts.helpers.AttachmentUtils.parseAttachmentNames
 import com.scooter1084.texts.helpers.ChatLooks
 import com.scooter1084.texts.helpers.Config
+import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.MAX_MESSAGE_LENGTH
 import com.scooter1084.texts.helpers.MESSAGES_LIMIT
@@ -86,6 +87,9 @@ val Context.config: Config
 
 val Context.chatLooks: ChatLooks
     get() = ChatLooks(applicationContext)
+
+val Context.stars: Stars
+    get() = Stars(applicationContext)
 
 fun Context.getMessagesDB() = MessagesDatabase.getInstance(this)
 
@@ -868,6 +872,7 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 
 fun Context.deleteConversation(threadId: Long) {
     chatLooks.forgetThread(threadId)
+    stars.forgetThread(threadId)
     var uri = Sms.CONTENT_URI
     val selection = "${Sms.THREAD_ID} = ?"
     val selectionArgs = arrayOf(threadId.toString())

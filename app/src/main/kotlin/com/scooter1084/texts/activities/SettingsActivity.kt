@@ -33,6 +33,12 @@ import com.scooter1084.texts.helpers.showScooterWhatsNew
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivitySettingsBinding
 import com.scooter1084.texts.dialogs.ExportMessagesDialog
+import android.widget.FrameLayout
+import androidx.appcompat.widget.AppCompatEditText
+import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.commons.extensions.showKeyboard
+import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.emptyMessagesRecycleBin
 import com.scooter1084.texts.extensions.launchChatLook
@@ -102,6 +108,8 @@ class SettingsActivity : SimpleActivity() {
         setupCustomizeColors()
         setupWhatsNew()
         setupChatLook()
+        setupUndoSend()
+        setupQuickReactions()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -162,6 +170,48 @@ class SettingsActivity : SimpleActivity() {
     override fun onPause() {
         super.onPause()
         blockedNumbersAtPause = getBlockedNumbers().hashCode()
+    }
+
+    private fun setupUndoSend() = binding.apply {
+        fun label(seconds: Int) = if (seconds <= 0) {
+            getString(R.string.undo_send_off)
+        } else {
+            getString(R.string.undo_send_seconds, seconds)
+        }
+        settingsUndoSendLabel.text = getString(R.string.undo_send, label(config.undoSendSeconds))
+        settingsUndoSendHolder.setOnClickListener {
+            val items = ArrayList(UNDO_SEND_CHOICES.map { RadioItem(it, label(it)) })
+            RadioGroupDialog(this@SettingsActivity, items, config.undoSendSeconds) {
+                config.undoSendSeconds = it as Int
+                setupUndoSend()
+            }
+        }
+    }
+
+    private fun setupQuickReactions() = binding.apply {
+        settingsQuickReactionsLabel.text = getString(R.string.quick_reactions, config.quickReactions)
+        settingsQuickReactionsHolder.setOnClickListener {
+            val input = AppCompatEditText(this@SettingsActivity).apply {
+                setText(config.quickReactions)
+                hint = getString(R.string.quick_reactions_hint)
+            }
+            val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+            val holder = FrameLayout(this@SettingsActivity).apply {
+                setPadding(margin, margin, margin, 0)
+                addView(input)
+            }
+            getAlertDialogBuilder()
+                .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ ->
+                    config.quickReactions = Reactions.quickSet(input.text?.toString().orEmpty()).joinToString(" ")
+                    setupQuickReactions()
+                }
+                .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+                .apply {
+                    setupDialogStuff(holder, this, R.string.react) { alertDialog ->
+                        alertDialog.showKeyboard(input)
+                    }
+                }
+        }
     }
 
     private fun setupChatLook() = binding.apply {
@@ -474,3 +524,5 @@ class SettingsActivity : SimpleActivity() {
         }
     )
 }
+
+private val UNDO_SEND_CHOICES = listOf(0, 3, 5, 10)

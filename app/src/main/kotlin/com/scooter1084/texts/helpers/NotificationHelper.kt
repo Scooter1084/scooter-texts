@@ -23,6 +23,7 @@ import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import com.scooter1084.texts.receivers.CopyCodeReceiver
 import com.scooter1084.texts.receivers.DeleteSmsReceiver
 import com.scooter1084.texts.receivers.DirectReplyReceiver
 import com.scooter1084.texts.receivers.MarkAsReadReceiver
@@ -163,6 +164,23 @@ class NotificationHelper(private val context: Context) {
             markAsReadPendingIntent
         )
             .setChannelId(notificationChannelId)
+        // a sign-in code gets its own button, so it can be pasted without opening the text
+        VerificationCodes.find(body)?.let { code ->
+            val copyIntent = Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.CODE, code)
+            val copyPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                copyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val label = if (context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+                context.getString(R.string.copy_code_with_number, code)
+            } else {
+                context.getString(R.string.copy_code)
+            }
+            builder.addAction(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent)
+        }
+
         if (isNoReplySms) {
             builder.addAction(
                 org.fossify.commons.R.drawable.ic_delete_vector,

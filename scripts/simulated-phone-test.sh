@@ -74,6 +74,34 @@ tap() {
     adb shell input tap $pos
 }
 
+# Presses and holds the first element matching the given text.
+long_press() {
+    local pos
+    pos=$(center_of "$OUT/current.xml" "$1") || return 1
+    # shellcheck disable=SC2086
+    adb shell input swipe $pos $pos 900
+}
+
+# Holds a text bubble, opens the three-dot menu and taps the named entry.
+hold_text_and_choose() {
+    local bubble="$1" entry="$2"
+    dump_ui "$OUT/current.xml" || return 1
+    long_press "text=\"$bubble\"" || return 1
+    sleep 1
+    wait_for 'content-desc="More options"' 10 || return 1
+    tap 'content-desc="More options"' || return 1
+    if ! wait_for "text=\"$entry\"" 6; then
+        adb shell input keyevent KEYCODE_BACK
+        return 1
+    fi
+    tap "text=\"$entry\""
+}
+
+# The text currently in the message box.
+message_box_text() {
+    grep -o "<node [^>]*$PKG:id/thread_type_message[^>]*>" "$OUT/current.xml" | head -1 | sed -n 's/.* text="\([^"]*\)".*/\1/p'
+}
+
 app_is_alive() { adb shell pidof "$PKG" > /dev/null 2>&1; }
 
 # The phone's log says "ANR in <package>" when an app stops responding.
@@ -153,7 +181,26 @@ dump_ui "$OUT/current.xml" || true
 snap "typed-before-send"
 if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
 
+# Undo send: the text waits a few seconds with an Undo button. Undo must stop it from going out.
+tap "$PKG:id/thread_send_message" || true
+if wait_for "Sending in" 5 && tap 'text="Undo"'; then
+    sleep 8
+    dump_ui "$OUT/current.xml" || true
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true
+    if ! grep -q -F "body=$OUTGOING" "$OUT/sms-after-undo.txt" && [ "$(message_box_text)" = "$OUTGOING" ]; then
+        pass "Undo stops the text and leaves it in the message box"
+    else
+        fail "Undo did not stop the text (see sms-after-undo.txt)"
+    fi
+else
+    fail "the Undo bar did not show after tapping send"
+fi
+snap "after-undo"
+
+dump_ui "$OUT/current.xml" || true
 if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
+# the text goes out once the Undo time (5 seconds) has passed
+sleep 7
 
 # A frozen app cannot report its screen layout, so this doubles as the freeze check.
 RESPONSIVE=1
@@ -245,6 +292,72 @@ if wait_for "$PKG:id/thread_type_message" 20; then
 else
     fail "could not open the chat to test Chat look"
 fi
+check_no_freeze_or_crash "after Chat look"
+
+# ---------------------------------------------------------------- 7. everyday tools
+log "Checking stars, reactions, copy code and the gallery"
+if hold_text_and_choose "$INCOMING" "Star"; then
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    if grep -q -e "★" -e "&#9733;" "$OUT/current.xml"; then pass "starring a text shows a star under it"; else fail "no star shown after starring a text"; fi
+else
+    fail "could not find Star in the menu of a held text"
+fi
+snap "starred-text"
+
+if hold_text_and_choose "$INCOMING" "React"; then
+    if wait_for 'class="android.widget.RadioButton"' 8 && tap 'class="android.widget.RadioButton"'; then
+        sleep 8
+        adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-reaction.txt" 2>&1 || true
+        if grep -F "Loved" "$OUT/sms-after-reaction.txt" | grep -F "$INCOMING" | grep -q "type=2"; then
+            pass "a reaction is sent as a text other phones can read"
+        else
+            fail "the reaction text was not sent (see sms-after-reaction.txt)"
+        fi
+        dump_ui "$OUT/current.xml" || true
+        if ! grep -q -F "text=\"Loved" "$OUT/current.xml" && grep -q -e "❤" -e "&#10084;" "$OUT/current.xml"; then
+            pass "the reaction shows as an emoji under the text, not as a new bubble"
+        else
+            fail "the reaction is not shown as an emoji under the text"
+        fi
+    else
+        fail "the list of reactions did not open"
+    fi
+else
+    fail "could not find React in the menu of a held text"
+fi
+snap "reaction"
+
+adb emu sms send "$FRIEND" "Your verification code is 482913" || true
+if wait_for "482913" 45 && hold_text_and_choose "Your verification code is 482913" "Copy code"; then
+    pass "a text with a sign-in code offers Copy code"
+else
+    fail "Copy code was not offered for a text with a sign-in code"
+fi
+sleep 1
+
+dump_ui "$OUT/current.xml" || true
+tap 'content-desc="More options"' || true
+if wait_for 'text="Photos and links"' 8 && tap 'text="Photos and links"' && wait_for "No photos, videos or links" 15; then
+    pass "Photos and links opens for the chat"
+else
+    fail "Photos and links did not open"
+fi
+snap "photos-and-links"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+
+dump_ui "$OUT/current.xml" || true
+tap 'content-desc="More options"' || true
+if wait_for 'text="Starred texts"' 8 && tap 'text="Starred texts"' && wait_for "$INCOMING" 15; then
+    pass "Starred texts lists the starred text"
+else
+    fail "Starred texts did not list the starred text"
+fi
+snap "starred-texts"
+adb shell input keyevent KEYCODE_BACK
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

@@ -10,6 +10,12 @@ import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.content.res.ColorStateList
 import android.graphics.Color
 import com.bumptech.glide.Glide
+import java.util.Calendar
+import com.google.android.material.snackbar.Snackbar
+import com.scooter1084.texts.helpers.Reactions
+import com.scooter1084.texts.helpers.Reminders
+import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.helpers.VerificationCodes
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -138,6 +144,7 @@ import com.scooter1084.texts.extensions.getThreadTitle
 import com.scooter1084.texts.extensions.indexOfFirstOrNull
 import com.scooter1084.texts.extensions.isGifMimeType
 import com.scooter1084.texts.extensions.isImageMimeType
+import com.scooter1084.texts.extensions.launchChatGallery
 import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.launchConversationDetails
 import com.scooter1084.texts.extensions.markMessageRead
@@ -208,6 +215,14 @@ import java.io.File
 
 class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
+    private var undoSendBar: Snackbar? = null
+    private val starStore by lazy { Stars(applicationContext) }
+
+    @Volatile
+    private var reactionBadges: Map<Long, String> = emptyMap()
+
+    @Volatile
+    private var badgeVersion = 0
     private var currentSIMCardIndex = 0
     private var isActivityVisible = false
     private var refreshedSinceSent = false
@@ -319,6 +334,7 @@ class ThreadActivity : SimpleActivity() {
 
     override fun onPause() {
         super.onPause()
+        sendPendingMessageNow()
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
         isActivityVisible = false
@@ -401,6 +417,7 @@ class ThreadActivity : SimpleActivity() {
             R.id.unarchive -> unarchiveConversation()
             R.id.rename_conversation -> renameConversation()
             R.id.chat_look -> launchChatLook(threadId)
+            R.id.photos_and_links -> launchChatGallery(threadId)
             R.id.conversation_details -> launchConversationDetails(threadId)
             R.id.add_number_to_contact -> addNumberToContact()
             R.id.copy_number -> copyNumberToClipboard()
@@ -607,6 +624,14 @@ class ThreadActivity : SimpleActivity() {
 
             binding.threadMessagesList.adapter = currAdapter
             currAdapter.updateLook(chatLooks.resolve(threadId), useChatPhoto = participants.size == 1)
+            currAdapter.onMessageTool = { menuId, selected -> handleMessageTool(menuId, selected) }
+            currAdapter.badgeVersion = { badgeVersion }
+            currAdapter.badgeFor = { message ->
+                listOfNotNull(
+                    reactionBadges[message.getStableId()],
+                    if (starStore.isStarred(message)) STAR else null,
+                ).joinToString(" ")
+            }
         }
         return currAdapter as ThreadAdapter
     }
@@ -909,7 +934,7 @@ class ThreadActivity : SimpleActivity() {
 
             threadTypeMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, getTextSize())
             threadSendMessage.setOnClickListener {
-                sendMessage()
+                sendWithUndo()
             }
 
             threadSendMessage.setOnLongClickListener {
@@ -946,7 +971,7 @@ class ThreadActivity : SimpleActivity() {
 
                 threadTypeMessage.setOnKeyListener { _, keyCode, event ->
                     if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP) {
-                        sendMessage()
+                        sendWithUndo()
                         return@setOnKeyListener true
                     }
                     false
@@ -1373,6 +1398,13 @@ class ThreadActivity : SimpleActivity() {
         val messageSnapshot = messages.toSortedMessages()
         val items = ArrayList<ThreadItem>()
 
+        // texts such as: Loved “see you at 6” are shown as an emoji under the text they are about
+        val reactions = Reactions.collect(messageSnapshot)
+        if (reactions.badges != reactionBadges) {
+            reactionBadges = reactions.badges
+            badgeVersion++
+        }
+
         val subscriptionIdToSimId = HashMap<Int, String>()
         subscriptionIdToSimId[-1] = "?"
         subscriptionManagerCompat().activeSubscriptionInfoList?.forEachIndexed { index, subscriptionInfo ->
@@ -1385,6 +1417,14 @@ class ThreadActivity : SimpleActivity() {
         val cnt = messageSnapshot.size
         for (i in 0 until cnt) {
             val message = messageSnapshot.getOrNull(i) ?: continue
+            if (message.getStableId() in reactions.hidden) {
+                if (!message.read) {
+                    hadUnreadItems = true
+                    markMessageRead(message.id, message.isMMS)
+                    conversationsDB.markRead(threadId)
+                }
+                continue
+            }
             // do not show the date/time above every message, only if the difference between the 2 messages is at least MIN_DATE_TIME_DIFF_SECS,
             // or if the message is sent from a different SIM
             if (shouldShowThreadDateTime(message, prevDateTime, prevSIMId)) {
@@ -1614,6 +1654,123 @@ class ThreadActivity : SimpleActivity() {
         }
 
         updateMessageType()
+    }
+
+    /**
+     * Undo send: the text waits a few seconds with an Undo button before it really goes.
+     * Tapping send again, or leaving the chat, sends it straight away. Undo leaves it in the box.
+     */
+    private fun sendWithUndo() {
+        if (undoSendBar != null) {
+            sendPendingMessageNow()
+            return
+        }
+
+        val seconds = config.undoSendSeconds
+        val hasSomethingToSend = binding.messageHolder.threadTypeMessage.value.isNotEmpty() ||
+            getAttachmentSelections().isNotEmpty()
+        if (seconds <= 0 || isScheduledMessage || !hasSomethingToSend) {
+            sendMessage()
+            return
+        }
+
+        val text = resources.getQuantityString(R.plurals.sending_in_seconds, seconds, seconds)
+        val bar = Snackbar.make(binding.threadCoordinator, text, seconds * MILLIS_IN_SECOND)
+        bar.anchorView = binding.messageHolder.root
+        bar.setAction(R.string.undo) { }
+        bar.addCallback(object : Snackbar.Callback() {
+            override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
+                if (undoSendBar !== bar) return
+                undoSendBar = null
+                if (event != Snackbar.Callback.DISMISS_EVENT_ACTION && !isDestroyed) sendMessage()
+            }
+        })
+        undoSendBar = bar
+        bar.show()
+    }
+
+    private fun sendPendingMessageNow() {
+        val bar = undoSendBar ?: return
+        undoSendBar = null
+        bar.dismiss()
+        sendMessage()
+    }
+
+    // ------------------------------------------------------------------ tools on a held text
+
+    private fun handleMessageTool(menuId: Int, selected: List<Message>) {
+        val first = selected.firstOrNull() ?: return
+        when (menuId) {
+            R.id.cab_react -> pickReaction(first)
+            R.id.cab_star -> {
+                val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+                selected.forEach { starStore.star(it, if (it.isReceivedMessage()) who else getString(R.string.me)) }
+                starsChanged()
+            }
+
+            R.id.cab_unstar -> {
+                selected.forEach { starStore.unstar(it) }
+                starsChanged()
+            }
+
+            R.id.cab_copy_code -> VerificationCodes.find(first.body)?.let { copyToClipboard(it) }
+            R.id.cab_remind -> pickReminderTime(first)
+        }
+    }
+
+    private fun starsChanged() {
+        badgeVersion++
+        (binding.threadMessagesList.adapter as? ThreadAdapter)?.refreshBadges()
+    }
+
+    private fun pickReaction(message: Message) {
+        val emoji = Reactions.quickSet(config.quickReactions)
+        val items = ArrayList(emoji.mapIndexed { index, value -> RadioItem(index, value) })
+        RadioGroupDialog(this, items, titleId = R.string.react) { sendReaction(message, emoji[it as Int]) }
+    }
+
+    /** A reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble. */
+    private fun sendReaction(message: Message, emoji: String) {
+        val text = Reactions.textFor(emoji, message.body)
+        val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
+            ?: SmsManager.getDefaultSmsSubscriptionId()
+        try {
+            refreshedSinceSent = false
+            sendMessageCompat(text, participants.getAddresses(), subscriptionId, emptyList())
+            ensureBackgroundThread {
+                val existingMessages = messages.toSortedMessages()
+                getMessages(threadId, limit = 1)
+                    .filterNotInByKey(existingMessages) { it.getStableId() }
+                    .forEach { insertOrUpdateMessage(it) }
+            }
+        } catch (e: Exception) {
+            showErrorToast(e)
+        } catch (e: Error) {
+            showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+        }
+    }
+
+    private fun pickReminderTime(message: Message) {
+        val tomorrowMorning = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, REMINDER_MORNING_HOUR)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+        }.timeInMillis
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.remind_in_30_minutes to now + 30 * MILLIS_IN_MINUTE,
+            R.string.remind_in_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
+            R.string.remind_tomorrow_morning to tomorrowMorning,
+        )
+        val items = ArrayList(times.mapIndexed { index, time -> RadioItem(index, getString(time.first)) })
+        RadioGroupDialog(this, items, titleId = R.string.remind_me_later) {
+            val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+            val body = message.body.ifEmpty { message.attachment?.text.orEmpty() }
+            Reminders(applicationContext).add(threadId, who, body, times[it as Int].second)
+            toast(R.string.reminder_set)
+        }
     }
 
     private fun sendMessage() {
@@ -2235,6 +2392,10 @@ class ThreadActivity : SimpleActivity() {
 
     companion object {
         private const val MAX_ALPHA = 255
+        private const val MILLIS_IN_SECOND = 1000
+        private const val MILLIS_IN_MINUTE = 60_000L
+        private const val REMINDER_MORNING_HOUR = 8
+        private const val STAR = "★"
         private const val PERCENT = 100
         private const val TYPE_EDIT = 14
         private const val TYPE_SEND = 15

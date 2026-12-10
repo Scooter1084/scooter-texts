@@ -183,6 +183,39 @@
     <string name="faq_4_text">You need to enable \"Send group messages as MMS\" in the app settings. This will ensure that group messages are sent as proper MMS, allowing all participants to see each other\'s replies.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <!-- Everyday tools -->
+    <string name="react">React</string>
+    <string name="star_text">Star</string>
+    <string name="unstar_text">Remove star</string>
+    <string name="starred_texts">Starred texts</string>
+    <string name="no_starred_texts">No starred texts yet. Hold a text, open the menu and choose Star.</string>
+    <string name="copy_code">Copy code</string>
+    <string name="copy_code_with_number">Copy %s</string>
+    <string name="code_copied">Code copied</string>
+    <string name="verification_code">Verification code</string>
+    <string name="remind_me_later">Remind me later</string>
+    <string name="remind_in_30_minutes">In 30 minutes</string>
+    <string name="remind_in_1_hour">In 1 hour</string>
+    <string name="remind_in_3_hours">In 3 hours</string>
+    <string name="remind_tomorrow_morning">Tomorrow at 8 AM</string>
+    <string name="reminder_set">Reminder set</string>
+    <string name="reminders">Reminders</string>
+    <string name="reminder_title">Reminder: text from %s</string>
+    <plurals name="sending_in_seconds">
+        <item quantity="one">Sending in %d second</item>
+        <item quantity="other">Sending in %d seconds</item>
+    </plurals>
+    <string name="undo">Undo</string>
+    <string name="undo_send">Undo send: %s</string>
+    <string name="undo_send_off">Off</string>
+    <string name="undo_send_seconds">%d seconds</string>
+    <string name="quick_reactions">Quick reactions: %s</string>
+    <string name="quick_reactions_hint">Emoji with a space between each</string>
+    <string name="photos_and_links">Photos and links</string>
+    <string name="photos_and_videos">Photos and videos</string>
+    <string name="links">Links</string>
+    <string name="nothing_shared_yet">No photos, videos or links in this chat yet.</string>
+    <string name="scooter_tools">Tools</string>
     <!-- Chat look -->
     <string name="chat_look">Chat look</string>
     <string name="chat_look_all_chats">Look for all chats</string>

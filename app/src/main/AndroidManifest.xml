@@ -154,6 +154,20 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.ChatGalleryActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/photos_and_links"
+            android:parentActivityName=".activities.ThreadActivity" />
+
+        <activity
+            android:name=".activities.StarredTextsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/starred_texts"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
             android:name=".activities.ChatLookActivity"
             android:configChanges="orientation"
             android:exported="false"
@@ -218,6 +232,14 @@
             android:name=".receivers.MmsReceiver"
             android:exported="true"
             android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED" />
+
+        <receiver
+            android:name=".receivers.CopyCodeReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.ReminderReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".receivers.MarkAsReadReceiver"

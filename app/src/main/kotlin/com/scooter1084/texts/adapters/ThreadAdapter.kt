@@ -66,6 +66,7 @@ import com.scooter1084.texts.dialogs.MessageDetailsDialog
 import com.scooter1084.texts.dialogs.SelectTextDialog
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.stars
 import com.scooter1084.texts.extensions.getContactFromAddress
 import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.extensions.isPlayableAudioMimeType
@@ -76,6 +77,7 @@ import com.scooter1084.texts.extensions.startContactDetailsIntent
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.helpers.EXTRA_VCARD_URI
 import com.scooter1084.texts.helpers.ResolvedChatLook
+import com.scooter1084.texts.helpers.VerificationCodes
 import com.scooter1084.texts.helpers.THREAD_DATE_TIME
 import com.scooter1084.texts.helpers.THREAD_RECEIVED_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE
@@ -105,6 +107,14 @@ class ThreadAdapter(
     // How this chat is drawn (bubble colours and shape, text size, font). Set by the chat screen.
     private var look: ResolvedChatLook = activity.chatLooks.resolve(0L)
     private var showChatPhotoOnBubbles = false
+
+    /** Star, React, Copy code and Remind me later are handled by the chat screen. */
+    var onMessageTool: ((menuId: Int, messages: List<Message>) -> Unit)? = null
+
+    /** The small line under a bubble: its reactions and a star. */
+    var badgeFor: (Message) -> String = { "" }
+    var badgeVersion: () -> Int = { 0 }
+    private var shownBadgeVersion = 0
     private var fontSize = look.textSizePx
 
     @SuppressLint("MissingPermission")
@@ -132,6 +142,15 @@ class ThreadAdapter(
         notifyDataSetChanged()
     }
 
+    /** Redraws the bubbles when a reaction or star was added or removed. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun refreshBadges(onlyIfChanged: Boolean = false) {
+        val version = badgeVersion()
+        if (onlyIfChanged && version == shownBadgeVersion) return
+        shownBadgeVersion = version
+        notifyDataSetChanged()
+    }
+
     override fun getActionMenuId() = R.menu.cab_thread
 
     override fun prepareActionMode(menu: Menu) {
@@ -150,6 +169,16 @@ class ThreadAdapter(
             findItem(R.id.cab_select_text).isVisible = isOneItemSelected && hasText
             findItem(R.id.cab_properties).isVisible = isOneItemSelected
             findItem(R.id.cab_restore).isVisible = isRecycleBin
+
+            val stars = activity.stars
+            val one = selectedMessages.singleOrNull()
+            val canUseTools = !isRecycleBin && selectedMessages.none { it.isScheduled }
+            findItem(R.id.cab_react).isVisible = canUseTools && one != null && one.body.isNotBlank()
+            findItem(R.id.cab_star).isVisible = canUseTools && selectedMessages.any { !stars.isStarred(it) }
+            findItem(R.id.cab_unstar).isVisible = canUseTools && selectedMessages.isNotEmpty() &&
+                selectedMessages.all { stars.isStarred(it) }
+            findItem(R.id.cab_copy_code).isVisible = one != null && VerificationCodes.find(one.body) != null
+            findItem(R.id.cab_remind).isVisible = canUseTools && one != null
         }
     }
 
@@ -168,6 +197,11 @@ class ThreadAdapter(
             R.id.cab_restore -> askConfirmRestore()
             R.id.cab_select_all -> selectAll()
             R.id.cab_properties -> showMessageDetails()
+            R.id.cab_react, R.id.cab_star, R.id.cab_unstar, R.id.cab_copy_code, R.id.cab_remind -> {
+                val selected = getSelectedItems().filterIsInstance<Message>()
+                finishActMode()
+                onMessageTool?.invoke(id, selected)
+            }
         }
     }
 
@@ -371,6 +405,7 @@ class ThreadAdapter(
     ) {
         val latestMessages = newMessages.toMutableList()
         submitList(latestMessages) {
+            refreshBadges(onlyIfChanged = true)
             if (scrollPosition != -1) {
                 if (smoothScroll) {
                     recyclerView.smoothScrollToPosition(scrollPosition)
@@ -395,6 +430,19 @@ class ThreadAdapter(
 
                 setOnClickListener {
                     holder.viewClicked(message)
+                }
+            }
+
+            val badge = badgeFor(message)
+            threadMessageBadge.apply {
+                beVisibleIf(badge.isNotEmpty())
+                text = badge
+                setTextColor(look.onBackgroundTextColor(textColor))
+                updateLayoutParams<RelativeLayout.LayoutParams> {
+                    removeRule(RelativeLayout.ALIGN_START)
+                    removeRule(RelativeLayout.ALIGN_END)
+                    val side = if (message.isReceivedMessage()) RelativeLayout.ALIGN_START else RelativeLayout.ALIGN_END
+                    addRule(side, R.id.thread_message_body)
                 }
             }
 
