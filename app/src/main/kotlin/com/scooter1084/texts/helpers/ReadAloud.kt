@@ -36,7 +36,7 @@ class ReadAloud(context: Context) {
         }.apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    main.post { isSpeaking = true }
+                    main.post { this@ReadAloud.isSpeaking = true }
                 }
 
                 override fun onDone(utteranceId: String?) = finished(true)
