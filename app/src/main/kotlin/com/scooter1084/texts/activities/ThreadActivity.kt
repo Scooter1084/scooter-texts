@@ -227,6 +227,7 @@ class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
     private var pendingSend: (() -> Unit)? = null
+    private var unlockedBoxFilters: Array<android.text.InputFilter>? = null
     private var readItBar: Snackbar? = null
     private var readAloud: ReadAloud? = null
     private var voiceTranscriber: VoiceTranscriber? = null
@@ -1767,7 +1768,16 @@ class ThreadActivity : SimpleActivity() {
             hideAttachmentPicker()
         }
         val alpha = if (locked) LOCKED_BUTTON_ALPHA else 1f
-        threadTypeMessage.isEnabled = !locked
+        // The box stays focused (so the keyboard stays open) but ignores typing and pasting.
+        if (locked && unlockedBoxFilters == null) {
+            unlockedBoxFilters = threadTypeMessage.filters
+            threadTypeMessage.filters = arrayOf(
+                android.text.InputFilter { _, _, _, dest, dstart, dend -> dest.subSequence(dstart, dend) }
+            )
+        } else if (!locked) {
+            unlockedBoxFilters?.let { threadTypeMessage.filters = it }
+            unlockedBoxFilters = null
+        }
         threadAddAttachment.isEnabled = !locked
         threadAddAttachment.alpha = alpha
         threadRecordVoice.isEnabled = !locked
