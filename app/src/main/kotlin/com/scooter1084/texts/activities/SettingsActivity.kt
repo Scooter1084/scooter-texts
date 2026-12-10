@@ -172,7 +172,7 @@ class SettingsActivity : SimpleActivity() {
         blockedNumbersAtPause = getBlockedNumbers().hashCode()
     }
 
-    private fun setupUndoSend() = binding.apply {
+    private fun setupUndoSend(): Unit = with(binding) {
         fun label(seconds: Int) = if (seconds <= 0) {
             getString(R.string.undo_send_off)
         } else {
@@ -188,7 +188,7 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
-    private fun setupQuickReactions() = binding.apply {
+    private fun setupQuickReactions(): Unit = with(binding) {
         settingsQuickReactionsLabel.text = getString(R.string.quick_reactions, config.quickReactions)
         settingsQuickReactionsHolder.setOnClickListener {
             val input = AppCompatEditText(this@SettingsActivity).apply {
