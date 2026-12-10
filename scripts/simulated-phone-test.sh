@@ -917,6 +917,104 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
 else
     fail "could not get to the chat list to test swipes"
 fi
+# ---------------------------------------------------------------- 15. call pill, swipe settings, watch settings
+log "Checking the Call pill, the Swipes screen and the Watch screen"
+# Opens Settings and taps the row with this label: open_setting <label>
+open_setting() {
+    local i
+    go_to_chat_list || return 1
+    tap 'content-desc="More options"' || return 1
+    wait_for 'text="Settings"' 8 || return 1
+    tap 'text="Settings"' || return 1
+    for i in 1 2 3 4 5 6 7 8; do
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "text=\"$1\""; then tap "text=\"$1\""; return $?; fi
+        adb shell input swipe 540 1700 540 900 300
+    done
+    return 1
+}
+pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
+
+# the Call pill opens the phone's dialer with the number filled in; it does not place the call itself
+if go_to_chat_list && swipe_chat 950 120 && wait_for "Call $FRIEND?" 10 && tap 'text="Call"'; then
+    sleep 4
+    adb shell dumpsys activity activities > "$OUT/activities-after-call-pill.txt" 2>/dev/null || true
+    snap "after-call-pill"
+    if grep -E "ResumedActivity" "$OUT/activities-after-call-pill.txt" | grep -q -i "dialer\|telecom\|contacts\|phone"; then
+        pass "the Call pill opens the phone's dialer"
+    else
+        fail "the Call pill did not open the dialer (see activities-after-call-pill.txt)"
+    fi
+    if adb shell dumpsys telecom 2>/dev/null | grep -q "state=DIALING\|state=CONNECTING\|state=ACTIVE"; then
+        fail "the Call pill started a call by itself"
+    else
+        pass "the Call pill does not place the call by itself"
+    fi
+    adb shell input keyevent KEYCODE_HOME
+else
+    fail "could not tap the Call pill"
+fi
+
+# Settings > Swipes: change left-to-right to Pin, try it, and change it back
+if open_setting "Swipes on the chat list" && wait_for "Swipe a chat left to right" 15; then
+    pass "the Swipes screen opens"
+    snap "swipes-screen"
+    if tap 'text="Pin / unpin"'; then
+        go_to_chat_list || true
+        PINS_BEFORE=$(pins_shown)
+        swipe_chat 120 950 || true
+        dump_ui "$OUT/current.xml" || true
+        PINS_AFTER=$(pins_shown)
+        snap "after-pin-swipe"
+        swipe_chat 120 950 || true
+        dump_ui "$OUT/current.xml" || true
+        PINS_AGAIN=$(pins_shown)
+        if [ "$PINS_AFTER" -gt "$PINS_BEFORE" ] && [ "$PINS_AGAIN" = "$PINS_BEFORE" ]; then
+            pass "a swipe set to Pin pins the chat, and unpins it again"
+        else
+            fail "the Pin swipe did not pin and unpin (pins shown: $PINS_BEFORE, then $PINS_AFTER, then $PINS_AGAIN)"
+        fi
+        if open_setting "Swipes on the chat list" && wait_for "Swipe a chat left to right" 15 && tap 'text="Read / unread"'; then
+            pass "the swipe can be changed back"
+        else
+            fail "could not change the swipe back to Read / unread"
+        fi
+    else
+        fail "could not pick Pin on the Swipes screen"
+    fi
+else
+    fail "the Swipes screen did not open"
+fi
+
+# Settings > Watch: the quick replies for the watch
+if open_setting "Watch" && wait_for "Quick replies on your watch" 15; then
+    pass "the Watch screen opens"
+    if screen_has 'text="On my way"'; then pass "the Watch screen lists the starting quick replies"; else fail "the starting quick replies are missing"; fi
+    for i in 1 2 3; do
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'text="Add a quick reply"'; then break; fi
+        adb shell input swipe 540 1700 540 900 300
+        sleep 1
+    done
+    if tap 'text="Add a quick reply"' && wait_for 'text="Quick reply"' 8; then
+        adb shell input text "Running%slate"
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        tap 'text="OK"' || true
+        if wait_for 'text="Running late"' 8; then
+            pass "a quick reply can be added on the Watch screen"
+        else
+            fail "the new quick reply did not show up"
+        fi
+        snap "watch-screen"
+    else
+        fail "could not open Add a quick reply"
+    fi
+else
+    fail "the Watch screen did not open"
+fi
+go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up
