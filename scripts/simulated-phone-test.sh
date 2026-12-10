@@ -401,8 +401,12 @@ if wait_for "Notify one" 10; then
     POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""
     if [ -n "$POS" ]; then
         Y=${POS#* }
-        adb shell input swipe 200 "$Y" 1060 "$Y" 150
+        adb shell input swipe 150 "$Y" 1050 "$Y" 500
         sleep 3
+        if notifications_show "Notify one"; then
+            adb shell input swipe 950 "$Y" 30 "$Y" 500
+            sleep 3
+        fi
     fi
     snap "after-swiping-notification"
     close_shade
