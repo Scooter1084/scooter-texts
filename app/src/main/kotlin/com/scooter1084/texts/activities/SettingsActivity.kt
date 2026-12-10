@@ -112,6 +112,7 @@ class SettingsActivity : SimpleActivity() {
         setupQuickReactions()
         setupAutoCopyCodes()
         setupFilterSpam()
+        setupAutoReply()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -213,6 +214,12 @@ class SettingsActivity : SimpleActivity() {
                         alertDialog.showKeyboard(input)
                     }
                 }
+        }
+    }
+
+    private fun setupAutoReply() = binding.apply {
+        settingsAutoReplyHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, AutoReplyActivity::class.java))
         }
     }
 

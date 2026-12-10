@@ -1,0 +1,167 @@
+package com.scooter1084.texts.helpers
+
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.fossify.commons.extensions.adjustAlpha
+import org.fossify.commons.extensions.getContrastColor
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.getProperTextColor
+
+/**
+ * The app's friendly settings look: rounded cards, big tappable rows and pill-shaped choices.
+ * Screens build themselves from these pieces so they all feel the same.
+ */
+class PillUi(private val context: Context) {
+    private val density = context.resources.displayMetrics.density
+    val primary = context.getProperPrimaryColor()
+    val text = context.getProperTextColor()
+
+    private fun dp(value: Int) = (value * density).toInt()
+
+    private fun rounded(color: Int, radiusDp: Int, strokeColor: Int? = null) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusDp * density
+        setColor(color)
+        if (strokeColor != null) setStroke(dp(1).coerceAtLeast(1), strokeColor)
+    }
+
+    private fun pressable(shape: GradientDrawable) =
+        RippleDrawable(ColorStateList.valueOf(text.adjustAlpha(RIPPLE_ALPHA)), shape, shape)
+
+    /** A rounded card that groups related settings. Add rows to the returned layout. */
+    fun card(parent: ViewGroup, title: String? = null): LinearLayout {
+        if (title != null) {
+            parent.addView(TextView(context).apply {
+                this.text = title
+                setTextColor(primary)
+                textSize = TITLE_SP
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(CARD_PADDING_DP), dp(SECTION_GAP_DP), dp(CARD_PADDING_DP), dp(SMALL_GAP_DP))
+            })
+        }
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(primary.adjustAlpha(CARD_ALPHA), CARD_RADIUS_DP)
+            setPadding(dp(SMALL_GAP_DP), dp(SMALL_GAP_DP), dp(SMALL_GAP_DP), dp(SMALL_GAP_DP))
+        }
+        parent.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(SMALL_GAP_DP) })
+        return card
+    }
+
+    /** A row with a label, an optional smaller line under it, and an optional value pill at the end. */
+    fun row(parent: ViewGroup, label: String, detail: String? = null, value: String? = null, onClick: (() -> Unit)? = null): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(ROW_MIN_HEIGHT_DP)
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), dp(SMALL_GAP_DP))
+            if (onClick != null) {
+                background = pressable(rounded(0, ROW_RADIUS_DP))
+                setOnClickListener { onClick() }
+            }
+        }
+        val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(context).apply {
+            text = label
+            setTextColor(this@PillUi.text)
+            textSize = LABEL_SP
+        })
+        if (!detail.isNullOrEmpty()) {
+            texts.addView(TextView(context).apply {
+                text = detail
+                setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
+                textSize = DETAIL_SP
+            })
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (value != null) row.addView(pill(value, selected = true), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
+        parent.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        return row
+    }
+
+    /** A big on/off pill: filled when on, outlined when off. */
+    fun toggle(parent: ViewGroup, label: String, detail: String?, isOn: Boolean, onText: String, offText: String, onChange: (Boolean) -> Unit): View =
+        row(parent, label, detail, onClick = { onChange(!isOn) }).also { row ->
+            (row as LinearLayout).addView(
+                pill(if (isOn) onText else offText, selected = isOn),
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) }
+            )
+        }
+
+    /** A line of pills to pick one of. The chosen one is filled in. */
+    fun choices(parent: ViewGroup, options: List<String>, selected: Int, onPick: (Int) -> Unit): View {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), dp(SMALL_GAP_DP))
+        }
+        options.forEachIndexed { index, option ->
+            val chip = pill(option, selected = index == selected)
+            chip.setOnClickListener { onPick(index) }
+            line.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(SMALL_GAP_DP) })
+        }
+        val scroller = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(line)
+        }
+        parent.addView(scroller, LinearLayout.LayoutParams(MATCH, WRAP))
+        return scroller
+    }
+
+    /** One pill. Filled with the app's colour when [selected], outlined otherwise. */
+    fun pill(label: String, selected: Boolean): TextView = TextView(context).apply {
+        text = label
+        textSize = PILL_SP
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        minHeight = dp(PILL_MIN_HEIGHT_DP)
+        minWidth = dp(PILL_MIN_HEIGHT_DP)
+        setPadding(dp(PILL_PADDING_DP), 0, dp(PILL_PADDING_DP), 0)
+        if (selected) {
+            setTextColor(primary.getContrastColor())
+            background = pressable(rounded(primary, PILL_RADIUS_DP))
+        } else {
+            setTextColor(this@PillUi.text)
+            background = pressable(rounded(0, PILL_RADIUS_DP, strokeColor = this@PillUi.text.adjustAlpha(OUTLINE_ALPHA)))
+        }
+    }
+
+    /** A short explanation in smaller, softer text. */
+    fun note(parent: ViewGroup, message: String): View = TextView(context).apply {
+        text = message
+        setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
+        textSize = DETAIL_SP
+        setPadding(dp(CARD_PADDING_DP), dp(SMALL_GAP_DP), dp(CARD_PADDING_DP), dp(SMALL_GAP_DP))
+    }.also { parent.addView(it, LinearLayout.LayoutParams(MATCH, WRAP)) }
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val CARD_ALPHA = 0.10f
+        private const val RIPPLE_ALPHA = 0.15f
+        private const val DETAIL_ALPHA = 0.7f
+        private const val OUTLINE_ALPHA = 0.4f
+        private const val CARD_RADIUS_DP = 28
+        private const val ROW_RADIUS_DP = 22
+        private const val PILL_RADIUS_DP = 24
+        private const val CARD_PADDING_DP = 20
+        private const val ROW_PADDING_DP = 14
+        private const val SECTION_GAP_DP = 18
+        private const val SMALL_GAP_DP = 8
+        private const val ROW_MIN_HEIGHT_DP = 60
+        private const val PILL_MIN_HEIGHT_DP = 44
+        private const val PILL_PADDING_DP = 18
+        private const val TITLE_SP = 15f
+        private const val LABEL_SP = 17f
+        private const val DETAIL_SP = 14f
+        private const val PILL_SP = 15f
+    }
+}

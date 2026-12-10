@@ -618,6 +618,79 @@ if [ "$LOCKED" = 1 ]; then
     fi
 fi
 adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+check_no_freeze_or_crash "after spam and locks"
+
+# ---------------------------------------------------------------- 10. auto-reply
+log "Checking auto-reply"
+VISITOR="5550188"
+count_auto_replies() {
+    adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-auto-reply.txt" 2>&1 || true
+    grep -F "get back to you" "$OUT/sms-auto-reply.txt" | grep -F "$1" | grep -c "type=2" || true
+}
+
+# off by default: a text from someone new gets no reply
+adb shell input keyevent KEYCODE_HOME
+adb emu sms send "$VISITOR" "Are you around" || true
+sleep 12
+if [ "$(count_auto_replies "$VISITOR")" = "0" ]; then
+    pass "auto-reply sends nothing while it is off"
+else
+    fail "auto-reply sent a text while it was off"
+fi
+
+AUTO_ON=0
+if go_to_chat_list; then
+    tap 'content-desc="More options"' || true
+    if wait_for 'text="Settings"' 8 && tap 'text="Settings"'; then
+        for i in 1 2 3 4 5 6; do
+            sleep 1
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'text="Auto-reply"'; then break; fi
+            adb shell input swipe 540 1700 540 900 300
+        done
+        if tap 'text="Auto-reply"' && wait_for "Reply for me" 15; then
+            snap "auto-reply-screen"
+            if tap "Reply for me" && wait_for "On now" 10; then
+                AUTO_ON=1
+                pass "auto-reply can be switched on from its screen"
+            else
+                fail "could not switch auto-reply on"
+            fi
+            snap "auto-reply-on"
+        else
+            fail "the Auto-reply screen did not open from Settings"
+        fi
+    else
+        fail "could not open Settings"
+    fi
+else
+    fail "could not get back to the chat list for auto-reply"
+fi
+
+if [ "$AUTO_ON" = 1 ]; then
+    adb shell input keyevent KEYCODE_HOME
+    adb emu sms send "$VISITOR" "Hello again" || true
+    sleep 15
+    if [ "$(count_auto_replies "$VISITOR")" = "1" ]; then
+        pass "auto-reply answers a text while it is on"
+    else
+        fail "auto-reply did not answer (found $(count_auto_replies "$VISITOR") replies, see sms-auto-reply.txt)"
+    fi
+    adb emu sms send "$VISITOR" "And once more" || true
+    sleep 15
+    if [ "$(count_auto_replies "$VISITOR")" = "1" ]; then
+        pass "auto-reply answers each person only once a day"
+    else
+        fail "auto-reply answered the same person more than once ($(count_auto_replies "$VISITOR") replies)"
+    fi
+    adb emu sms send "AMAZON" "Your order has shipped" || true
+    sleep 12
+    if [ "$(count_auto_replies "AMAZON")" = "0" ]; then
+        pass "auto-reply does not answer a company sender"
+    else
+        fail "auto-reply answered a company sender"
+    fi
+fi
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

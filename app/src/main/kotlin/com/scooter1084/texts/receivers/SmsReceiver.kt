@@ -24,6 +24,7 @@ import com.scooter1084.texts.extensions.shouldTreatAsSpam
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
+import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.models.Message
@@ -149,6 +150,7 @@ class SmsReceiver : BroadcastReceiver() {
             refreshConversations()
             return
         }
+        AutoReply(context).replyIfNeeded(address, threadId, subscriptionId)
         context.showReceivedMessageNotification(
             messageId = newMessageId,
             isMms = false,
