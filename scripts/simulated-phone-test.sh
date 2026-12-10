@@ -58,10 +58,24 @@ EOF
 screen_has() { grep -q -F "$1" "$OUT/current.xml"; }
 
 # Waits until the screen shows the given text (up to N seconds).
+# The simulated phone's own apps (like its home screen) sometimes freeze and show
+# "... isn't responding" over everything. That is the simulator, not Scooter Texts: tap Wait.
+clear_system_popups() {
+    if grep -q "android:id/aerr_wait" "$OUT/current.xml" 2>/dev/null && ! grep -q "Scooter Texts" <(grep -o 'text="[^"]*isn.t responding"' "$OUT/current.xml"); then
+        echo "note: closed a simulator popup: $(grep -o 'text="[^"]*isn.t responding"' "$OUT/current.xml" | head -1)" >> "$OUT/results.txt"
+        tap "android:id/aerr_wait" || true
+        sleep 2
+        dump_ui "$OUT/current.xml" || true
+    fi
+}
+
 wait_for() {
     local needle="$1" seconds="${2:-30}" i
     for i in $(seq 1 "$seconds"); do
-        if dump_ui "$OUT/current.xml" && screen_has "$needle"; then return 0; fi
+        if dump_ui "$OUT/current.xml"; then
+            clear_system_popups
+            if screen_has "$needle"; then return 0; fi
+        fi
         sleep 1
     done
     return 1
