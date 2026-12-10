@@ -202,6 +202,9 @@
     <string name="reminder_set">Reminder set</string>
     <string name="reminders">Reminders</string>
     <string name="reminder_title">Reminder: text from %s</string>
+    <string name="late_scheduled_channel">Scheduled texts that didn\'t go out</string>
+    <string name="late_scheduled_title">Scheduled text to %s was not sent</string>
+    <string name="late_scheduled_body">It was due while your phone was off, so it was kept instead of sent late. Open the chat to send it now, change it, or delete it.</string>
     <plurals name="sending_in_seconds">
         <item quantity="one">Sending in %d second</item>
         <item quantity="other">Sending in %d seconds</item>

@@ -12,6 +12,7 @@ import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.deleteScheduledMessage
 import com.scooter1084.texts.extensions.getAddresses
 import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.helpers.LateScheduledText
 import com.scooter1084.texts.helpers.SCHEDULED_MESSAGE_ID
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.refreshConversations
@@ -51,6 +52,13 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
             context.messagesDB.getScheduledMessageWithId(threadId, messageId)
         } catch (e: Exception) {
             e.printStackTrace()
+            return
+        }
+
+        if (LateScheduledText.isTooLate(message)) {
+            // the phone was off or asleep when it was due: keep it in the chat and tell the user
+            LateScheduledText.tell(context, message)
+            refreshMessages()
             return
         }
 

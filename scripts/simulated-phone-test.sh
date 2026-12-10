@@ -247,7 +247,14 @@ if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; el
 
 # Undo send: the text waits a few seconds with an Undo button. Undo must stop it from going out.
 tap "$PKG:id/thread_send_message" || true
-if wait_for "Sending in" 5 && tap 'text="Undo"'; then
+if wait_for "Sending in" 5; then
+    if grep -q -E "resource-id=\"$PKG:id/thread_type_message\"[^>]*enabled=\"false\"" "$OUT/current.xml"; then
+        pass "the message box is locked while the text waits, so nothing extra can slip in"
+    else
+        fail "the message box can still be changed while the text waits to send"
+    fi
+fi
+if screen_has "Sending in" && tap 'text="Undo"'; then
     sleep 8
     dump_ui "$OUT/current.xml" || true
     adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true

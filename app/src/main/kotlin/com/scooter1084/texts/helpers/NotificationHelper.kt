@@ -120,6 +120,7 @@ class NotificationHelper(private val context: Context) {
                 replyPendingIntent
             )
                 .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(false)
                 .build()
         }
 
@@ -142,6 +143,7 @@ class NotificationHelper(private val context: Context) {
                 null
             }
         val builder = NotificationCompat.Builder(context, notificationChannelId).apply {
+            setAllowSystemGeneratedContextualActions(false)
             when (context.config.lockScreenVisibilitySetting) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)

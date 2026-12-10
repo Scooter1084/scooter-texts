@@ -226,6 +226,7 @@ import java.io.File
 class ThreadActivity : SimpleActivity() {
     private var threadId = 0L
     private var undoSendBar: Snackbar? = null
+    private var pendingSend: (() -> Unit)? = null
     private var readItBar: Snackbar? = null
     private var readAloud: ReadAloud? = null
     private var voiceTranscriber: VoiceTranscriber? = null
@@ -1708,11 +1709,25 @@ class ThreadActivity : SimpleActivity() {
             return
         }
 
-        val seconds = config.undoSendSeconds
         val hasSomethingToSend = binding.messageHolder.threadTypeMessage.value.isNotEmpty() ||
             getAttachmentSelections().isNotEmpty()
-        if (seconds <= 0 || isScheduledMessage || !hasSomethingToSend) {
+        if (isScheduledMessage || !hasSomethingToSend) {
             sendMessage()
+            return
+        }
+        startSendCountdown(lockMessageBox = true) { sendMessage() }
+    }
+
+    /**
+     * Waits the Undo time before [send] really runs. While a text waits, the message box, the
+     * attach button and the microphone are locked, so exactly what was on screen when send was
+     * tapped is what goes out: nothing typed or attached afterwards can slip in with it.
+     */
+    private fun startSendCountdown(lockMessageBox: Boolean, send: () -> Unit) {
+        val seconds = config.undoSendSeconds
+        sendPendingMessageNow()
+        if (seconds <= 0) {
+            send()
             return
         }
 
@@ -1723,19 +1738,40 @@ class ThreadActivity : SimpleActivity() {
         bar.addCallback(object : Snackbar.Callback() {
             override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
                 if (undoSendBar !== bar) return
+                val action = pendingSend
                 undoSendBar = null
-                if (event != Snackbar.Callback.DISMISS_EVENT_ACTION && !isDestroyed) sendMessage()
+                pendingSend = null
+                setMessageBoxLocked(false)
+                if (event != Snackbar.Callback.DISMISS_EVENT_ACTION && !isDestroyed) action?.invoke()
             }
         })
         undoSendBar = bar
+        pendingSend = send
+        if (lockMessageBox) setMessageBoxLocked(true)
         bar.show()
     }
 
     private fun sendPendingMessageNow() {
         val bar = undoSendBar ?: return
+        val action = pendingSend
         undoSendBar = null
+        pendingSend = null
         bar.dismiss()
-        sendMessage()
+        setMessageBoxLocked(false)
+        action?.invoke()
+    }
+
+    private fun setMessageBoxLocked(locked: Boolean) = binding.messageHolder.apply {
+        if (locked && isAttachmentPickerVisible) {
+            isAttachmentPickerVisible = false
+            hideAttachmentPicker()
+        }
+        val alpha = if (locked) LOCKED_BUTTON_ALPHA else 1f
+        threadTypeMessage.isEnabled = !locked
+        threadAddAttachment.isEnabled = !locked
+        threadAddAttachment.alpha = alpha
+        threadRecordVoice.isEnabled = !locked
+        threadRecordVoice.alpha = alpha
     }
 
     // ------------------------------------------------------------------ Read it
@@ -1954,7 +1990,10 @@ class ThreadActivity : SimpleActivity() {
     private fun pickReaction(message: Message) {
         val emoji = Reactions.quickSet(config.quickReactions)
         val items = ArrayList(emoji.mapIndexed { index, value -> RadioItem(index, value) })
-        RadioGroupDialog(this, items, titleId = R.string.react) { sendReaction(message, emoji[it as Int]) }
+        RadioGroupDialog(this, items, titleId = R.string.react) { choice ->
+            val picked = emoji[choice as Int]
+            startSendCountdown(lockMessageBox = false) { sendReaction(message, picked) }
+        }
     }
 
     /** A reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble. */
@@ -2353,15 +2392,30 @@ class ThreadActivity : SimpleActivity() {
             when (any as Int) {
                 TYPE_DELETE -> cancelScheduledMessageAndRefresh(message.id)
                 TYPE_EDIT -> editScheduledMessage(message)
-                TYPE_SEND -> {
-                    messages = messages.toSortedMessages()
-                        .filterNot { message.id == it.id }
-                    extractAttachments(message)
-                    sendNormalMessage(message.body, message.subscriptionId)
-                    cancelScheduledMessageAndRefresh(message.id)
-                }
+                TYPE_SEND -> sendScheduledMessageNow(message)
             }
         }
+    }
+
+    /** "Send now" on a scheduled text: sends just that text and its own attachments, never the message box. */
+    private fun sendScheduledMessageNow(message: Message) {
+        messages = messages.toSortedMessages().filterNot { message.id == it.id }
+        val attachments = message.attachment?.attachments ?: emptyList()
+        try {
+            refreshedSinceSent = false
+            sendMessageCompat(message.body, message.participants.getAddresses(), message.subscriptionId, attachments)
+            ensureBackgroundThread {
+                val existingMessages = messages.toSortedMessages()
+                getMessages(threadId, limit = maxOf(1, attachments.size))
+                    .filterNotInByKey(existingMessages) { it.getStableId() }
+                    .forEach { insertOrUpdateMessage(it) }
+            }
+        } catch (e: Exception) {
+            showErrorToast(e)
+        } catch (e: Error) {
+            showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+        }
+        cancelScheduledMessageAndRefresh(message.id)
     }
 
     private fun extractAttachments(message: Message) {
@@ -2621,6 +2675,7 @@ class ThreadActivity : SimpleActivity() {
     companion object {
         private const val READ_IT_OFFER_MILLIS = 6000
         private const val VOICE_CANCEL_DISTANCE = 1.5f
+        private const val LOCKED_BUTTON_ALPHA = 0.4f
         private const val VOICE_TICK_MILLIS = 500L
         private const val SECONDS_IN_MINUTE = 60
         private const val MAX_ALPHA = 255
