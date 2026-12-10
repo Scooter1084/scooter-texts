@@ -56,12 +56,23 @@ EOF
     # shellcheck disable=SC2086
     adb shell input tap $pos
 }
+# Opens the watch app on one screen, and makes sure it really is in front (a freshly started
+# simulated watch sometimes jumps back to its watch face).
 open_screen() {
-    adb shell am force-stop "$PKG"
-    sleep 1
-    adb shell am start -n "$PKG/$ACTIVITY" --ez demo true --es screen "$1" > /dev/null 2>&1
-    sleep 4
+    local try
+    for try in 1 2 3; do
+        adb shell input keyevent KEYCODE_WAKEUP
+        adb shell am force-stop "$PKG"
+        sleep 1
+        adb shell am start -n "$PKG/$ACTIVITY" --ez demo true --es screen "$1" > /dev/null 2>&1
+        sleep 5
+        if adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | grep -q "$PKG"; then
+            return 0
+        fi
+        log "the watch app was not in front (try $try), opening it again"
+    done
 }
+sent_count() { adb logcat -d -s ScooterWatch:I 2>/dev/null | grep -c "demo text sent"; }
 still_running() {
     if adb shell pidof "$PKG" > /dev/null 2>&1; then
         pass "$1: the watch app is still running"
@@ -73,6 +84,10 @@ still_running() {
 log "Installing the watch app"
 if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then pass "installed on the watch"; else fail "could not install (see install.txt)"; fi
 adb logcat -c || true
+# keep the simulated watch's screen on, and give it a moment to finish starting up
+adb shell svc power stayon true || true
+adb shell settings put system screen_off_timeout 1800000 || true
+sleep 20
 
 # ---------------------------------------------------------------- chat list
 open_screen chats
@@ -124,8 +139,9 @@ snap "confirm"
 if tap_text "Send" && wait_for "Undo" 5; then
     pass "after Send, the watch counts down with an Undo button"
     snap "countdown"
-    if tap_text "Undo" && wait_for "Yes, see you at six" 5 && ! screen_has "Sent"; then
-        pass "Undo stops the text and shows it again"
+    # tap Undo, then wait longer than the countdown to be sure nothing goes out afterwards
+    if tap_text "Undo" && sleep 8 && wait_for "Yes, see you at six" 5 && [ "$(sent_count)" = "0" ]; then
+        pass "Undo stops the text: nothing was sent, and it is shown again"
     else
         fail "Undo did not stop the text"
     fi
@@ -133,10 +149,17 @@ else
     fail "tapping Send did not start the countdown"
 fi
 dump_ui || true
-if tap_text "Send" && wait_for "Sent" 20; then
-    pass "letting the countdown finish sends the text"
+if tap_text "Send"; then
+    sleep 2
+    if [ "$(sent_count)" = "0" ]; then pass "nothing is sent while the countdown runs"; else fail "the text went out before the countdown finished"; fi
+    sleep 10
+    if [ "$(sent_count)" = "1" ]; then
+        pass "letting the countdown finish sends the text, once"
+    else
+        fail "after the countdown the text was sent $(sent_count) times"
+    fi
 else
-    fail "the text was not sent after the countdown"
+    fail "could not tap Send the second time"
 fi
 snap "sent"
 still_running "send"

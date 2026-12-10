@@ -1,6 +1,7 @@
 package com.scooter1084.texts.wear
 
 import android.app.Application
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -196,6 +197,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         if (text.isEmpty()) return false
         if (demo) {
             delay(DEMO_SEND_MILLIS)
+            Log.i(TAG, "demo text sent")
             return true
         }
         return withContext(NonCancellable) {
@@ -235,6 +237,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val TAG = "ScooterWatch"
         private const val DEFAULT_UNDO_SECONDS = 5
         private const val DEMO_SEND_MILLIS = 600L
         private const val MILLIS = 1000L

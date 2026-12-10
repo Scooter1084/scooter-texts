@@ -1,5 +1,6 @@
 package com.scooter1084.texts.wear
 
+import android.app.Activity
 import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -111,6 +112,7 @@ private fun ScooterWatchApp(demo: Boolean, first: String) {
     val model: WatchModel = viewModel()
     if (!model.started) model.start(demo)
     val nav = rememberSwipeDismissableNavController()
+    val activity = LocalContext.current as? Activity
 
     ScooterTheme {
         SwipeDismissableNavHost(navController = nav, startDestination = first) {
@@ -146,7 +148,8 @@ private fun ScooterWatchApp(demo: Boolean, first: String) {
                     onDone = {
                         val backTo = if (model.replyingInChat) Screens.THREAD else Screens.CHATS
                         if (model.replyingInChat) model.reloadThread()
-                        if (!nav.popBackStack(backTo, inclusive = false)) nav.popBackStack()
+                        // with nowhere to go back to, close the app instead of leaving an empty screen
+                        if (!nav.popBackStack(backTo, inclusive = false) && !nav.popBackStack()) activity?.finish()
                     },
                 )
             }
