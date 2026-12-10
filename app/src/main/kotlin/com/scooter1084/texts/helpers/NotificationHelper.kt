@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.app.RemoteInput
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.notificationManager
@@ -121,16 +122,25 @@ class NotificationHelper(private val context: Context) {
                 .build()
         }
 
-        val largeIcon = bitmap ?: if (sender != null) {
-            SimpleContactsHelper(context).getContactLetterIcon(sender)
-        } else {
-            null
-        }
+        // this chat's own notification look: status bar icon, round picture, photo previews
+        val notificationLooks = NotificationLooks(context)
+        val notificationLook = notificationLooks.resolve(threadId)
+        val statusBarIcon = notificationLooks.statusBarIcon(notificationLook, threadId, sender ?: address)
+        val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false
+        val largeIcon = (if (showPhoto) bitmap else null)
+            ?: notificationLooks.roundPicture(notificationLook, threadId)
+            ?: (if (isMms) null else bitmap)
+            ?: if (sender != null) {
+                SimpleContactsHelper(context).getContactLetterIcon(sender)
+            } else {
+                null
+            }
         val builder = NotificationCompat.Builder(context, notificationChannelId).apply {
             when (context.config.lockScreenVisibilitySetting) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
-                    setStyle(getMessagesStyle(address, body, notificationId, sender))
+                    val personPicture = notificationLooks.roundPicture(notificationLook, threadId)
+                    setStyle(getMessagesStyle(address, body, notificationId, sender, personPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {
@@ -144,7 +154,7 @@ class NotificationHelper(private val context: Context) {
             }
 
             color = context.getProperPrimaryColor()
-            setSmallIcon(R.drawable.ic_messenger)
+            if (statusBarIcon != null) setSmallIcon(statusBarIcon) else setSmallIcon(R.drawable.ic_messenger)
             setContentIntent(contentPendingIntent)
             priority = NotificationCompat.PRIORITY_MAX
             setDefaults(Notification.DEFAULT_LIGHTS)
@@ -268,12 +278,14 @@ class NotificationHelper(private val context: Context) {
         address: String,
         body: String,
         notificationId: Int,
-        name: String?
+        name: String?,
+        picture: Bitmap? = null,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
                 .setName(name)
                 .setKey(address)
+                .apply { if (picture != null) setIcon(IconCompat.createWithBitmap(picture)) }
                 .build()
         } else {
             null

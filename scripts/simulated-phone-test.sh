@@ -97,6 +97,31 @@ hold_text_and_choose() {
     tap "text=\"$entry\""
 }
 
+# The status bar icon of this app's newest notification, as Android describes it.
+notification_icon() {
+    adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+    awk -v pkg="$PKG" '/NotificationRecord\(/{p=0} index($0, "NotificationRecord(") && index($0, pkg){p=1} p' "$OUT/notifications.txt" \
+        | grep -m1 -o "icon=Icon([^)]*)" || true
+}
+
+notifications_show() {
+    adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+    grep -q -F "$1" "$OUT/notifications.txt"
+}
+
+# Waits up to N seconds for a notification containing the given text.
+wait_for_notification() {
+    local needle="$1" seconds="${2:-30}" i
+    for i in $(seq 1 "$seconds"); do
+        if notifications_show "$needle"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
+open_shade() { adb shell cmd statusbar expand-notifications; sleep 2; }
+close_shade() { adb shell cmd statusbar collapse; sleep 1; }
+
 # The text currently in the message box.
 message_box_text() {
     grep -o "<node [^>]*$PKG:id/thread_type_message[^>]*>" "$OUT/current.xml" | head -1 | sed -n 's/.* text="\([^"]*\)".*/\1/p'
@@ -139,6 +164,8 @@ adb shell settings put secure show_ime_with_hard_keyboard 1 || true
 adb shell settings put global window_animation_scale 0 || true
 adb shell settings put global transition_animation_scale 0 || true
 adb shell settings put global animator_duration_scale 0 || true
+
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
@@ -358,6 +385,116 @@ else
 fi
 snap "starred-texts"
 adb shell input keyevent KEYCODE_BACK
+check_no_freeze_or_crash "after the everyday tools"
+
+# ---------------------------------------------------------------- 8. notifications
+log "Checking notifications"
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb emu sms send "$FRIEND" "Notify one" || true
+if wait_for_notification "Notify one" 45; then pass "a new text raises a notification"; else fail "no notification for a new text"; fi
+ICON_BEFORE=$(notification_icon)
+
+# Swiping a notification away must leave the text unread.
+open_shade
+if wait_for "Notify one" 10; then
+    POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""
+    if [ -n "$POS" ]; then
+        Y=${POS#* }
+        adb shell input swipe 200 "$Y" 1060 "$Y" 150
+        sleep 3
+    fi
+    snap "after-swiping-notification"
+    close_shade
+    adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
+    if notifications_show "Notify one"; then
+        fail "could not swipe the notification away"
+    elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
+        pass "swiping a notification away leaves the text unread"
+    else
+        fail "the text was marked read after swiping its notification away (see sms-after-swipe.txt)"
+    fi
+else
+    close_shade
+    fail "the notification was not in the pull-down"
+fi
+
+# Replying from the pull-down, with a text long enough to be split into parts.
+LONG_REPLY="Shade%sreply%sthat%sis%slong%senough%sto%sneed%smore%sthan%sone%spart%sso%sthe%ssplitting%sand%sjoining%sof%slong%stexts%sis%stested%sas%swell%sas%sthe%sreply%sbutton%sitself%sone%stwo%sthree%sfour%sfive%ssix%sseven"
+adb emu sms send "$FRIEND" "Notify two" || true
+wait_for_notification "Notify two" 45 || true
+open_shade
+if wait_for 'text="Reply"' 10 && tap 'text="Reply"'; then
+    sleep 2
+    adb shell input text "$LONG_REPLY"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    snap "reply-in-pull-down"
+    tap 'content-desc="Send"' || adb shell input keyevent KEYCODE_ENTER
+    sleep 8
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-shade-reply.txt" 2>&1 || true
+    if grep -F "body=Shade reply that is long enough" "$OUT/sms-after-shade-reply.txt" | grep -F "six seven" | grep -q "type=2"; then
+        pass "a long reply typed in the pull-down is sent in full"
+    else
+        fail "the reply typed in the pull-down was not sent (see sms-after-shade-reply.txt)"
+    fi
+else
+    fail "no Reply button on the notification in the pull-down"
+    snap "no-reply-button"
+fi
+close_shade
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+
+# A sign-in code gets its own Copy button on the notification.
+adb emu sms send "$FRIEND" "Your login code is 771204" || true
+wait_for_notification "771204" 45 || true
+if notifications_show "Copy 771204"; then
+    pass "a text with a sign-in code gets a Copy button on its notification"
+else
+    fail "no Copy button on the notification of a text with a sign-in code"
+fi
+
+# Choosing a status bar icon for this chat.
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+ICON_SET=0
+if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    tap 'content-desc="More options"' || true
+    if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
+        for i in 1 2 3 4 5 6 7 8; do
+            if screen_has "Status bar icon"; then break; fi
+            adb shell input swipe 540 1800 540 700 300
+            sleep 1
+            dump_ui "$OUT/current.xml" || true
+        done
+        if tap "Status bar icon" && wait_for 'text="Star"' 10 && tap 'text="Star"' && wait_for "Status bar icon: Star" 10; then
+            ICON_SET=1
+            pass "a status bar icon can be chosen for one chat"
+        else
+            fail "could not choose a status bar icon in Chat look"
+        fi
+        snap "status-bar-icon-chosen"
+    else
+        fail "Chat look did not open for the notification settings"
+    fi
+else
+    fail "could not open the chat to set its status bar icon"
+fi
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+adb emu sms send "$FRIEND" "Notify three" || true
+wait_for_notification "Notify three" 45 || true
+ICON_AFTER=$(notification_icon)
+log "status bar icon before: $ICON_BEFORE / after: $ICON_AFTER"
+if [ "$ICON_SET" = 1 ] && [ -n "$ICON_AFTER" ] && [ "$ICON_BEFORE" != "$ICON_AFTER" ]; then
+    pass "that chat's notification uses the chosen status bar icon"
+else
+    fail "the notification did not use the chosen status bar icon (before: $ICON_BEFORE, after: $ICON_AFTER)"
+fi
+open_shade
+snap "notification-with-chosen-icon"
+close_shade
 check_no_freeze_or_crash "at the end"
 
 # ---------------------------------------------------------------- wrap up

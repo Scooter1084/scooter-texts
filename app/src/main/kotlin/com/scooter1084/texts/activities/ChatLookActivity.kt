@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.graphics.drawable.IconCompat
 import com.bumptech.glide.Glide
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -37,7 +38,10 @@ import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.renameConversation
+import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.helpers.ChatLook
+import com.scooter1084.texts.helpers.NotificationLook
+import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.SavedChatLook
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.models.Conversation
@@ -53,6 +57,7 @@ class ChatLookActivity : SimpleActivity() {
     private var threadId = 0L
     private var conversation: Conversation? = null
     private var pendingPicture = PICTURE_BACKGROUND
+    private val notificationLooks by lazy { NotificationLooks(applicationContext) }
 
     private val pickPicture = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pictureChosen(uri)
@@ -217,6 +222,8 @@ class ChatLookActivity : SimpleActivity() {
             }
         }
 
+        buildNotificationRows(chat?.title.orEmpty(), own.chatPhoto != null)
+
         heading(R.string.chat_look_saved_looks)
         row(getString(R.string.save_this_look)) { askLookName() }
         val saved = chatLooks.savedLooks
@@ -247,6 +254,152 @@ class ChatLookActivity : SimpleActivity() {
             if (child.id == R.id.chat_look_heading) (child as TextView).setTextColor(primaryColor)
         }
         showPreview()
+    }
+
+    // ------------------------------------------------------------------ notifications
+
+    private var ownNotificationLook: NotificationLook
+        get() = if (isForAllChats) notificationLooks.defaultLook else notificationLooks.lookFor(threadId)
+        set(value) {
+            if (isForAllChats) {
+                notificationLooks.defaultLook = value
+            } else {
+                notificationLooks.setLookFor(threadId, value)
+                // the chat's shortcut carries the picture Android shows on its notifications
+                ensureBackgroundThread {
+                    try {
+                        shortcutHelper.createOrUpdateShortcut(threadId)
+                    } catch (_: Exception) {
+                        // the next text from this chat makes the shortcut again
+                    }
+                }
+            }
+            buildRows()
+        }
+
+    private fun buildNotificationRows(chatName: String, hasChatPicture: Boolean) {
+        val own = ownNotificationLook
+        val shown = notificationLooks.resolve(threadId)
+        heading(R.string.chat_look_notifications)
+
+        val iconNames = linkedMapOf(
+            NotificationLook.ICON_APP to R.string.icon_app,
+            "heart" to R.string.icon_heart,
+            "star" to R.string.icon_star,
+            "bell" to R.string.icon_bell,
+            "pin" to R.string.icon_pin,
+            "person" to R.string.icon_person,
+            "people" to R.string.icon_people,
+            "phone" to R.string.icon_phone,
+            "tag" to R.string.icon_tag,
+            NotificationLook.ICON_LETTER to R.string.icon_letter,
+        )
+        if (hasChatPicture) iconNames[NotificationLook.ICON_PICTURE] = R.string.icon_from_picture
+        val iconKeys = iconNames.keys.toList()
+        val currentIcon = (shown.icon ?: NotificationLook.ICON_APP).takeIf { it in iconNames } ?: NotificationLook.ICON_APP
+        val iconRow = row(getString(R.string.status_bar_icon, getString(iconNames.getValue(currentIcon)))) {
+            val items = ArrayList(iconKeys.mapIndexed { index, key -> RadioItem(index, getString(iconNames.getValue(key))) })
+            RadioGroupDialog(this, items, iconKeys.indexOf(currentIcon)) {
+                val picked = iconKeys[it as Int]
+                if (picked == NotificationLook.ICON_LETTER) {
+                    val start = shown.letter ?: chatName.take(1)
+                    askText(R.string.icon_letter, R.string.icon_letter_hint, start) { letter ->
+                        ownNotificationLook = ownNotificationLook.copy(icon = picked, letter = letter)
+                    }
+                } else {
+                    ownNotificationLook = ownNotificationLook.copy(icon = picked)
+                }
+            }
+        }
+        // a sample of the icon at the end of the row, drawn in one colour like the status bar does
+        val size = (SWATCH_DP * resources.displayMetrics.density).toInt()
+        val sample = try {
+            (notificationLooks.statusBarIcon(shown, threadId, chatName)
+                ?: IconCompat.createWithResource(this, R.drawable.ic_messenger)).loadDrawable(this)
+        } catch (_: Exception) {
+            null
+        }
+        sample?.mutate()?.apply {
+            setTint(getProperTextColor())
+            setBounds(0, 0, size, size)
+            iconRow.setCompoundDrawablesRelative(null, null, this, null)
+        }
+
+        val pictureNames = linkedMapOf(
+            NotificationLook.PICTURE_CONTACT to R.string.picture_contact,
+            NotificationLook.PICTURE_EMOJI to R.string.picture_emoji,
+        )
+        if (hasChatPicture) pictureNames[NotificationLook.PICTURE_CHAT] = R.string.picture_chat
+        val pictureKeys = pictureNames.keys.toList()
+        val currentPicture = (shown.picture ?: NotificationLook.PICTURE_CONTACT).takeIf { it in pictureNames }
+            ?: NotificationLook.PICTURE_CONTACT
+        val pictureLabel = if (currentPicture == NotificationLook.PICTURE_EMOJI && shown.emoji != null) {
+            shown.emoji
+        } else {
+            getString(pictureNames.getValue(currentPicture))
+        }
+        row(getString(R.string.notification_picture, pictureLabel)) {
+            val items = ArrayList(pictureKeys.mapIndexed { index, key -> RadioItem(index, getString(pictureNames.getValue(key))) })
+            RadioGroupDialog(this, items, pictureKeys.indexOf(currentPicture)) {
+                val picked = pictureKeys[it as Int]
+                if (picked == NotificationLook.PICTURE_EMOJI) {
+                    askText(R.string.picture_emoji, R.string.picture_emoji_hint, shown.emoji.orEmpty()) { emoji ->
+                        val startColor = (shown.emojiColor ?: getProperPrimaryColor()) or OPAQUE
+                        ColorPickerDialog(this, startColor) { wasPositivePressed, color ->
+                            ownNotificationLook = ownNotificationLook.copy(
+                                picture = picked,
+                                emoji = emoji,
+                                emojiColor = if (wasPositivePressed) color else startColor,
+                            )
+                        }
+                    }
+                } else {
+                    ownNotificationLook = ownNotificationLook.copy(picture = picked)
+                }
+            }
+        }
+
+        val previews = shown.photoPreviews != false
+        val previewsLabel = getString(if (previews) R.string.setting_on else R.string.setting_off)
+        row(getString(R.string.photos_in_notifications, previewsLabel)) {
+            ownNotificationLook = ownNotificationLook.copy(photoPreviews = !previews)
+        }
+
+        if (!own.isEmpty()) {
+            val reset = if (isForAllChats) R.string.reset_notifications_all else R.string.reset_notifications_this
+            row(getString(reset)) { ownNotificationLook = NotificationLook() }
+        }
+    }
+
+    /** A small dialog that asks for one short piece of text. */
+    private fun askText(titleId: Int, hintId: Int, start: String, onText: (String) -> Unit) {
+        val input = AppCompatEditText(this).apply {
+            setSingleLine()
+            hint = getString(hintId)
+            setText(start)
+        }
+        val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val holder = FrameLayout(this).apply {
+            setPadding(margin, margin, margin, 0)
+            addView(input)
+        }
+        getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok, null)
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .apply {
+                setupDialogStuff(holder, this, titleId) { alertDialog ->
+                    alertDialog.showKeyboard(input)
+                    alertDialog.getButton(BUTTON_POSITIVE).setOnClickListener {
+                        val text = input.text?.toString()?.trim().orEmpty()
+                        if (text.isEmpty()) {
+                            toast(org.fossify.commons.R.string.empty_name)
+                            return@setOnClickListener
+                        }
+                        alertDialog.dismiss()
+                        onText(text)
+                    }
+                }
+            }
     }
 
     private fun heading(textId: Int) {

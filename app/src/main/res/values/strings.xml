@@ -216,6 +216,31 @@
     <string name="links">Links</string>
     <string name="nothing_shared_yet">No photos, videos or links in this chat yet.</string>
     <string name="scooter_tools">Tools</string>
+    <!-- Notification look -->
+    <string name="chat_look_notifications">Notifications</string>
+    <string name="status_bar_icon">Status bar icon: %s</string>
+    <string name="notification_picture">Notification picture: %s</string>
+    <string name="photos_in_notifications">Photos in notifications: %s</string>
+    <string name="setting_on">On</string>
+    <string name="setting_off">Off</string>
+    <string name="icon_app">App icon</string>
+    <string name="icon_heart">Heart</string>
+    <string name="icon_star">Star</string>
+    <string name="icon_bell">Bell</string>
+    <string name="icon_pin">Pin</string>
+    <string name="icon_person">Person</string>
+    <string name="icon_people">People</string>
+    <string name="icon_phone">Phone</string>
+    <string name="icon_tag">Tag</string>
+    <string name="icon_letter">A letter</string>
+    <string name="icon_from_picture">Shape from this chat\'s picture</string>
+    <string name="icon_letter_hint">One letter or number</string>
+    <string name="picture_contact">Contact photo</string>
+    <string name="picture_chat">Picture for this chat</string>
+    <string name="picture_emoji">Emoji on a color</string>
+    <string name="picture_emoji_hint">One emoji</string>
+    <string name="reset_notifications_this">Use the notification settings for all chats</string>
+    <string name="reset_notifications_all">Back to the app\'s own notifications</string>
     <!-- Chat look -->
     <string name="chat_look">Chat look</string>
     <string name="chat_look_all_chats">Look for all chats</string>

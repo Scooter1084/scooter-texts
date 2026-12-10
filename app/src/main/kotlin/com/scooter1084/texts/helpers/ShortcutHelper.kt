@@ -65,7 +65,11 @@ class ShortcutHelper(private val context: Context) {
             setPersons(persons)
             setIntent(intent)
             setRank(1)
-            if (!conv.isGroupConversation && !conv.usesCustomTitle && persons.isNotEmpty()) {
+            val notificationLooks = NotificationLooks(context)
+            val ownPicture = notificationLooks.roundPicture(notificationLooks.resolve(conv.threadId), conv.threadId)
+            if (ownPicture != null) {
+                setIcon(IconCompat.createWithBitmap(ownPicture))
+            } else if (!conv.isGroupConversation && !conv.usesCustomTitle && persons.isNotEmpty()) {
                 setIcon(persons[0].icon)
             } else {
                 val icon = if (conv.isGroupConversation) {
