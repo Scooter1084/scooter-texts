@@ -459,6 +459,22 @@ fi
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
 ICON_SET=0
 if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    # The sign-in code from the last text should already be on the clipboard: paste it into the message box.
+    tap "$PKG:id/thread_type_message" || true
+    sleep 1
+    adb shell input keyevent 279
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    PASTED=$(message_box_text)
+    if [ "$PASTED" = "771204" ]; then
+        pass "a sign-in code is copied automatically when its text arrives"
+    else
+        fail "the sign-in code was not copied automatically (pasting gave '$PASTED')"
+    fi
+    snap "pasted-sign-in-code"
+    for i in 1 2 3 4 5 6; do adb shell input keyevent 67; done
+    sleep 1
+    dump_ui "$OUT/current.xml" || true
     tap 'content-desc="More options"' || true
     if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
         for i in 1 2 3 4 5 6 7 8; do

@@ -192,6 +192,7 @@
     <string name="copy_code">Copy code</string>
     <string name="copy_code_with_number">Copy %s</string>
     <string name="code_copied">Code copied</string>
+    <string name="auto_copy_codes">Copy sign-in codes automatically</string>
     <string name="verification_code">Verification code</string>
     <string name="remind_me_later">Remind me later</string>
     <string name="remind_in_30_minutes">In 30 minutes</string>

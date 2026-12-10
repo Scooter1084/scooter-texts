@@ -168,6 +168,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getString("scooter_quick_reactions", Reactions.DEFAULT_QUICK_SET)!!
         set(value) = prefs.edit().putString("scooter_quick_reactions", value).apply()
 
+    /** When a text with a sign-in code arrives, put the code on the clipboard straight away. */
+    var autoCopyCodes: Boolean
+        get() = prefs.getBoolean("scooter_auto_copy_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()
+
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)
         set(value) = prefs.edit().putInt("scooter_whats_new_seen_version", value).apply()

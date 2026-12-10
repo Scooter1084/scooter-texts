@@ -110,6 +110,7 @@ class SettingsActivity : SimpleActivity() {
         setupChatLook()
         setupUndoSend()
         setupQuickReactions()
+        setupAutoCopyCodes()
         setupCustomizeNotifications()
         setupUseEnglish()
         setupLanguage()
@@ -211,6 +212,14 @@ class SettingsActivity : SimpleActivity() {
                         alertDialog.showKeyboard(input)
                     }
                 }
+        }
+    }
+
+    private fun setupAutoCopyCodes() = binding.apply {
+        settingsAutoCopyCodes.isChecked = config.autoCopyCodes
+        settingsAutoCopyCodesHolder.setOnClickListener {
+            settingsAutoCopyCodes.toggle()
+            config.autoCopyCodes = settingsAutoCopyCodes.isChecked
         }
     }
 

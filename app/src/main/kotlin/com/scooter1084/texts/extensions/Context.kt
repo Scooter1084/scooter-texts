@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteException
@@ -56,6 +58,7 @@ import com.scooter1084.texts.helpers.ChatLooks
 import com.scooter1084.texts.helpers.Config
 import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.helpers.VerificationCodes
 import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.MAX_MESSAGE_LENGTH
 import com.scooter1084.texts.helpers.MESSAGES_LIMIT
@@ -1081,6 +1084,7 @@ fun Context.showReceivedMessageNotification(
     bitmap: Bitmap?,
 ) {
     Handler(Looper.getMainLooper()).post {
+        copySignInCodeIfWanted(body)
         notificationHelper.showMessageNotification(
             messageId = messageId,
             isMms = isMms,
@@ -1090,6 +1094,18 @@ fun Context.showReceivedMessageNotification(
             bitmap = bitmap,
             sender = senderName
         )
+    }
+}
+
+/** Puts the sign-in code from a text that just arrived on the clipboard, when that setting is on. */
+fun Context.copySignInCodeIfWanted(body: String) {
+    if (!config.autoCopyCodes) return
+    val code = VerificationCodes.find(body) ?: return
+    try {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.verification_code), code))
+    } catch (_: Exception) {
+        // some phones refuse copying while the app is in the background; the Copy button is still there
     }
 }
 
