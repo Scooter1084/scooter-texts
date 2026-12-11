@@ -155,6 +155,28 @@ go_to_chat_list() {
     return 1
 }
 
+# Removes the test PIN and makes sure the simulated phone is really unlocked again.
+remove_test_pin() {
+    local i out
+    for i in 1 2 3 4; do
+        adb shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1 || true
+        out=$(timeout 30 adb shell locksettings clear --old 1234 2>&1 || true)
+        if echo "$out" | grep -qi "cleared"; then break; fi
+        sleep 3
+    done
+    timeout 30 adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
+    sleep 2
+    if timeout 30 adb shell dumpsys window 2>/dev/null | grep -q "mKeyguardShowing=true\|isKeyguardShowing=true"; then
+        # still on the lock screen: unlock it by hand with the PIN, then clear it
+        adb shell input swipe 540 1800 540 600 300
+        sleep 1
+        adb shell input text 1234
+        adb shell input keyevent KEYCODE_ENTER
+        sleep 2
+        timeout 30 adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+    fi
+}
+
 open_shade() { adb shell cmd statusbar expand-notifications; sleep 2; }
 close_shade() { adb shell cmd statusbar collapse; sleep 1; }
 
@@ -682,7 +704,7 @@ if [ "$LOCKED" = 1 ]; then
         fail "could not tap the locked chat"
     fi
 fi
-adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+remove_test_pin
 check_no_freeze_or_crash "after spam and locks"
 
 # ---------------------------------------------------------------- 10. auto-reply
@@ -931,8 +953,7 @@ if [ "$HIDE_ON" = 1 ]; then
         fail "no notification arrived while the phone was locked"
     fi
     adb shell input keyevent KEYCODE_WAKEUP
-    adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
-    adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
+    remove_test_pin
     sleep 2
 fi
 # ---------------------------------------------------------------- 14. swipes on the chat list
@@ -1398,7 +1419,7 @@ if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your 
 else
     fail "could not hide the chat"
 fi
-adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+remove_test_pin
 
 go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
