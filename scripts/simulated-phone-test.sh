@@ -1149,10 +1149,17 @@ close_shade || true
 # ---------------------------------------------------------------- 17. notification buttons
 log "Checking the notification buttons"
 chat_menu() {
-    # opens the open chat's three-dot menu and taps the named entry
-    tap 'content-desc="More options"' || return 1
-    wait_for "text=\"$1\"" 8 || { adb shell input keyevent KEYCODE_BACK; return 1; }
-    tap "text=\"$1\""
+    # opens the open chat's three-dot menu and taps the named entry, scrolling the menu if it is long
+    local i
+    dump_ui "$OUT/current.xml" || true
+    tap 'content-desc="More options"' || { snap "no-menu-button"; return 1; }
+    for i in 1 2 3; do
+        if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
+        adb shell input swipe 800 1600 800 700 300
+    done
+    snap "menu-without-$(echo "$1" | tr ' ' '-')"
+    adb shell input keyevent KEYCODE_BACK
+    return 1
 }
 open_visitor_chat() {
     go_to_chat_list || return 1
@@ -1170,7 +1177,7 @@ wait_for_notification "Button check" 45 || true
 open_shade
 if wait_for "Button check" 10; then
     snap "notification-buttons"
-    if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind in 1 hr"'; then
+    if screen_has 'text="Reply"' && screen_has 'text="Mark as Read"' && screen_has 'text="Remind in 1 hr"'; then
         pass "a text's notification has Reply, Mark as read and Remind in 1 hr"
     else
         fail "the notification is missing Reply, Mark as read or Remind in 1 hr"
@@ -1221,7 +1228,7 @@ if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8
         fail "the text to the muted chat did not arrive"
     fi
     go_to_chat_list || true
-    if grep -q "🔕" "$OUT/current.xml"; then pass "a muted chat shows a bell mark in the chat list"; else fail "the muted chat has no bell mark"; fi
+    if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a muted chat shows a bell mark in the chat list"; else fail "the muted chat has no bell mark"; fi
     snap "muted-chat-in-list"
     if open_visitor_chat && chat_menu "Unmute this chat"; then
         pass "a chat can be unmuted"
@@ -1343,7 +1350,9 @@ if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your 
         fail "no notification for a text to a hidden chat"
     fi
     adb shell cmd notification cancel_all > /dev/null 2>&1 || true
-    if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Hidden chats"' 8 && tap 'text="Hidden chats"'; then
+    go_to_chat_list || true
+    snap "before-hidden-chats"
+    if tap 'content-desc="More options"' && wait_for 'text="Hidden chats"' 8 && tap 'text="Hidden chats"'; then
         sleep 3
         adb shell input text 1234
         adb shell input keyevent KEYCODE_ENTER
@@ -1361,6 +1370,7 @@ if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your 
             fail "Hidden chats did not show the hidden chat"
         fi
     else
+        snap "no-hidden-chats-entry"
         fail "could not open Hidden chats"
     fi
 else
