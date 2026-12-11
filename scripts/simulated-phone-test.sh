@@ -1143,8 +1143,16 @@ sleep 1
 adb shell cmd notification cancel_all > /dev/null 2>&1 || true
 # the friend's chat was locked earlier, so its notification hides the text: use the visitor's chat
 adb emu sms send "$VISITOR" "Popup test" || true
-wait_for_notification "Popup test" 45 || true
+if wait_for_notification "Popup test" 45; then POPUP_NOTIFIED=1; else POPUP_NOTIFIED=0; fi
+adb shell dumpsys notification --noredact > "$OUT/notifications-popup.txt" 2>/dev/null || true
 open_shade
+if ! wait_for "Popup test" 10; then
+    # the shade sometimes opens before the notification is drawn: close it and try once more
+    snap "popup-shade-first-try"
+    close_shade
+    sleep 3
+    open_shade
+fi
 if wait_for "Popup test" 10 && tap "Popup test"; then
     sleep 4
     resumed_screen > "$OUT/popup-resumed.txt"
@@ -1185,7 +1193,8 @@ if wait_for "Popup test" 10 && tap "Popup test"; then
         snap "no-popup"
     fi
 else
-    fail "could not tap the notification to open the pop-up"
+    snap "popup-notification-missing"
+    fail "could not tap the notification to open the pop-up (notification posted: $POPUP_NOTIFIED; see notifications-popup.txt)"
 fi
 close_shade || true
 
