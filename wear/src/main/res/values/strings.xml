@@ -5,6 +5,7 @@
     <string name="loading">Getting your chats…</string>
     <string name="no_phone">Can\'t reach your phone. Keep it nearby with Bluetooth on.</string>
     <string name="failed">Your phone didn\'t answer. Open Scooter Texts on your phone once, then try again.</string>
+    <string name="app_lock_on">Your Scooter Texts app lock is on. To see texts here, turn on a screen lock on your watch.</string>
     <string name="try_again">Try again</string>
     <string name="no_chats">No chats yet</string>
     <string name="locked_on_watch">This chat is locked. Open it on your phone.</string>

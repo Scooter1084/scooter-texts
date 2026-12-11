@@ -43,12 +43,22 @@ class WatchBridgeService : WearableListenerService() {
         if (!path.startsWith(WatchLink.PATH_PREFIX)) return null
         return Tasks.call(executor) {
             val answer = try {
-                handle(path, String(request, Charsets.UTF_8))
+                val (watchLocked, body) = unwrap(String(request, Charsets.UTF_8))
+                // with the app lock on, texts only go to a watch that has its own screen lock
+                if (config.isAppPasswordProtectionOn && !watchLocked) failed(APP_LOCK) else handle(path, body)
             } catch (e: Exception) {
                 failed(e.message ?: e.javaClass.simpleName)
             }
             answer.toString().toByteArray(Charsets.UTF_8)
         }
+    }
+
+    /** Newer watch apps wrap each request with whether the watch has a screen lock; older ones send the bare request. */
+    private fun unwrap(raw: String): Pair<Boolean, String> = try {
+        val json = JSONObject(raw)
+        if (json.has(KEY_WRAPPED)) json.optBoolean("watchLocked") to json.optString("body") else false to raw
+    } catch (_: Exception) {
+        false to raw
     }
 
     private fun ok() = JSONObject().put("ok", true)
@@ -224,6 +234,8 @@ class WatchBridgeService : WearableListenerService() {
 
     companion object {
         private const val MAX_CHATS = 40
+        private const val APP_LOCK = "app_lock"
+        private const val KEY_WRAPPED = "scooterWrapped"
         private const val MAX_HANDLED = 50
 
         /** Send requests already carried out, by their id, with the answer that was given. */

@@ -18,7 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class Load { LOADING, READY, NO_PHONE, FAILED }
+enum class Load { LOADING, READY, NO_PHONE, FAILED, APP_LOCK }
 
 enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE }
 
@@ -107,8 +107,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (_: NoPhoneException) {
             set(Load.NO_PHONE)
-        } catch (_: Exception) {
-            set(Load.FAILED)
+        } catch (e: Exception) {
+            set(if (e.message == PhoneLink.APP_LOCK) Load.APP_LOCK else Load.FAILED)
         }
     }
 
@@ -116,7 +116,14 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         if (demo) return
         if (chats.isEmpty()) chatsLoad = Load.LOADING
         viewModelScope.launch {
-            load({ chatsLoad = it }) {
+            load({
+                chatsLoad = it
+                // the app lock was turned on: forget what was showing
+                if (it == Load.APP_LOCK) {
+                    chats = emptyList()
+                    messages = emptyList()
+                }
+            }) {
                 val json = link.ask(PhoneLink.PATH_CHATS)
                 if (!json.optBoolean("ok")) error(json.optString("error"))
                 chats = json.optJSONArray("chats").mapObjects {
@@ -155,7 +162,10 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         val chat = openChat ?: return
         if (demo || chat.locked) return
         viewModelScope.launch {
-            load({ threadLoad = it }) {
+            load({
+                threadLoad = it
+                if (it == Load.APP_LOCK) messages = emptyList()
+            }) {
                 val json = link.ask(PhoneLink.PATH_THREAD, chat.id.toString())
                 if (!json.optBoolean("ok")) error(json.optString("error"))
                 threadLocked = json.optBoolean("locked")

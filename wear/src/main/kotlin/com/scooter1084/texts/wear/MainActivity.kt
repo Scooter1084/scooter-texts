@@ -245,8 +245,13 @@ private fun ScalingLazyListScope.loadStatus(load: Load, loadingText: String, ret
             }
         }
 
-        Load.NO_PHONE, Load.FAILED -> {
-            item { Note(stringResource(if (load == Load.NO_PHONE) R.string.no_phone else R.string.failed)) }
+        Load.NO_PHONE, Load.FAILED, Load.APP_LOCK -> {
+            val why = when (load) {
+                Load.NO_PHONE -> R.string.no_phone
+                Load.APP_LOCK -> R.string.app_lock_on
+                else -> R.string.failed
+            }
+            item { Note(stringResource(why)) }
             item { BigChip(stringResource(R.string.try_again), primary = true, onClick = retry) }
         }
 

@@ -1,5 +1,6 @@
 package com.scooter1084.texts.wear
 
+import android.app.KeyguardManager
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.tasks.await
@@ -16,12 +17,19 @@ class PhoneLink(private val context: Context) {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
         val answer = Wearable.getMessageClient(context)
-            .sendRequest(phone.id, path, body.toByteArray(Charsets.UTF_8))
+            .sendRequest(phone.id, path, wrap(body).toByteArray(Charsets.UTF_8))
             .await()
         return JSONObject(String(answer, Charsets.UTF_8))
     }
 
+    /** Tells the phone whether this watch has a screen lock, so the phone's app lock can be respected. */
+    private fun wrap(body: String): String {
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        return JSONObject().put("scooterWrapped", 1).put("watchLocked", locked).put("body", body).toString()
+    }
+
     companion object {
+        const val APP_LOCK = "app_lock"
         const val PATH_CHATS = "/scooter/chats"
         const val PATH_THREAD = "/scooter/thread"
         const val PATH_SEND = "/scooter/send"
