@@ -9,13 +9,29 @@ import android.content.Context
 class Nicknames(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun get(number: String): String? = keyOf(number)?.let { prefs.getString(it, null) }?.takeIf { it.isNotBlank() }
+    fun get(number: String): String? {
+        val key = keyOf(number) ?: return null
+        val found = prefs.getString(key, null) ?: sameNumberKey(key)?.let { prefs.getString(it, null) }
+        return found?.takeIf { it.isNotBlank() }
+    }
 
     fun set(number: String, name: String?) {
         val key = keyOf(number) ?: return
         val cleaned = name?.trim()?.take(MAX_LENGTH)
-        if (cleaned.isNullOrEmpty()) prefs.edit().remove(key).apply() else prefs.edit().putString(key, cleaned).apply()
+        val editor = prefs.edit()
+        // the same number may have been saved written another way (with or without the country code)
+        sameNumberKey(key)?.let { editor.remove(it) }
+        if (cleaned.isNullOrEmpty()) editor.remove(key) else editor.putString(key, cleaned)
+        editor.apply()
         MessagingCache.participantsCache.evictAll()
+    }
+
+    /** A saved key for the same phone number written with or without its country code, e.g. 15550188 and 5550188. */
+    private fun sameNumberKey(key: String): String? {
+        if (key.length < MIN_DIGITS || !key.all { it.isDigit() }) return null
+        return prefs.all.keys.firstOrNull { other ->
+            other != key && other.length >= MIN_DIGITS && other.all { it.isDigit() } && (other.endsWith(key) || key.endsWith(other))
+        }
     }
 
     /** Every nickname, keyed the way [keyOf] makes keys, for backups. */
@@ -33,11 +49,13 @@ class Nicknames(context: Context) {
         private const val PREFS = "nicknames"
         private const val MAX_LENGTH = 40
         private const val DIGITS_KEPT = 10
+        private const val MIN_DIGITS = 7
 
         /** The same number written as "+1 (555) 010-0123" or "5550100123" gets the same key. */
         fun keyOf(number: String): String? {
             val digits = number.filter { it.isDigit() }
-            if (digits.isEmpty()) return number.trim().lowercase().takeIf { it.isNotEmpty() }
+            // a sender name such as "AMAZON" or "AX-650012" is kept whole, so two of them never share a nickname
+            if (digits.isEmpty() || number.any { it.isLetter() }) return number.trim().lowercase().takeIf { it.isNotEmpty() }
             return digits.takeLast(DIGITS_KEPT)
         }
     }

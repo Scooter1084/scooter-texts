@@ -106,6 +106,20 @@ long_press() {
     adb shell input swipe $pos $pos 900
 }
 
+chat_menu() {
+    # opens the open chat's three-dot menu and taps the named entry, scrolling the menu if it is long
+    local i
+    dump_ui "$OUT/current.xml" || true
+    tap 'content-desc="More options"' || { snap "no-menu-button"; return 1; }
+    for i in 1 2 3; do
+        if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
+        adb shell input swipe 800 1600 800 700 300
+    done
+    snap "menu-without-$(echo "$1" | tr ' ' '-')"
+    adb shell input keyevent KEYCODE_BACK
+    return 1
+}
+
 # Holds a text bubble, opens the three-dot menu and taps the named entry.
 hold_text_and_choose() {
     local bubble="$1" entry="$2"
@@ -573,8 +587,7 @@ if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_t
     for i in 1 2 3 4 5 6; do adb shell input keyevent 67; done
     sleep 1
     dump_ui "$OUT/current.xml" || true
-    tap 'content-desc="More options"' || true
-    if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
+    if chat_menu "Chat look" && wait_for "Color of my bubbles" 15; then
         for i in 1 2 3 4 5 6 7 8 9 10; do
             dump_ui "$OUT/current.xml" || true
             if screen_has 'text="Star"'; then break; fi
@@ -1200,19 +1213,6 @@ close_shade || true
 
 # ---------------------------------------------------------------- 17. notification buttons
 log "Checking the notification buttons"
-chat_menu() {
-    # opens the open chat's three-dot menu and taps the named entry, scrolling the menu if it is long
-    local i
-    dump_ui "$OUT/current.xml" || true
-    tap 'content-desc="More options"' || { snap "no-menu-button"; return 1; }
-    for i in 1 2 3; do
-        if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
-        adb shell input swipe 800 1600 800 700 300
-    done
-    snap "menu-without-$(echo "$1" | tr ' ' '-')"
-    adb shell input keyevent KEYCODE_BACK
-    return 1
-}
 open_visitor_chat() {
     go_to_chat_list || return 1
     wait_for "${VISITOR}\"" 15 || return 1
@@ -1455,6 +1455,7 @@ if open_visitor_chat; then
     else
         fail "the scam-looking text has no warning"
     fi
+    dump_ui "$OUT/current.xml" || true
     if tap 'text="https://bit.ly/3xYz9Q"' && wait_for 'text="bit.ly"' 8; then
         pass "tapping a link first shows where it really goes"
         snap "link-check"
@@ -1479,6 +1480,7 @@ if open_visitor_chat && chat_menu "Give a nickname"; then
     tap 'resource-id="android:id/button1"' || true
     sleep 3
     dump_ui "$OUT/current.xml" || true
+    snap "nickname-saved"
     if screen_has 'text="Plumber"'; then pass "a nickname shows as the chat's name"; else fail "the nickname did not show in the chat"; fi
     go_to_chat_list || true
     sleep 2
