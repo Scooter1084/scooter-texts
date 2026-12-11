@@ -104,7 +104,9 @@ class ExportMessagesDialog(
                     val file = activity.contentResolver.openOutputStream(uri)!!.buffered()
                     val target = if (password.isEmpty()) file else BackupCrypto.encrypt(file, password).buffered()
                     target.use { outputStream ->
-                        json.encodeToStream(messagesToExport, outputStream)
+                        // nicknames and stars go along with the texts
+                        val withExtras = messagesToExport + listOfNotNull(com.scooter1084.texts.helpers.BackupExtras.collect(activity))
+                        json.encodeToStream(withExtras, outputStream)
                     }
                     success = true
                     activity.toast(org.fossify.commons.R.string.exporting_successful)

@@ -35,6 +35,18 @@ class Stars(context: Context) {
 
     fun unstar(key: String) = prefs.edit().remove(key).apply()
 
+    /** Stars a text by its key, for restoring a backup. Does nothing if it is starred already. */
+    fun restore(key: String, threadId: Long, body: String, who: String, date: Int, starredAt: Long) {
+        if (prefs.contains(key)) return
+        val json = JSONObject()
+            .put("threadId", threadId)
+            .put("body", body.take(MAX_BODY))
+            .put("who", who)
+            .put("date", date)
+            .put("starredAt", starredAt)
+        prefs.edit().putString(key, json.toString()).apply()
+    }
+
     fun unstar(message: Message) = unstar(keyOf(message))
 
     /** Every starred text, most recently starred first. */

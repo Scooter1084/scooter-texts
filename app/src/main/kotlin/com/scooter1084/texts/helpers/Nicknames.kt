@@ -18,6 +18,17 @@ class Nicknames(context: Context) {
         MessagingCache.participantsCache.evictAll()
     }
 
+    /** Every nickname, keyed the way [keyOf] makes keys, for backups. */
+    fun all(): Map<String, String> = prefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+
+    /** Adds nicknames from a backup, keeping any the user already has. */
+    fun restore(saved: Map<String, String>) {
+        val editor = prefs.edit()
+        saved.forEach { (key, value) -> if (!prefs.contains(key) && value.isNotBlank()) editor.putString(key, value) }
+        editor.apply()
+        MessagingCache.participantsCache.evictAll()
+    }
+
     companion object {
         private const val PREFS = "nicknames"
         private const val MAX_LENGTH = 40

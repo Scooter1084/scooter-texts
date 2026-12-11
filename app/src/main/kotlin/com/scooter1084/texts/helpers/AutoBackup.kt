@@ -125,7 +125,8 @@ class AutoBackup(private val context: Context) {
                 MessagesReader(context).getMessagesToExport(getSms = true, getMms = true) { messages ->
                     val output = context.contentResolver.openOutputStream(file.uri) ?: return@getMessagesToExport
                     BackupCrypto.encrypt(output.buffered(), password).buffered().use { stream ->
-                        Json { encodeDefaults = true }.encodeToStream(messages, stream)
+                        // nicknames and stars go along with the texts
+                        Json { encodeDefaults = true }.encodeToStream(messages + listOfNotNull(BackupExtras.collect(context)), stream)
                     }
                     saved = true
                 }

@@ -20,6 +20,7 @@ import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.dialogs.ImportMessagesDialog
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.models.BackupType
+import com.scooter1084.texts.models.ExtrasBackup
 import com.scooter1084.texts.models.ImportResult
 import com.scooter1084.texts.models.MessagesBackup
 import com.scooter1084.texts.models.MmsBackup
@@ -81,6 +82,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                     when (message) {
                         is SmsBackup -> message.copy(subscriptionId = -1)
                         is MmsBackup -> message.copy(subscriptionId = -1)
+                        is ExtrasBackup -> message
                     }
                 }
             } else {
@@ -140,6 +142,8 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 }
 
                 messageWriter.fixConversationDates()
+                // nicknames and stars come back once their texts are in place
+                messagesBackup.filterIsInstance<ExtrasBackup>().forEach { BackupExtras.restore(activity, it) }
                 refreshConversations()
             } catch (e: Exception) {
                 activity.showErrorToast(e)
