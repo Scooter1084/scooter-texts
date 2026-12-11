@@ -21,6 +21,9 @@ object WatchLink {
     const val KEY_UNREAD = "unread"
     const val KEY_STAMP = "stamp"
 
+    @Volatile
+    private var lastSent = -1
+
     /** Tells the watch how many chats have unread texts, for its tile and watch face shortcut. */
     fun unreadChanged(context: Context) {
         val app = context.applicationContext
@@ -29,11 +32,13 @@ object WatchLink {
             try {
                 val spam = app.chatFlags.spamThreads + app.chatFlags.hiddenThreads
                 val unread = app.conversationsDB.getUnreadConversations().count { it.threadId !in spam }
+                // only wake the watch when the number really changed (saves the watch's battery)
+                if (unread == lastSent) return@ensureBackgroundThread
                 val request = PutDataMapRequest.create(PATH_STATE).apply {
                     dataMap.putInt(KEY_UNREAD, unread)
                     dataMap.putLong(KEY_STAMP, System.currentTimeMillis())
                 }.asPutDataRequest().setUrgent()
-                Wearable.getDataClient(app).putDataItem(request)
+                Wearable.getDataClient(app).putDataItem(request).addOnSuccessListener { lastSent = unread }
             } catch (_: Throwable) {
                 // no watch, or no Wear OS support on this phone: nothing to tell
             }

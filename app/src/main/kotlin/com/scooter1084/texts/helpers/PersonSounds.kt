@@ -70,8 +70,8 @@ class PersonSounds(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .setLegacyStreamType(AudioManager.STREAM_NOTIFICATION)
             .build()
-        // a hidden chat's channel never shows its name in the phone's settings
-        val shownName = if (ChatFlags(context).isHidden(threadId)) context.getString(R.string.hidden_chat_sender) else chatName
+        // a locked or hidden chat's channel never shows its name in the phone's settings
+        val shownName = if (ChatFlags(context).isLocked(threadId)) context.getString(R.string.hidden_chat_sender) else chatName
         val channel = NotificationChannel(id, context.getString(R.string.sound_channel_name, shownName), NotificationManager.IMPORTANCE_HIGH).apply {
             enableLights(true)
             setBypassDnd(false)

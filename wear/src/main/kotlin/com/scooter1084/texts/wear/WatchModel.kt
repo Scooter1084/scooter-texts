@@ -20,7 +20,7 @@ import java.util.UUID
 
 enum class Load { LOADING, READY, NO_PHONE, FAILED, APP_LOCK }
 
-enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE }
+enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE, APP_LOCK }
 
 data class Chat(
     val id: Long,
@@ -238,8 +238,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                 secondsLeft--
             }
             sendStage = SendStage.SENDING
-            val sent = withContext(NonCancellable) { deliver(request) }
-            sendStage = if (sent) SendStage.SENT else SendStage.NOT_SURE
+            sendStage = withContext(NonCancellable) { deliver(request) }
         }
     }
 
@@ -257,16 +256,22 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         sendStage = SendStage.REVIEW
     }
 
-    private suspend fun deliver(request: JSONObject): Boolean {
+    /** Hands the text to the phone. A refusal because of the app lock is certain: nothing was sent. */
+    private suspend fun deliver(request: JSONObject): SendStage {
         if (demo) {
             delay(DEMO_SEND_MILLIS)
             Log.i(TAG, "demo text sent")
-            return true
+            return SendStage.SENT
         }
         return try {
-            link.ask(PhoneLink.PATH_SEND, request.toString()).optBoolean("ok")
+            val answer = link.ask(PhoneLink.PATH_SEND, request.toString())
+            when {
+                answer.optBoolean("ok") -> SendStage.SENT
+                answer.optString("error") == PhoneLink.APP_LOCK -> SendStage.APP_LOCK
+                else -> SendStage.NOT_SURE
+            }
         } catch (_: Exception) {
-            false
+            SendStage.NOT_SURE
         }
     }
 

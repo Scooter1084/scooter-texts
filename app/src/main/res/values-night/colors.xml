@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the scam warning pill in dark mode: deep red with light text, instead of a glaring pale pink -->
+    <color name="scam_warning_text">#FFFFB4AB</color>
+    <color name="scam_warning_fill">#FF4A1512</color>
+    <color name="scam_warning_ripple">#33FFB4AB</color>
+</resources>

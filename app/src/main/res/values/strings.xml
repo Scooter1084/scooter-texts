@@ -5,7 +5,7 @@
     <string name="message_not_sent_short">Text not sent</string>
     <string name="message_not_sent_touch_retry">Not sent. Touch to retry.</string>
     <string name="message_sending_error">Your text to \'%s\' has not been sent</string>
-    <string name="add_person">Add Person</string>
+    <string name="add_person">Add person</string>
     <string name="attachment">Attachment</string>
     <string name="no_conversations_found">No chats yet</string>
     <string name="start_conversation">Start a chat</string>
@@ -54,8 +54,8 @@
     <!-- Notifications -->
     <string name="channel_received_sms">Received SMS</string>
     <string name="new_message">New message</string>
-    <string name="mark_as_read">Mark as Read</string>
-    <string name="mark_as_unread">Mark as Unread</string>
+    <string name="mark_as_read">Mark as read</string>
+    <string name="mark_as_unread">Mark as unread</string>
     <string name="me">Me</string>
     <string name="enable_custom_notifications">Enable custom notifications</string>
     <!-- Archive -->
@@ -230,7 +230,7 @@
     <string name="no_spam">Nothing in Spam. Texts moved here stay quiet: no notifications.</string>
     <string name="filter_spam">Move likely spam to the Spam folder</string>
     <string name="lock_chat">Lock this chat</string>
-    <string name="unlock_chat">Remove the lock</string>
+    <string name="unlock_chat">Unlock this chat</string>
     <string name="chat_locked">Chat locked</string>
     <string name="locked_chat">Locked chat</string>
     <string name="unlock_chat_title">Unlock this chat</string>
@@ -437,7 +437,7 @@
     <string name="simple_letters_short">Take accents off before sending</string>
     <string name="simple_letters_detail">é becomes e. Longer texts fit in one message.</string>
     <string name="delivery_reports_short">Tell me when a text is delivered</string>
-    <string name="long_as_mms_short">Send long texts as one picture text</string>
+    <string name="long_as_mms_short">Send long texts in one piece</string>
     <string name="long_as_mms_detail">Instead of several pieces (MMS)</string>
     <string name="group_as_mms_short">Group texts go to one shared chat</string>
     <string name="group_as_mms_detail">Everyone sees the replies (MMS)</string>
@@ -606,7 +606,7 @@
     <string name="weekly_backup_never">Never</string>
     <string name="weekly_backup_saved">Backup saved</string>
     <string name="weekly_backup_failed">The last backup didn\'t work. Check the folder and try Back up now.</string>
-    <string name="weekly_backup_note">The newest 4 weekly backups are kept and older ones are removed. Backups you save yourself are never touched. To bring texts back, use Restore from a backup.</string>
+    <string name="weekly_backup_note">The newest 4 weekly backups are kept and older ones are removed. Backups you save yourself are never touched. To bring texts back, use Bring back a backup.</string>
 
     <!-- crop or turn a photo -->
     <string name="photo_edit">Crop or turn photo</string>
@@ -622,7 +622,8 @@
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
     <!-- Scam warning -->
-    <string name="scam_pill">⚠️ Looks like a scam</string>
+    <string name="scam_pill">⚠️ Looks like a scam · Why?</string>
+    <string name="scam_pill_description">Warning: this text looks like a scam. Tap to see why.</string>
     <string name="scam_title">This text looks like a scam because:</string>
     <string name="scam_advice">Don\'t tap its links or reply. If it says it\'s from a company, contact the company yourself using its app or the number on your card.</string>
     <string name="scam_got_it">Got it</string>
@@ -650,7 +651,7 @@
 
     <!-- Private typing -->
     <string name="private_typing">Private typing</string>
-    <string name="private_typing_detail">The keyboard is asked not to learn or remember what you type, so those words never show up as suggestions elsewhere</string>
+    <string name="private_typing_detail">Asks the keyboard not to remember what you type</string>
     <string name="private_typing_locked_only">Locked and hidden chats</string>
     <string name="private_typing_everywhere">Every chat</string>
 
@@ -736,7 +737,7 @@
     <string name="checkup_default_app_detail">Only your texting app can read and send texts</string>
     <string name="checkup_phone_lock">Your phone has a screen lock</string>
     <string name="checkup_phone_lock_detail">Locked chats and the app lock use it</string>
-    <string name="checkup_no_internet">No internet access</string>
+    <string name="checkup_no_internet">Stays offline</string>
     <string name="checkup_no_internet_detail">This app can\'t go online, so your texts can\'t be sent anywhere by it</string>
     <string name="checkup_lock_screen">Lock screen</string>
     <string name="checkup_lock_screen_shows">Texts show on the lock screen. You can hide them in Settings.</string>

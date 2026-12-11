@@ -231,7 +231,7 @@ class PillUi(private val context: Context) {
         private const val SMALL_GAP_DP = 8
         private const val SCREEN_SIDE_SPACE_DP = 76
         private const val ROW_MIN_HEIGHT_DP = 60
-        private const val PILL_MIN_HEIGHT_DP = 44
+        private const val PILL_MIN_HEIGHT_DP = 48
         private const val PILL_PADDING_DP = 18
         private const val TITLE_SP = 15f
         private const val LABEL_SP = 17f
@@ -239,7 +239,7 @@ class PillUi(private val context: Context) {
         private const val PILL_SP = 15f
         private const val BIG_PILL_MIN_HEIGHT_DP = 64
         private const val BIG_PILL_SP = 20f
-        private const val SWATCH_DP = 40
+        private const val SWATCH_DP = 48
         private const val SWATCH_RING_DP = 4
         private const val OPAQUE = 0xFF000000.toInt()
     }

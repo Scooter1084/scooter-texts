@@ -118,6 +118,12 @@ class MainActivity : SimpleActivity() {
     private var shownLockedThreads: Set<Long>? = null
     private var chatSwipesAttached = false
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
+        if (hasFocus) com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
+    }
+
     override fun onResume() {
         super.onResume()
         updateMenuColors()
@@ -149,7 +155,6 @@ class MainActivity : SimpleActivity() {
         // sign-in codes clean themselves up; a copied code is cleared from the clipboard after a minute
         com.scooter1084.texts.helpers.TextCleanup.schedule(applicationContext)
         com.scooter1084.texts.helpers.TextCleanup.cleanUpCodesIfDue(applicationContext)
-        com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
 
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)

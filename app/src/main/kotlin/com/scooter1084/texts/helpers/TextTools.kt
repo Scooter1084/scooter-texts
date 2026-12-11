@@ -18,6 +18,15 @@ object VerificationCodes {
         return null
     }
 
+    /** Stricter than [find]: the text has to say it is a sign-in code, not just mention a code. Used before deleting. */
+    private val signInWords = Regex(
+        "verification code|security code|sign[ -]?in code|log[ -]?in code|login code|one[ -]time|passcode|\\botp\\b|" +
+            "authentication code|confirmation code|your code is|code is:?\\s*\\d|is your .{0,30}code|\\bcode:\\s*\\d|do not share|don't share",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isSignInCodeText(body: String): Boolean = find(body) != null && signInWords.containsMatchIn(body)
+
     private const val MAX_LENGTH = 500
 }
 

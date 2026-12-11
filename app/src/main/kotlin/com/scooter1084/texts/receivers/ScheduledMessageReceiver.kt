@@ -74,7 +74,8 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         val wasSent = java.util.concurrent.atomic.AtomicBoolean(false)
         Handler(Looper.getMainLooper()).post {
             try {
-                context.sendMessageCompat(message.body, addresses, message.subscriptionId, attachments)
+                // throwOnError: a failed hand-off must keep the scheduled text instead of silently losing it
+                context.sendMessageCompat(message.body, addresses, message.subscriptionId, attachments, throwOnError = true)
                 wasSent.set(true)
             } catch (e: Exception) {
                 context.showErrorToast(e)

@@ -1229,7 +1229,7 @@ wait_for_notification "Button check" 45 || true
 open_shade
 if wait_for "Button check" 10; then
     snap "notification-buttons"
-    if screen_has 'text="Reply"' && screen_has 'text="Mark as Read"' && screen_has 'text="Remind in 1 hr"'; then
+    if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind in 1 hr"'; then
         pass "a text's notification has Reply, Mark as read and Remind in 1 hr"
     else
         fail "the notification is missing Reply, Mark as read or Remind in 1 hr"
@@ -1441,9 +1441,9 @@ if open_visitor_chat; then
     sleep 2
     dump_ui "$OUT/current.xml" || true
     snap "scam-warning"
-    if screen_has 'text="⚠️ Looks like a scam"'; then
+    if screen_has 'text="⚠️ Looks like a scam · Why?"'; then
         pass "a scam-looking text gets a warning pill"
-        tap 'text="⚠️ Looks like a scam"' || true
+        tap 'text="⚠️ Looks like a scam · Why?"' || true
         if wait_for "looks like a scam because" 8; then
             pass "tapping the warning explains why"
             snap "scam-explained"
@@ -1568,7 +1568,7 @@ else
 fi
 
 if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Security check-up"' 8 && tap 'text="Security check-up"'; then
-    if wait_for "No internet access" 15; then
+    if wait_for "Stays offline" 15; then
         pass "the security check-up opens"
         snap "security-checkup"
         if screen_has "Scooter Texts is your texting app"; then pass "the check-up shows the texting app check"; else fail "the check-up is missing the texting app check"; fi

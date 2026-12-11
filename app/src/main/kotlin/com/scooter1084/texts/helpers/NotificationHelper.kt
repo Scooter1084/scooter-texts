@@ -152,8 +152,10 @@ class NotificationHelper(private val context: Context) {
             (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
         val shownBody = if (hideText) context.getString(R.string.new_message) else body
         val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false && !hideText
+        // the chat's picture is made once and used for both the icon and the person
+        val chatPicture = if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId)
         val largeIcon = (if (showPhoto) bitmap else null)
-            ?: (if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId))
+            ?: chatPicture
             ?: (if (isMms) null else bitmap)
             ?: if (sender != null) {
                 SimpleContactsHelper(context).getContactLetterIcon(sender)
@@ -168,8 +170,7 @@ class NotificationHelper(private val context: Context) {
             when (context.config.lockScreenVisibilitySetting) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
-                    val personPicture = if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId)
-                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, personPicture))
+                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {

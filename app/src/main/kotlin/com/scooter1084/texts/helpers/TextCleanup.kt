@@ -43,32 +43,64 @@ private data class StoredText(val id: Long, val threadId: Long, val isMms: Boole
 object TextCleanup {
     // ---------------------------------------------------------------- sign-in codes
 
-    /** Deletes sign-in code texts that arrived more than a day ago, unless starred. Returns how many went. */
+    /**
+     * Deletes sign-in code texts that arrived more than a day ago. To be safe it only touches texts that arrived after
+     * the clean-up was first switched on, that clearly read like a sign-in code, and that come from a sender who is not
+     * in the user's contacts. Starred texts and locked or hidden chats are always kept. Returns how many went.
+     */
     fun cleanUpCodes(context: Context): Int {
         if (!context.config.cleanUpCodes) return 0
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val since = prefs.getLong(KEY_CODES_SINCE, 0L)
+        if (since == 0L) {
+            // first run: older texts are never swept up, only codes that arrive from now on
+            prefs.edit().putLong(KEY_CODES_SINCE, System.currentTimeMillis()).apply()
+            return 0
+        }
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+        if (cutoff <= since) return 0
         val starred = Stars(context).keys()
+        val kept = ChatFlags(context).lockedThreads
         val found = ArrayList<StoredText>()
         try {
             context.contentResolver.query(
                 Sms.Inbox.CONTENT_URI,
-                arrayOf(Sms._ID, Sms.THREAD_ID, Sms.BODY),
-                "${Sms.DATE} < ?",
-                arrayOf(cutoff.toString()),
+                arrayOf(Sms._ID, Sms.THREAD_ID, Sms.BODY, Sms.ADDRESS),
+                "${Sms.DATE} >= ? AND ${Sms.DATE} < ?",
+                arrayOf(since.toString(), cutoff.toString()),
                 null
             )?.use { cursor ->
+                val contactCheck = HashMap<String, Boolean>()
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
+                    val threadId = cursor.getLong(1)
                     val body = cursor.getString(2).orEmpty()
-                    if ("sms_$id" !in starred && VerificationCodes.find(body) != null) {
-                        found += StoredText(id, cursor.getLong(1), isMms = false)
-                    }
+                    val address = cursor.getString(3).orEmpty()
+                    if ("sms_$id" in starred || threadId in kept) continue
+                    if (!VerificationCodes.isSignInCodeText(body)) continue
+                    if (contactCheck.getOrPut(address) { isContact(context, address) }) continue
+                    found += StoredText(id, threadId, isMms = false)
                 }
             }
         } catch (_: Exception) {
             return 0
         }
         return delete(context, found)
+    }
+
+    /** True when the number is saved in the user's contacts (or when that can't be checked, to be safe). */
+    private fun isContact(context: Context, address: String): Boolean {
+        if (address.isBlank() || address.none { it.isDigit() }) return false
+        return try {
+            val uri = android.net.Uri.withAppendedPath(
+                android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                android.net.Uri.encode(address)
+            )
+            context.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup._ID), null, null, null)
+                ?.use { it.count > 0 } ?: true
+        } catch (_: Exception) {
+            true
+        }
     }
 
     /** Runs [cleanUpCodes] at most every few hours. Safe to call often. */
@@ -198,6 +230,7 @@ object TextCleanup {
             }
         }
         refreshConversations()
+        refreshMessages()
         return deleted
     }
 
@@ -217,6 +250,7 @@ object TextCleanup {
 
     private const val PREFS = "text_cleanup"
     private const val KEY_CODES_RUN = "codes_run"
+    private const val KEY_CODES_SINCE = "codes_since"
     private const val KEY_OLD_OFFERED = "old_offered"
     private const val KEY_OLD_DONE = "old_done"
     private const val CHANNEL_ID = "scooter_clean_up"
@@ -263,13 +297,16 @@ object CodeClipboard {
         scheduleClear(context, code)
     }
 
-    /** Called when the app comes on screen: clears a code copied more than a minute ago, if it's still there. */
+    /**
+     * Called when an app screen gets focus (only then may Android apps read the clipboard): clears a code copied more
+     * than a minute ago if it's still there. The code is only forgotten once the clipboard could really be checked.
+     */
     fun clearIfDue(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val code = prefs.getString(KEY_CODE, null) ?: return
-        if (System.currentTimeMillis() - prefs.getLong(KEY_AT, 0L) < TimeUnit.MINUTES.toMillis(1)) return
-        clearIfStill(context, code)
-        prefs.edit().remove(KEY_CODE).remove(KEY_AT).apply()
+        val age = System.currentTimeMillis() - prefs.getLong(KEY_AT, 0L)
+        if (age < TimeUnit.MINUTES.toMillis(1)) return
+        if (clearIfStill(context, code) || age > TimeUnit.DAYS.toMillis(1)) prefs.edit().remove(KEY_CODE).remove(KEY_AT).apply()
     }
 
     private fun scheduleClear(context: Context, code: String) {
@@ -283,18 +320,20 @@ object CodeClipboard {
         }
     }
 
-    /** Clears the clipboard if it still holds [code]. */
-    fun clearIfStill(context: Context, code: String) {
+    /** Clears the clipboard if it still holds [code]. Returns false when the clipboard couldn't be read. */
+    fun clearIfStill(context: Context, code: String): Boolean {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val current = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return
-            if (current.trim() != code) return
+            val current = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return false
+            if (current.trim() != code) return true
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 clipboard.clearPrimaryClip()
             } else {
                 clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
             }
+            return true
         } catch (_: Exception) {
+            return false
         }
     }
 

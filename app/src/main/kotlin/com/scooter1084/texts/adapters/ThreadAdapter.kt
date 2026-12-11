@@ -463,7 +463,8 @@ class ThreadAdapter(
 
             // a received text that looks like a scam gets a warning pill under it
             val scamReasons = if (message.isReceivedMessage() && !scamNotes.isDismissed(Stars.keyOf(message))) {
-                ScamCheck.check(message.body)
+                // checked once per text, not on every scroll
+                scamCache.getOrPut(Stars.keyOf(message) + ":" + message.body.hashCode()) { ScamCheck.check(message.body) }
             } else {
                 emptyList()
             }
@@ -501,6 +502,7 @@ class ThreadAdapter(
     }
 
     private val scamNotes by lazy { ScamNotes(activity) }
+    private val scamCache = HashMap<String, List<ScamCheck.Reason>>()
 
     private fun explainScam(message: Message, reasons: List<ScamCheck.Reason>) {
         PillSheet.show(activity) { box, ui, close ->

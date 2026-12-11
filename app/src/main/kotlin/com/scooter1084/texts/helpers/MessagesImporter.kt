@@ -35,6 +35,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
     private val config = activity.config
     private var messagesImported = 0
     private var messagesFailed = 0
+    private var extrasRestored = 0
 
     fun importMessages(uri: Uri) {
         try {
@@ -143,7 +144,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
                 messageWriter.fixConversationDates()
                 // nicknames and stars come back once their texts are in place
-                messagesBackup.filterIsInstance<ExtrasBackup>().forEach { BackupExtras.restore(activity, it) }
+                extrasRestored = messagesBackup.filterIsInstance<ExtrasBackup>().sumOf { BackupExtras.restore(activity, it) }
                 refreshConversations()
             } catch (e: Exception) {
                 activity.showErrorToast(e)
@@ -151,6 +152,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
             callback.invoke(
                 when {
+                    messagesImported == 0 && messagesFailed == 0 && extrasRestored > 0 -> ImportResult.IMPORT_OK
                     messagesImported == 0 && messagesFailed == 0 -> ImportResult.IMPORT_NOTHING_NEW
                     messagesFailed > 0 && messagesImported > 0 -> ImportResult.IMPORT_PARTIAL
                     messagesFailed > 0 -> ImportResult.IMPORT_FAIL

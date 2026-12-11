@@ -486,6 +486,10 @@ private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () ->
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            SendStage.APP_LOCK -> {
+                item { Note(stringResource(R.string.not_sent_app_lock)) }
+                item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }
+            }
             SendStage.NOT_SURE -> {
                 item { Note(stringResource(R.string.not_sure_sent)) }
                 item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }

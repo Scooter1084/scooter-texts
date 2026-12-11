@@ -39,7 +39,14 @@ class DirectReplyReceiver : BroadcastReceiver() {
             ensureBackgroundThread {
                 var messageId = 0L
                 try {
-                    context.sendMessageCompat(body, listOf(address), subscriptionId, emptyList())
+                    // a reply goes to everyone in the chat (a group text), not only to the person who wrote last
+                    val everyone = try {
+                        context.getThreadParticipants(threadId, null).getAddresses().filter { it.isNotBlank() }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val recipients = everyone.ifEmpty { listOf(address) }
+                    context.sendMessageCompat(body, recipients, subscriptionId, emptyList())
                     val message = context.getMessages(
                         threadId = threadId, includeScheduledMessages = false, limit = 1
                     ).lastOrNull()

@@ -24,14 +24,22 @@ object BackupExtras {
         return ExtrasBackup(nicknames = nicknames, stars = stars)
     }
 
-    /** Restores nicknames (keeping existing ones) and stars the texts that match. Call after the texts are restored. */
-    fun restore(context: Context, extras: ExtrasBackup) {
+    /**
+     * Restores nicknames (keeping existing ones) and stars the texts that match. Call after the texts are restored.
+     * Returns how many nicknames and stars there were to bring back.
+     */
+    fun restore(context: Context, extras: ExtrasBackup): Int {
         Nicknames(context).restore(extras.nicknames)
         val stars = Stars(context)
+        var starred = 0
         extras.stars.forEach { star ->
             val found = if (star.isMms) findMms(context, star) else findSms(context, star)
-            found?.let { (key, threadId) -> stars.restore(key, threadId, star.body, star.who, star.date, star.starredAt) }
+            found?.let { (key, threadId) ->
+                stars.restore(key, threadId, star.body, star.who, star.date, star.starredAt)
+                starred++
+            }
         }
+        return extras.nicknames.size + starred
     }
 
     /** The text sent or received in the same second with the same words. */
@@ -46,7 +54,8 @@ object BackupExtras {
         )?.use { cursor ->
             var match: Pair<String, Long>? = null
             while (match == null && cursor.moveToNext()) {
-                if (cursor.getString(2).orEmpty() == star.body) match = "sms_${cursor.getLong(0)}" to cursor.getLong(1)
+                // stars keep only the start of long texts, so compare just that much
+                if (cursor.getString(2).orEmpty().take(STAR_BODY) == star.body) match = "sms_${cursor.getLong(0)}" to cursor.getLong(1)
             }
             match
         }
@@ -70,4 +79,5 @@ object BackupExtras {
     }
 
     private const val MILLIS = 1000L
+    private const val STAR_BODY = 500
 }

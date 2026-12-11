@@ -419,6 +419,12 @@ open class ThreadActivity : SimpleActivity() {
         maybeSetupRecycleBinView()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
+        if (hasFocus) com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
+    }
+
     override fun onResume() {
         super.onResume()
         setupTopAppBar(
@@ -433,7 +439,6 @@ open class ThreadActivity : SimpleActivity() {
         applyChatLook()
         ensureUnlocked()
         applyPrivateTyping()
-        com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
 
         // a locked chat only counts as read once it has really been unlocked and shown
         if (isChatShown) cancelChatNotification()
@@ -1622,11 +1627,13 @@ open class ThreadActivity : SimpleActivity() {
         var prevDateTime = 0
         var prevSIMId = -2
         var hadUnreadItems = false
+        // texts only count as read while the chat is really on screen (not behind Home, not still locked)
+        val canMarkRead = isActivityVisible && isChatShown
         val cnt = messageSnapshot.size
         for (i in 0 until cnt) {
             val message = messageSnapshot.getOrNull(i) ?: continue
             if (message.getStableId() in reactions.hidden) {
-                if (!message.read) {
+                if (!message.read && canMarkRead) {
                     hadUnreadItems = true
                     markMessageRead(message.id, message.isMMS)
                     conversationsDB.markRead(threadId)
@@ -1650,7 +1657,7 @@ open class ThreadActivity : SimpleActivity() {
                 items.add(ThreadSending(message.id))
             }
 
-            if (!message.read) {
+            if (!message.read && canMarkRead) {
                 hadUnreadItems = true
                 markMessageRead(message.id, message.isMMS)
                 conversationsDB.markRead(threadId)
@@ -2246,8 +2253,13 @@ open class ThreadActivity : SimpleActivity() {
         com.scooter1084.texts.helpers.Nicknames(applicationContext).set(number, name)
         ensureBackgroundThread {
             getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
-            participants = getThreadParticipants(threadId, null)
-            runOnUiThread { setupThreadTitle() }
+            val newConversation = conversationsDB.getConversationWithThreadId(threadId)
+            val newParticipants = getThreadParticipants(threadId, null)
+            runOnUiThread {
+                if (newConversation != null) conversation = newConversation
+                participants = newParticipants
+                setupThreadTitle()
+            }
             bus?.post(Events.RefreshConversations())
             WatchLink.unreadChanged(applicationContext)
         }

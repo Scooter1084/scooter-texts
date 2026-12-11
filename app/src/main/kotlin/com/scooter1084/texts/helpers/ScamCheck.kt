@@ -123,12 +123,14 @@ object ScamCheck {
         return if (flagged) reasons.toList() else emptyList()
     }
 
+    private val numberHost = Regex("[0-9.]+")
+
     /** Things worth knowing about one link before opening it. */
     fun linkReasons(link: String): List<Reason> {
         val host = hostOf(link) ?: return emptyList()
         val reasons = ArrayList<Reason>()
         if (host in shorteners || shorteners.any { host.endsWith(".$it") }) reasons += Reason.SHORT_LINK
-        if (host.matches(Regex("[0-9.]+")) || host.contains(':')) reasons += Reason.NUMBER_LINK
+        if (host.matches(numberHost) || host.contains(':')) reasons += Reason.NUMBER_LINK
         if (host.split('.').any { it.startsWith("xn--") }) reasons += Reason.LOOK_ALIKE_LETTERS
         if (host.substringAfterLast('.') in oddEndings) reasons += Reason.ODD_ENDING
         if (pretendsToBeCompany(host)) reasons += Reason.FAKE_COMPANY
@@ -153,10 +155,23 @@ object ScamCheck {
             piece.replace('0', 'o').replace('1', 'l').replace('3', 'e').replace('5', 's')
         }
         return companies.any { (name, realSites) ->
-            val official = realSites.any { host == it || host.endsWith(".$it") }
+            val official = realSites.any { host == it || host.endsWith(".$it") } || isCountrySite(host, name)
             !official && pieces.any { it == name }
         }
     }
+
+    /** The company's own site in another country, such as amazon.co.uk or dhl.de. */
+    private fun isCountrySite(host: String, name: String): Boolean {
+        val ending = countryEndings.firstOrNull { host.endsWith(".$it") } ?: return false
+        val rest = host.removeSuffix(".$ending")
+        return rest == name || rest.endsWith(".$name")
+    }
+
+    private val countryEndings = listOf(
+        "co.uk", "com.au", "com.br", "com.mx", "co.jp", "co.nz", "co.in", "com.tr", "co.za",
+        "com", "net", "org", "us", "ca", "uk", "de", "fr", "it", "es", "nl", "be", "at", "ch", "se", "no", "dk",
+        "fi", "ie", "pl", "pt", "jp", "in", "au", "mx", "br", "sg", "ae"
+    )
 
     fun reasonsText(context: Context, reasons: List<Reason>): String =
         reasons.joinToString("\n") { "• " + context.getString(it.text) }
