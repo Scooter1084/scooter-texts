@@ -222,12 +222,18 @@ check_no_freeze_or_crash "after receiving"
 # ---------------------------------------------------------------- 3. opens the conversation
 log "Opening the conversation"
 OPENED=0
-for attempt in 1 2 3; do
+POPUPS_BEFORE=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
+for attempt in 1 2 3 4; do
     dump_ui "$OUT/current.xml" || true
+    clear_system_popups
     if tap "$INCOMING" && wait_for "$PKG:id/thread_type_message" 15; then OPENED=1; break; fi
     log "conversation not open yet (try $attempt)"
 done
-if [ "$OPENED" = 1 ] && [ "$attempt" = 1 ]; then
+POPUPS_AFTER=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
+# a tap eaten by the simulator's own "isn't responding" box does not count against the app
+if [ "$OPENED" = 1 ] && [ "$attempt" -gt 1 ] && [ "$((attempt - 1))" -le "$((POPUPS_AFTER - POPUPS_BEFORE))" ]; then
+    pass "conversation opens on the first tap (after closing a simulator popup)"
+elif [ "$OPENED" = 1 ] && [ "$attempt" = 1 ]; then
     pass "conversation opens on the first tap"
 elif [ "$OPENED" = 1 ]; then
     fail "conversation only opened on tap $attempt (something swallowed the earlier taps)"
