@@ -356,8 +356,9 @@ open class ThreadActivity : SimpleActivity() {
         setContentView(binding.root)
         setupOptionsMenu()
         refreshMenuItems()
+        // in the pop-up the whole card moves above the keyboard instead, so nothing inside is padded
         setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(
+            padBottomImeAndSystem = if (isPopup) emptyList() else listOf(
                 binding.messageHolder.root,
                 binding.shortCodeHolder.root
             )
@@ -402,6 +403,8 @@ open class ThreadActivity : SimpleActivity() {
         )
 
         isActivityVisible = true
+        // the app paints the whole window in its background colour on resume; around the pop-up card it stays see-through
+        if (isPopup) window.decorView.setBackgroundColor(Color.TRANSPARENT)
         applyChatLook()
         ensureUnlocked()
 
