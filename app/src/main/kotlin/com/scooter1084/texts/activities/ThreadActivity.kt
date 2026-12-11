@@ -245,22 +245,41 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     /**
-     * Makes the pop-up a rounded window in the middle of the screen, with what was there before
-     * dimmed behind it. A quick swipe on its title bar, in any direction, closes it.
+     * Makes the pop-up a rounded card over what was on screen, which stays visible (dimmed) behind
+     * it. The card always sits above the keyboard, so the text box and Send stay in sight while
+     * typing. A quick swipe on its title bar, in any direction, closes it.
      */
     private fun setupPopupWindow() {
         val metrics = resources.displayMetrics
-        val radius = POPUP_RADIUS_DP * metrics.density
-        val shape = GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(getProperBackgroundColor())
-        }
-        window.setLayout((metrics.widthPixels * POPUP_WIDTH).toInt(), (metrics.heightPixels * POPUP_HEIGHT).toInt())
-        window.setGravity(Gravity.CENTER)
-        window.setBackgroundDrawable(shape)
+        val density = metrics.density
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(POPUP_DIM)
+
+        binding.root.background = GradientDrawable().apply {
+            cornerRadius = POPUP_RADIUS_DP * density
+            setColor(getProperBackgroundColor())
+        }
         binding.root.clipToOutline = true
+
+        // the card's place on screen follows the status bar, the navigation bar and the keyboard;
+        // the views inside get no extra padding of their own, because the card already keeps clear
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val side = (metrics.widthPixels * POPUP_SIDE).toInt()
+            val gap = (POPUP_GAP_DP * density).toInt()
+            binding.root.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
+                leftMargin = bars.left + side
+                rightMargin = bars.right + side
+                topMargin = bars.top + (metrics.heightPixels * POPUP_TOP).toInt()
+                bottomMargin = maxOf(bars.bottom, keyboard.bottom) + gap
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(content)
 
         val minFling = POPUP_FLING_DP * metrics.density
         val swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -2814,8 +2833,9 @@ open class ThreadActivity : SimpleActivity() {
         private const val SHEET_RADIUS_DP = 28
         private const val POPUP_CLOSE_DELAY_MILLIS = 900L
         private const val POPUP_RADIUS_DP = 28
-        private const val POPUP_WIDTH = 0.94f
-        private const val POPUP_HEIGHT = 0.8f
+        private const val POPUP_SIDE = 0.03f
+        private const val POPUP_TOP = 0.06f
+        private const val POPUP_GAP_DP = 12
         private const val POPUP_DIM = 0.45f
         private const val POPUP_FLING_DP = 600
         private const val SHEET_PADDING_DP = 16

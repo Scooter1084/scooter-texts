@@ -1113,8 +1113,10 @@ if wait_for "Popup test" 10 && tap "Popup test"; then
         tap "$PKG:id/thread_type_message" || true
         sleep 1
         adb shell input text "Popup%sreply"
-        sleep 1
+        sleep 2
         dump_ui "$OUT/current.xml" || true
+        snap "popup-typing"
+        if screen_has "Popup reply"; then pass "the text box stays in sight above the keyboard in the pop-up"; else fail "the typed text is not visible in the pop-up"; fi
         tap "$PKG:id/thread_send_message" || true
         sleep 12
         adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-popup.txt" 2>&1 || true
