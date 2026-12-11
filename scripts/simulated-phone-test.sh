@@ -1098,7 +1098,8 @@ resumed_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "
 adb shell input keyevent KEYCODE_HOME
 sleep 1
 adb shell cmd notification cancel_all > /dev/null 2>&1 || true
-adb emu sms send "$FRIEND" "Popup test" || true
+# the friend's chat was locked earlier, so its notification hides the text: use the visitor's chat
+adb emu sms send "$VISITOR" "Popup test" || true
 wait_for_notification "Popup test" 45 || true
 open_shade
 if wait_for "Popup test" 10 && tap "Popup test"; then
