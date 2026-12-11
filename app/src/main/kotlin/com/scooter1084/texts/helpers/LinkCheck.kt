@@ -29,10 +29,20 @@ object LinkCheck {
             val url = span.url
             text.removeSpan(span)
             text.setSpan(object : ClickableSpan() {
-                override fun onClick(widget: View) = show(activity, url)
+                override fun onClick(widget: View) {
+                    lastLinkTap = android.os.SystemClock.uptimeMillis()
+                    show(activity, url)
+                }
             }, start, end, flags)
         }
     }
+
+    private var lastLinkTap = 0L
+
+    /** True right after a link was tapped, so the bubble's own tap (which Android also fires) can stay quiet. */
+    fun linkJustTapped() = android.os.SystemClock.uptimeMillis() - lastLinkTap < LINK_TAP_MILLIS
+
+    private const val LINK_TAP_MILLIS = 600L
 
     /** Shows the sheet for one link. */
     fun show(activity: Activity, url: String) {

@@ -113,7 +113,8 @@ chat_menu() {
     tap 'content-desc="More options"' || { snap "no-menu-button"; return 1; }
     for i in 1 2 3; do
         if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
-        adb shell input swipe 800 1600 800 700 300
+        # scroll inside the menu (it ends above the keyboard), never below it, which would close the menu
+        adb shell input swipe 800 1250 800 450 300
     done
     snap "menu-without-$(echo "$1" | tr ' ' '-')"
     adb shell input keyevent KEYCODE_BACK
@@ -1279,7 +1280,8 @@ if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8
     else
         fail "the text to the muted chat did not arrive"
     fi
-    go_to_chat_list || true
+    go_to_chat_list || go_to_chat_list || true
+    wait_for "${VISITOR}\"" 15 || true
     if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a muted chat shows a bell mark in the chat list"; else fail "the muted chat has no bell mark"; fi
     snap "muted-chat-in-list"
     if open_visitor_chat && chat_menu "Unmute this chat"; then
@@ -1473,22 +1475,23 @@ fi
 
 # ---------------------------------------------------------------- 23. nickname and own sound
 log "Checking nicknames and chat sounds"
-if open_visitor_chat && chat_menu "Give a nickname"; then
-    sleep 2
+if open_visitor_chat && chat_menu "Give a nickname" && wait_for 'text="Save"' 8; then
+    sleep 1
     adb shell input text "Plumber"
     sleep 1
-    tap 'resource-id="android:id/button1"' || true
+    dump_ui "$OUT/current.xml" || true
+    tap 'text="Save"' || true
     sleep 3
     dump_ui "$OUT/current.xml" || true
     snap "nickname-saved"
-    if screen_has 'text="Plumber"'; then pass "a nickname shows as the chat's name"; else fail "the nickname did not show in the chat"; fi
+    if ! screen_has 'text="Save"' && screen_has 'text="Plumber"'; then pass "a nickname shows as the chat's name"; else fail "the nickname did not show in the chat"; fi
     go_to_chat_list || true
     sleep 2
     dump_ui "$OUT/current.xml" || true
     snap "nickname-in-list"
     if screen_has 'text="Plumber"'; then pass "the nickname shows in the chat list"; else fail "the nickname is not in the chat list"; fi
     tap 'text="Plumber"' || true
-    if wait_for "$PKG:id/thread_type_message" 15 && chat_menu "Give a nickname" && wait_for 'resource-id="android:id/button3"' 8 && tap 'resource-id="android:id/button3"'; then
+    if wait_for "$PKG:id/thread_type_message" 15 && chat_menu "Give a nickname" && wait_for 'text="Remove nickname"' 8 && tap 'text="Remove nickname"'; then
         sleep 2
         if go_to_chat_list && wait_for "${VISITOR}\"" 15; then pass "a nickname can be removed again"; else fail "the nickname did not go away"; fi
     else

@@ -444,6 +444,7 @@ class ThreadAdapter(
                 }
 
                 setOnClickListener {
+                    if (LinkCheck.linkJustTapped()) return@setOnClickListener
                     holder.viewClicked(message)
                 }
             }

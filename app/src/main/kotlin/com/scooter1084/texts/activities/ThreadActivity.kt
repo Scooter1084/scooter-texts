@@ -2231,6 +2231,10 @@ open class ThreadActivity : SimpleActivity() {
             setText(current.orEmpty())
             setSelection(text.length)
             hint = getString(R.string.nickname_hint)
+            // typed letters in the normal text colour, the hint lighter, so it's clear what was typed
+            val textColor = this@ThreadActivity.getProperTextColor()
+            setTextColor(textColor)
+            setHintTextColor(android.graphics.Color.argb(HINT_ALPHA, android.graphics.Color.red(textColor), android.graphics.Color.green(textColor), android.graphics.Color.blue(textColor)))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
             isSingleLine = true
         }
@@ -3162,6 +3166,7 @@ open class ThreadActivity : SimpleActivity() {
         private const val EDIT_PHOTO_REQUEST = 8401
         private const val PICK_SOUND_REQUEST = 8402
         private const val NICKNAME_PADDING_DP = 24
+        private const val HINT_ALPHA = 128
         private const val POPUP_KEYBOARD_DELAY_MILLIS = 250L
         private const val POPUP_RADIUS_DP = 28
         private const val POPUP_SIDE = 0.03f
