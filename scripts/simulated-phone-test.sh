@@ -1430,6 +1430,155 @@ else
 fi
 remove_test_pin
 
+# ---------------------------------------------------------------- 22. scam warning and real link first
+log "Checking the scam warning and links"
+SCAM_TEXT="USPS: your package is held due to an incomplete address. Update it now: https://usps-redelivery.top/a8k2"
+adb emu sms send "$VISITOR" "$SCAM_TEXT" || true
+sleep 8
+adb emu sms send "$VISITOR" "https://bit.ly/3xYz9Q" || true
+sleep 8
+if open_visitor_chat; then
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    snap "scam-warning"
+    if screen_has 'text="⚠️ Looks like a scam"'; then
+        pass "a scam-looking text gets a warning pill"
+        tap 'text="⚠️ Looks like a scam"' || true
+        if wait_for "looks like a scam because" 8; then
+            pass "tapping the warning explains why"
+            snap "scam-explained"
+            tap 'text="Got it"' || adb shell input keyevent KEYCODE_BACK
+            sleep 1
+        else
+            fail "tapping the warning did not explain it"
+        fi
+    else
+        fail "the scam-looking text has no warning"
+    fi
+    if tap 'text="https://bit.ly/3xYz9Q"' && wait_for 'text="bit.ly"' 8; then
+        pass "tapping a link first shows where it really goes"
+        snap "link-check"
+        if screen_has "shortened link"; then pass "a shortened link is pointed out"; else fail "the shortened link was not pointed out"; fi
+        tap 'text="Cancel"' || adb shell input keyevent KEYCODE_BACK
+        sleep 2
+        if resumed_screen | grep -q "$PKG"; then pass "Cancel opens nothing"; else fail "a browser opened after Cancel"; fi
+    else
+        fail "tapping a link did not show where it goes first"
+        adb shell input keyevent KEYCODE_BACK
+    fi
+else
+    fail "could not open the chat to check scam warnings"
+fi
+
+# ---------------------------------------------------------------- 23. nickname and own sound
+log "Checking nicknames and chat sounds"
+if open_visitor_chat && chat_menu "Give a nickname"; then
+    sleep 2
+    adb shell input text "Plumber"
+    sleep 1
+    tap 'resource-id="android:id/button1"' || true
+    sleep 3
+    dump_ui "$OUT/current.xml" || true
+    if screen_has 'text="Plumber"'; then pass "a nickname shows as the chat's name"; else fail "the nickname did not show in the chat"; fi
+    go_to_chat_list || true
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    snap "nickname-in-list"
+    if screen_has 'text="Plumber"'; then pass "the nickname shows in the chat list"; else fail "the nickname is not in the chat list"; fi
+    tap 'text="Plumber"' || true
+    if wait_for "$PKG:id/thread_type_message" 15 && chat_menu "Give a nickname" && wait_for 'resource-id="android:id/button3"' 8 && tap 'resource-id="android:id/button3"'; then
+        sleep 2
+        if go_to_chat_list && wait_for "${VISITOR}\"" 15; then pass "a nickname can be removed again"; else fail "the nickname did not go away"; fi
+    else
+        fail "could not remove the nickname"
+    fi
+else
+    fail "could not give a nickname"
+fi
+
+if open_visitor_chat && chat_menu "Sound for this chat" && wait_for 'text="Heartbeat"' 8; then
+    snap "chat-sound"
+    tap 'text="Heartbeat"' || true
+    sleep 2
+    if app_prefs person_sounds | grep -q "channel_"; then pass "a chat can get its own buzz"; else fail "the chat's own buzz was not saved"; fi
+    adb shell dumpsys notification > "$OUT/notification-channels.txt" 2>/dev/null || true
+    if grep -q "person_" "$OUT/notification-channels.txt"; then pass "the chat's own sound has its own notification channel"; else fail "no notification channel for the chat's own sound"; fi
+    if chat_menu "Sound for this chat" && wait_for "Back to the normal sound" 8 && tap "Back to the normal sound"; then
+        sleep 2
+        if app_prefs person_sounds | grep -q "channel_"; then fail "the chat kept its own sound"; else pass "a chat can go back to the normal sound"; fi
+    else
+        fail "could not go back to the normal sound"
+    fi
+else
+    fail "could not open Sound for this chat"
+fi
+
+# ---------------------------------------------------------------- 24. private typing, clean-up, check-up
+log "Checking private typing, clean-up and the security check-up"
+if open_setting "Private typing"; then
+    wait_for 'text="Every chat"' 5 || adb shell input swipe 540 1600 540 1100 300
+    if tap 'text="Every chat"'; then
+        if open_visitor_chat; then
+            tap "$PKG:id/thread_type_message" || true
+            sleep 2
+            adb shell dumpsys input_method > "$OUT/ime-private.txt" 2>/dev/null || true
+            # IME_FLAG_NO_PERSONALIZED_LEARNING is 0x1000000
+            NO_LEARN=0
+            for v in $(grep -E -o "imeOptions=0x[0-9a-fA-F]+" "$OUT/ime-private.txt" | cut -d= -f2); do
+                if (( (v & 0x1000000) != 0 )); then NO_LEARN=1; fi
+            done
+            if [ "$NO_LEARN" = 1 ]; then
+                pass "private typing asks the keyboard not to learn"
+            else
+                fail "private typing did not reach the keyboard (see ime-private.txt)"
+            fi
+            adb shell input keyevent KEYCODE_BACK
+        fi
+        if open_setting "Private typing"; then
+            wait_for 'text="Locked and hidden chats"' 5 || adb shell input swipe 540 1600 540 1100 300
+            tap 'text="Locked and hidden chats"' || true
+        fi
+    else
+        fail "could not pick private typing in every chat"
+    fi
+else
+    fail "the Private typing setting is missing"
+fi
+
+if open_setting "Clean up texts" && wait_for "Sign-in codes clean themselves up" 15; then
+    pass "the Clean up texts screen opens"
+    snap "clean-up-screen"
+    if screen_has 'content-desc="Sign-in codes clean themselves up: On"'; then pass "sign-in code clean-up is on"; else fail "sign-in code clean-up is not on"; fi
+    if tap 'content-desc="Clean up old texts: Off"'; then
+        sleep 4
+        dump_ui "$OUT/current.xml" || true
+        # the simulated phone has no texts old enough, so nothing is offered for deletion
+        if screen_has 'text="Delete them"'; then
+            fail "old-text clean-up offered to delete texts on a phone with no old texts"
+            adb shell input keyevent KEYCODE_BACK
+        else
+            pass "old-text clean-up deletes nothing without old texts"
+        fi
+        adb shell content query --uri content://sms --projection body > "$OUT/sms-after-cleanup.txt" 2>&1 || true
+        if grep -q "body=Popup reply" "$OUT/sms-after-cleanup.txt"; then pass "turning on clean-up kept recent texts"; else fail "recent texts went missing after turning on clean-up"; fi
+        tap 'content-desc="Clean up old texts: On"' || true
+    fi
+else
+    fail "the Clean up texts screen did not open"
+fi
+
+if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Security check-up"' 8 && tap 'text="Security check-up"'; then
+    if wait_for "No internet access" 15; then
+        pass "the security check-up opens"
+        snap "security-checkup"
+        if screen_has "Scooter Texts is your texting app"; then pass "the check-up shows the texting app check"; else fail "the check-up is missing the texting app check"; fi
+    else
+        fail "the security check-up did not show its checks"
+    fi
+else
+    fail "could not open the security check-up"
+fi
+
 go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
 

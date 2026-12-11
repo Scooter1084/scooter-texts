@@ -146,6 +146,11 @@ class MainActivity : SimpleActivity() {
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
         showSearchFilters()
 
+        // sign-in codes clean themselves up; a copied code is cleared from the clipboard after a minute
+        com.scooter1084.texts.helpers.TextCleanup.schedule(applicationContext)
+        com.scooter1084.texts.helpers.TextCleanup.cleanUpCodesIfDue(applicationContext)
+        com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
+
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)
         binding.noConversationsPlaceholder2.underlineText()
@@ -199,6 +204,7 @@ class MainActivity : SimpleActivity() {
             when (menuItem.itemId) {
                 R.id.starred_texts -> startActivity(Intent(this, StarredTextsActivity::class.java))
                 R.id.spam_folder -> startActivity(Intent(this, SpamActivity::class.java))
+                R.id.security_checkup -> startActivity(Intent(this, SecurityCheckupActivity::class.java))
                 R.id.hidden_chats -> startActivity(Intent(this, HiddenChatsActivity::class.java))
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()

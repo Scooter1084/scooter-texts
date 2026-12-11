@@ -1,0 +1,119 @@
+package com.scooter1084.texts.helpers
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.RingtoneManager
+import android.net.Uri
+import org.fossify.commons.extensions.notificationManager
+import com.scooter1084.texts.R
+
+/**
+ * A chat's own notification sound and buzz, so you know who it is without looking. Each choice gets its own
+ * Android notification channel, because Android does not let an app change a channel's sound once it exists.
+ */
+class PersonSounds(private val context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The channel this chat's notifications use, or null for the normal one. */
+    fun channelFor(threadId: Long): String? {
+        val id = prefs.getString(KEY_CHANNEL + threadId, null) ?: return null
+        return id.takeIf { context.notificationManager.getNotificationChannel(it) != null }
+    }
+
+    fun hasOwn(threadId: Long) = channelFor(threadId) != null
+
+    /** The chosen sound: null for the phone's normal text sound, [Uri.EMPTY] for silent. */
+    fun soundFor(threadId: Long): Uri? = prefs.getString(KEY_SOUND + threadId, null)?.let { if (it.isEmpty()) Uri.EMPTY else Uri.parse(it) }
+
+    fun buzzFor(threadId: Long): Int = prefs.getInt(KEY_BUZZ + threadId, BUZZ_NORMAL)
+
+    /** The sound's name as the phone calls it, like "Chime". */
+    fun soundName(threadId: Long): String {
+        val sound = soundFor(threadId) ?: return context.getString(R.string.sound_normal)
+        if (sound == Uri.EMPTY) return context.getString(R.string.sound_silent)
+        return try {
+            RingtoneManager.getRingtone(context, sound)?.getTitle(context) ?: context.getString(R.string.sound_own)
+        } catch (_: Exception) {
+            context.getString(R.string.sound_own)
+        }
+    }
+
+    fun setSound(threadId: Long, sound: Uri?, chatName: String) {
+        val editor = prefs.edit()
+        if (sound == null) editor.remove(KEY_SOUND + threadId) else editor.putString(KEY_SOUND + threadId, if (sound == Uri.EMPTY) "" else sound.toString())
+        editor.apply()
+        rebuild(threadId, chatName)
+    }
+
+    fun setBuzz(threadId: Long, buzz: Int, chatName: String) {
+        prefs.edit().putInt(KEY_BUZZ + threadId, buzz).apply()
+        rebuild(threadId, chatName)
+    }
+
+    /** Back to the normal sound and buzz. */
+    fun clear(threadId: Long) {
+        prefs.getString(KEY_CHANNEL + threadId, null)?.let { context.notificationManager.deleteNotificationChannel(it) }
+        prefs.edit().remove(KEY_CHANNEL + threadId).remove(KEY_SOUND + threadId).remove(KEY_BUZZ + threadId).apply()
+    }
+
+    /** Replaces this chat's channel with a fresh one that has the chosen sound and buzz. */
+    private fun rebuild(threadId: Long, chatName: String) {
+        val manager = context.notificationManager
+        prefs.getString(KEY_CHANNEL + threadId, null)?.let { manager.deleteNotificationChannel(it) }
+        val version = prefs.getInt(KEY_VERSION + threadId, 0) + 1
+        val id = "person_${threadId}_$version"
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setLegacyStreamType(AudioManager.STREAM_NOTIFICATION)
+            .build()
+        // a hidden chat's channel never shows its name in the phone's settings
+        val shownName = if (ChatFlags(context).isHidden(threadId)) context.getString(R.string.hidden_chat_sender) else chatName
+        val channel = NotificationChannel(id, context.getString(R.string.sound_channel_name, shownName), NotificationManager.IMPORTANCE_HIGH).apply {
+            enableLights(true)
+            setBypassDnd(false)
+            when (val sound = soundFor(threadId)) {
+                null -> setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), attributes)
+                Uri.EMPTY -> setSound(null, null)
+                else -> setSound(sound, attributes)
+            }
+            val pattern = PATTERNS[buzzFor(threadId)]
+            if (pattern == null) {
+                enableVibration(false)
+            } else {
+                enableVibration(true)
+                if (pattern.isNotEmpty()) vibrationPattern = pattern
+            }
+        }
+        manager.createNotificationChannel(channel)
+        prefs.edit().putString(KEY_CHANNEL + threadId, id).putInt(KEY_VERSION + threadId, version).apply()
+    }
+
+    companion object {
+        private const val PREFS = "person_sounds"
+        private const val KEY_CHANNEL = "channel_"
+        private const val KEY_SOUND = "sound_"
+        private const val KEY_BUZZ = "buzz_"
+        private const val KEY_VERSION = "version_"
+
+        const val BUZZ_NORMAL = 0
+        const val BUZZ_SHORT = 1
+        const val BUZZ_LONG = 2
+        const val BUZZ_HEARTBEAT = 3
+        const val BUZZ_NONE = 4
+        val BUZZES = listOf(BUZZ_NORMAL, BUZZ_SHORT, BUZZ_LONG, BUZZ_HEARTBEAT, BUZZ_NONE)
+        val BUZZ_NAMES = listOf(R.string.buzz_normal, R.string.buzz_short, R.string.buzz_long, R.string.buzz_heartbeat, R.string.buzz_none)
+
+        // empty means the phone's own pattern, null means no buzz
+        private val PATTERNS: Map<Int, LongArray?> = mapOf(
+            BUZZ_NORMAL to longArrayOf(),
+            BUZZ_SHORT to longArrayOf(0, 120),
+            BUZZ_LONG to longArrayOf(0, 900),
+            BUZZ_HEARTBEAT to longArrayOf(0, 120, 120, 120, 500, 120, 120, 120),
+            BUZZ_NONE to null,
+        )
+    }
+}

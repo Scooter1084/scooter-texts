@@ -203,6 +203,9 @@ class SettingsActivity : SimpleActivity() {
 
         // ---------------------------------------------------------------- privacy
         val privacy = ui.card(holder, getString(R.string.settings_card_privacy))
+        ui.row(privacy, getString(R.string.security_checkup), getString(R.string.security_checkup_detail)) {
+            startActivity(Intent(this, SecurityCheckupActivity::class.java))
+        }
         ui.toggle(
             parent = privacy,
             label = getString(R.string.lock_whole_app),
@@ -212,6 +215,12 @@ class SettingsActivity : SimpleActivity() {
             offText = getString(R.string.setting_off),
         ) { changeAppLock() }
         onOff(privacy, R.string.filter_spam, R.string.filter_spam_detail, config.filterSpam) { config.filterSpam = it }
+        ui.row(privacy, getString(R.string.private_typing), getString(R.string.private_typing_detail))
+        val typingNames = listOf(R.string.private_typing_locked_only, R.string.private_typing_everywhere).map { getString(it) }
+        ui.choices(privacy, typingNames, if (config.privateTypingEverywhere) 1 else 0) {
+            config.privateTypingEverywhere = it == 1
+            build()
+        }
         ui.row(privacy, getString(R.string.blocked_numbers_short)) {
             startActivity(Intent(this, ManageBlockedNumbersActivity::class.java))
         }
@@ -225,6 +234,9 @@ class SettingsActivity : SimpleActivity() {
             config.keepConversationsArchived = it
         }
         onOff(old, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
+        ui.row(old, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
+            startActivity(Intent(this, CleanUpActivity::class.java))
+        }
         if (config.useRecycleBin) {
             val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
             ui.row(old, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }

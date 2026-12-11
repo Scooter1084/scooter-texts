@@ -29,6 +29,7 @@ import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.VerificationCodes
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
+import android.media.RingtoneManager
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.DocumentsContract
@@ -86,6 +87,8 @@ import org.fossify.commons.extensions.darkenColor
 import org.fossify.commons.extensions.formatDate
 import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
 import org.fossify.commons.extensions.getContrastColor
+import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.getMyContactsCursor
@@ -155,6 +158,8 @@ import com.scooter1084.texts.extensions.getAddresses
 import com.scooter1084.texts.extensions.getDefaultKeyboardHeight
 import com.scooter1084.texts.extensions.getFileSizeFromUri
 import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getConversations
+import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.getSmsDraft
 import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadParticipants
@@ -217,6 +222,8 @@ import com.scooter1084.texts.models.Attachment
 import com.scooter1084.texts.models.AttachmentSelection
 import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Events
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.watch.WatchLink
 import com.scooter1084.texts.models.Message
 import com.scooter1084.texts.models.MessageAttachment
 import com.scooter1084.texts.models.SIMCard
@@ -425,6 +432,8 @@ open class ThreadActivity : SimpleActivity() {
         if (isPopup) window.decorView.setBackgroundColor(Color.TRANSPARENT)
         applyChatLook()
         ensureUnlocked()
+        applyPrivateTyping()
+        com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
 
         // a locked chat only counts as read once it has really been unlocked and shown
         if (isChatShown) cancelChatNotification()
@@ -525,6 +534,9 @@ open class ThreadActivity : SimpleActivity() {
             findItem(R.id.unlock_chat).isVisible = canFlag && flags.isLocked(threadId) && !hidden
             findItem(R.id.hide_chat).isVisible = canFlag && !hidden
             findItem(R.id.unhide_chat).isVisible = canFlag && hidden
+            val oneNumber = participants.size == 1 && !isRecycleBin && threadItems.isNotEmpty()
+            findItem(R.id.give_nickname).isVisible = oneNumber
+            findItem(R.id.chat_sound).isVisible = oneNumber
             val muted = flags.isMuted(threadId)
             findItem(R.id.mute_chat).isVisible = canFlag && !muted
             findItem(R.id.unmute_chat).isVisible = canFlag && muted
@@ -566,6 +578,8 @@ open class ThreadActivity : SimpleActivity() {
             R.id.hide_chat -> hideChat()
             R.id.unhide_chat -> unhideChat()
             R.id.mute_chat -> pickMuteTime()
+            R.id.give_nickname -> askNickname()
+            R.id.chat_sound -> pickChatSound()
             R.id.unmute_chat -> {
                 chatFlags.setMuted(threadId, null)
                 toast(R.string.chat_unmuted)
@@ -595,6 +609,15 @@ open class ThreadActivity : SimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (resultCode != Activity.RESULT_OK) return
+        if (requestCode == PICK_SOUND_REQUEST) {
+            // no sound picked means the user chose "Silent"
+            val picked = resultData?.let {
+                androidx.core.content.IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            }
+            personSounds.setSound(threadId, picked ?: Uri.EMPTY, chatTitle())
+            toast(getString(R.string.sound_set, personSounds.soundName(threadId)))
+            return
+        }
         val data = resultData?.data
         messageToResend = null
 
@@ -2003,7 +2026,7 @@ open class ThreadActivity : SimpleActivity() {
                 add(R.string.remind_no_reply) { pickNoReplyTime(message) }
             }
             VerificationCodes.find(message.body)?.let { code ->
-                add(R.string.copy_code) { copyToClipboard(code) }
+                add(R.string.copy_code) { copyCode(code) }
             }
         }
         ui.choices(box, actions.map { it.first }, -1) { index ->
@@ -2185,6 +2208,116 @@ open class ThreadActivity : SimpleActivity() {
     private val noReplyReminders by lazy { NoReplyReminders(applicationContext) }
 
     /** A pill sheet that slides up from the bottom: a short title and big pills to pick from. */
+    private val personSounds by lazy { com.scooter1084.texts.helpers.PersonSounds(applicationContext) }
+
+    private fun chatTitle(): String = participants.firstOrNull()?.name ?: conversation?.title.orEmpty()
+
+    private fun chatNumber(): String? = participants.singleOrNull()?.phoneNumbers?.firstOrNull()?.normalizedNumber
+
+    /** A nickname for this number, shown only in Scooter Texts and never sent to anyone. */
+    private fun askNickname() {
+        val number = chatNumber() ?: return
+        val nicknames = com.scooter1084.texts.helpers.Nicknames(applicationContext)
+        val current = nicknames.get(number)
+        val density = resources.displayMetrics.density
+        val field = android.widget.EditText(this).apply {
+            setText(current.orEmpty())
+            setSelection(text.length)
+            hint = getString(R.string.nickname_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            isSingleLine = true
+        }
+        val holder = android.widget.FrameLayout(this).apply {
+            val pad = (NICKNAME_PADDING_DP * density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(field)
+        }
+        val builder = getAlertDialogBuilder()
+            .setPositiveButton(R.string.nickname_save) { _, _ -> saveNickname(number, field.text.toString()) }
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+        if (current != null) builder.setNeutralButton(R.string.nickname_remove) { _, _ -> saveNickname(number, null) }
+        setupDialogStuff(holder, builder, R.string.give_nickname) {
+            field.requestFocus()
+            showKeyboard(field)
+        }
+    }
+
+    private fun saveNickname(number: String, name: String?) {
+        com.scooter1084.texts.helpers.Nicknames(applicationContext).set(number, name)
+        ensureBackgroundThread {
+            getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
+            participants = getThreadParticipants(threadId, null)
+            runOnUiThread { setupThreadTitle() }
+            bus?.post(Events.RefreshConversations())
+            WatchLink.unreadChanged(applicationContext)
+        }
+        toast(if (name.isNullOrBlank()) R.string.nickname_removed else R.string.nickname_saved)
+    }
+
+    /** This chat's own notification sound and buzz. */
+    private fun pickChatSound() {
+        val hasOwn = personSounds.hasOwn(threadId)
+        PillSheet.show(this) { box, ui, close ->
+            ui.note(box, getString(R.string.chat_sound_title, chatTitle()))
+            ui.row(box, getString(R.string.chat_sound_sound), value = personSounds.soundName(threadId)) {
+                close()
+                val picker = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, getString(R.string.chat_sound_sound))
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, personSounds.soundFor(threadId)?.takeIf { it != Uri.EMPTY })
+                }
+                try {
+                    startActivityForResult(picker, PICK_SOUND_REQUEST)
+                } catch (_: Exception) {
+                    toast(org.fossify.commons.R.string.no_app_found)
+                }
+            }
+            ui.row(box, getString(R.string.chat_sound_buzz))
+            val buzzes = com.scooter1084.texts.helpers.PersonSounds.BUZZES
+            val names = com.scooter1084.texts.helpers.PersonSounds.BUZZ_NAMES.map { getString(it) }
+            val current = if (hasOwn) buzzes.indexOf(personSounds.buzzFor(threadId)) else 0
+            ui.choices(box, names, current) { index ->
+                close()
+                personSounds.setBuzz(threadId, buzzes[index], chatTitle())
+                toast(getString(R.string.buzz_set, names[index]))
+            }
+            if (hasOwn) {
+                ui.row(box, getString(R.string.chat_sound_back_to_normal)) {
+                    close()
+                    personSounds.clear(threadId)
+                    toast(R.string.chat_sound_normal_again)
+                }
+            }
+        }
+    }
+
+    /** Copies a sign-in code, marked private and cleared again a minute later. */
+    private fun copyCode(code: String) {
+        try {
+            com.scooter1084.texts.helpers.CodeClipboard.copy(this, code)
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) toast(R.string.code_copied)
+        } catch (_: Exception) {
+            copyToClipboard(code)
+        }
+    }
+
+    /** In locked and hidden chats (or every chat, if chosen) the keyboard is asked not to learn or remember what is typed. */
+    private fun applyPrivateTyping() {
+        val box = binding.messageHolder.threadTypeMessage
+        val private = config.privateTypingEverywhere || chatFlags.isLocked(threadId)
+        val wanted = if (private) {
+            box.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        } else {
+            box.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING.inv()
+        }
+        if (wanted != box.imeOptions) {
+            box.imeOptions = wanted
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).restartInput(box)
+        }
+    }
+
     private fun pillSheet(title: String, labels: List<String>, onPick: (Int) -> Unit) {
         val ui = PillUi(this)
         val sheet = BottomSheetDialog(this)
@@ -2308,7 +2441,7 @@ open class ThreadActivity : SimpleActivity() {
                 starsChanged()
             }
 
-            R.id.cab_copy_code -> VerificationCodes.find(first.body)?.let { copyToClipboard(it) }
+            R.id.cab_copy_code -> VerificationCodes.find(first.body)?.let { copyCode(it) }
             R.id.cab_remind -> pickReminderTime(first)
         }
     }
@@ -3015,6 +3148,8 @@ open class ThreadActivity : SimpleActivity() {
         private const val SHEET_RADIUS_DP = 28
         private const val POPUP_CLOSE_DELAY_MILLIS = 900L
         private const val EDIT_PHOTO_REQUEST = 8401
+        private const val PICK_SOUND_REQUEST = 8402
+        private const val NICKNAME_PADDING_DP = 24
         private const val POPUP_KEYBOARD_DELAY_MILLIS = 250L
         private const val POPUP_RADIUS_DP = 28
         private const val POPUP_SIDE = 0.03f

@@ -4,5 +4,7 @@
     <color name="widget_background">#F2FFF8EE</color>
     <color name="widget_row">#FFFFE9D6</color>
     <color name="widget_text">#FF2B2118</color>
+    <color name="scam_warning_text">#FFB3261E</color>
+    <color name="scam_warning_fill">#FFFDECEA</color>
 
 </resources>

@@ -14,8 +14,7 @@ class CopyCodeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val code = intent.getStringExtra(CODE) ?: return
         try {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.verification_code), code))
+            com.scooter1084.texts.helpers.CodeClipboard.copy(context, code)
             // Android 13 and newer show their own "copied" note
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, R.string.code_copied, Toast.LENGTH_SHORT).show()

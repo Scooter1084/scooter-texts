@@ -182,6 +182,8 @@ class AutoBackupJob : JobService() {
         ensureBackgroundThread {
             val backup = AutoBackup(applicationContext)
             val ok = !backup.isOn || backup.backUpNow()
+            // right after a good backup is the safe moment to offer cleaning up old texts (the user still decides)
+            if (ok && backup.isOn) TextCleanup.offerOldCleanUp(applicationContext)
             jobFinished(params, !ok)
         }
         return true

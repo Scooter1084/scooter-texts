@@ -212,6 +212,29 @@
             android:label="@string/weekly_backup"
             android:parentActivityName=".activities.SettingsActivity" />
 
+        <activity
+            android:name=".activities.CleanUpActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/clean_up_title"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.SecurityCheckupActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/security_checkup"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <service
+            android:name=".helpers.CleanUpJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".helpers.ClearCodeReceiver"
+            android:exported="false" />
+
         <service
             android:name=".helpers.AutoBackupJob"
             android:exported="false"

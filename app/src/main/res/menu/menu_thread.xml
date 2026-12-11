@@ -50,6 +50,14 @@
         android:title="@string/unlock_chat"
         app:showAsAction="never" />
     <item
+        android:id="@+id/give_nickname"
+        android:title="@string/give_nickname"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/chat_sound"
+        android:title="@string/chat_sound"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/hide_chat"
         android:showAsAction="never"
         android:title="@string/hide_chat"

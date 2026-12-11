@@ -60,13 +60,15 @@ class NotificationHelper(private val context: Context) {
         // a hidden chat's notification never says who it is from
         val isHidden = flags.isHidden(threadId)
         @Suppress("NAME_SHADOWING")
-        val sender = if (isHidden) context.getString(R.string.hidden_chat_sender) else sender
+        val sender = if (isHidden) context.getString(R.string.hidden_chat_sender) else Nicknames(context).get(address) ?: sender
         @Suppress("NAME_SHADOWING")
         val bitmap = if (isHidden) null else bitmap
+        // a chat with its own sound uses its own channel
+        val ownChannel = PersonSounds(context).channelFor(threadId)
         val hasCustomNotifications =
-            context.config.customNotifications.contains(threadId.toString())
+            ownChannel != null || context.config.customNotifications.contains(threadId.toString())
         val notificationChannelId =
-            if (hasCustomNotifications) threadId.toString() else NOTIFICATION_CHANNEL_ID
+            ownChannel ?: if (hasCustomNotifications) threadId.toString() else NOTIFICATION_CHANNEL_ID
         if (!hasCustomNotifications) {
             createChannel(notificationChannelId, context.getString(R.string.channel_received_sms))
         }

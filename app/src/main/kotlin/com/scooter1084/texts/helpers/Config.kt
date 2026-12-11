@@ -188,6 +188,25 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("scooter_filter_spam", true)
         set(value) = prefs.edit().putBoolean("scooter_filter_spam", value).apply()
 
+    /** Sign-in code texts delete themselves a day after they arrive (starred ones are kept). */
+    var cleanUpCodes: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_codes", value).apply()
+
+    /** The keyboard is asked not to learn what is typed in every chat, not just locked and hidden ones. */
+    var privateTypingEverywhere: Boolean
+        get() = prefs.getBoolean("scooter_private_typing_everywhere", false)
+        set(value) = prefs.edit().putBoolean("scooter_private_typing_everywhere", value).apply()
+
+    /** Offer to delete texts older than [cleanUpOldMonths] (never on its own: the user always says yes first). */
+    var cleanUpOld: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_old", false)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_old", value).apply()
+
+    var cleanUpOldMonths: Int
+        get() = prefs.getInt("scooter_clean_up_old_months", 12)
+        set(value) = prefs.edit().putInt("scooter_clean_up_old_months", value).apply()
+
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)
         set(value) = prefs.edit().putInt("scooter_whats_new_seen_version", value).apply()

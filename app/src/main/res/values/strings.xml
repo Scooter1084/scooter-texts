@@ -621,4 +621,134 @@
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
+    <!-- Scam warning -->
+    <string name="scam_pill">⚠️ Looks like a scam</string>
+    <string name="scam_title">This text looks like a scam because:</string>
+    <string name="scam_advice">Don\'t tap its links or reply. If it says it\'s from a company, contact the company yourself using its app or the number on your card.</string>
+    <string name="scam_got_it">Got it</string>
+    <string name="scam_not_a_scam">It\'s fine</string>
+    <string name="scam_reason_short_link">It has a shortened link, so you can\'t see where it really goes</string>
+    <string name="scam_reason_number_link">Its link is a string of numbers instead of a web address</string>
+    <string name="scam_reason_look_alike_letters">Its link uses look-alike letters to imitate a real site</string>
+    <string name="scam_reason_fake_company">Its link uses a company\'s name but isn\'t that company\'s website</string>
+    <string name="scam_reason_odd_ending">Its link ends in an unusual way that scams often use</string>
+    <string name="scam_reason_not_secure">Its link is not a secure (https) link</string>
+    <string name="scam_reason_package">It\'s about a package problem, a common trick</string>
+    <string name="scam_reason_account">It says your account or card has a problem</string>
+    <string name="scam_reason_toll">It\'s about an unpaid toll, a common trick</string>
+    <string name="scam_reason_prize">It offers a prize, reward or gift card</string>
+    <string name="scam_reason_urgent">It rushes you to act fast</string>
+    <string name="scam_reason_money">It\'s about crypto, investments or sending money</string>
+    <string name="scam_reason_reply_to_activate">It asks you to reply so its link starts working, which switches off your phone\'s protection</string>
+
+    <!-- Show the real link first -->
+    <string name="link_check_title">This link goes to:</string>
+    <string name="link_check_email_title">Write an email to:</string>
+    <string name="link_check_goes_to">This link goes to %s</string>
+    <string name="link_check_careful">Be careful:</string>
+    <string name="link_check_open">Open</string>
+
+    <!-- Private typing -->
+    <string name="private_typing">Private typing</string>
+    <string name="private_typing_detail">The keyboard is asked not to learn or remember what you type, so those words never show up as suggestions elsewhere</string>
+    <string name="private_typing_locked_only">Locked and hidden chats</string>
+    <string name="private_typing_everywhere">Every chat</string>
+
+    <!-- Nicknames -->
+    <string name="give_nickname">Give a nickname</string>
+    <string name="nickname_hint">Like Plumber or Pharmacy</string>
+    <string name="nickname_save">Save</string>
+    <string name="nickname_remove">Remove nickname</string>
+    <string name="nickname_saved">Nickname saved. Only you see it.</string>
+    <string name="nickname_removed">Nickname removed</string>
+
+    <!-- Own sound per person -->
+    <string name="chat_sound">Sound for this chat</string>
+    <string name="chat_sound_title">Know it\'s %s without looking</string>
+    <string name="chat_sound_sound">Sound</string>
+    <string name="chat_sound_buzz">Buzz</string>
+    <string name="chat_sound_back_to_normal">Back to the normal sound and buzz</string>
+    <string name="chat_sound_normal_again">This chat uses the normal sound again</string>
+    <string name="sound_normal">Normal</string>
+    <string name="sound_silent">Silent</string>
+    <string name="sound_own">Own sound</string>
+    <string name="sound_set">Sound set: %s</string>
+    <string name="buzz_set">Buzz set: %s</string>
+    <string name="sound_channel_name">Texts from %s</string>
+    <string name="buzz_normal">Normal</string>
+    <string name="buzz_short">Short</string>
+    <string name="buzz_long">Long</string>
+    <string name="buzz_heartbeat">Heartbeat</string>
+    <string name="buzz_none">No buzz</string>
+
+    <!-- Clean up -->
+    <string name="clean_up_title">Clean up texts</string>
+    <string name="clean_up_row_detail">Delete old texts and used sign-in codes</string>
+    <string name="clean_up_old_card">Old texts</string>
+    <string name="clean_up_old">Clean up old texts</string>
+    <string name="clean_up_old_detail">Every so often you\'ll be asked whether to delete texts older than the age below. Nothing is deleted until you say yes.</string>
+    <string name="clean_up_older_than">Older than</string>
+    <string name="clean_up_6_months">6 months</string>
+    <string name="clean_up_1_year">1 year</string>
+    <string name="clean_up_2_years">2 years</string>
+    <string name="clean_up_now">Clean up now</string>
+    <string name="clean_up_counting">Counting…</string>
+    <string name="clean_up_working">Deleting…</string>
+    <string name="clean_up_nothing">No texts are that old</string>
+    <string name="clean_up_delete">Delete them</string>
+    <string name="clean_up_old_note">Starred texts and locked or hidden chats are always kept. With the weekly backup on, you\'re only asked right after a backup has saved your texts.</string>
+    <string name="clean_up_codes_card">Sign-in codes</string>
+    <string name="clean_up_codes">Sign-in codes clean themselves up</string>
+    <string name="clean_up_codes_detail">Texts with a sign-in code delete themselves a day after they arrive (unless starred), and a copied code is cleared from the clipboard after a minute</string>
+    <string name="clean_up_channel">Clean up old texts</string>
+    <string name="clean_up_offer_title">Clean up old texts?</string>
+    <plurals name="clean_up_offer_body">
+        <item quantity="one">%d text is older than you chose to keep. Tap to look. Nothing is deleted until you say yes.</item>
+        <item quantity="other">%d texts are older than you chose to keep. Tap to look. Nothing is deleted until you say yes.</item>
+    </plurals>
+    <plurals name="clean_up_count">
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts</item>
+    </plurals>
+    <plurals name="clean_up_confirm">
+        <item quantity="one">%1$d text older than %2$s will be deleted for good. Starred texts and locked or hidden chats are kept. This can\'t be undone.</item>
+        <item quantity="other">About %1$d texts older than %2$s will be deleted for good. Starred texts and locked or hidden chats are kept. This can\'t be undone.</item>
+    </plurals>
+    <plurals name="clean_up_done">
+        <item quantity="one">%d text deleted</item>
+        <item quantity="other">%d texts deleted</item>
+    </plurals>
+
+    <!-- Security check-up -->
+    <string name="security_checkup">Security check-up</string>
+    <string name="security_checkup_detail">See at a glance how private your texts are</string>
+    <string name="checkup_all_good">🎉 All good! Your texts are well protected.</string>
+    <plurals name="checkup_problems">
+        <item quantity="one">%d thing to look at</item>
+        <item quantity="other">%d things to look at</item>
+    </plurals>
+    <string name="checkup_look_at">Worth a look</string>
+    <string name="checkup_fine">Looking good</string>
+    <string name="checkup_note">Tap a line to change it. Lines with ℹ️ are up to you.</string>
+    <string name="checkup_yes">Yes</string>
+    <string name="checkup_no">No</string>
+    <string name="checkup_default_app">Scooter Texts is your texting app</string>
+    <string name="checkup_default_app_detail">Only your texting app can read and send texts</string>
+    <string name="checkup_phone_lock">Your phone has a screen lock</string>
+    <string name="checkup_phone_lock_detail">Locked chats and the app lock use it</string>
+    <string name="checkup_no_internet">No internet access</string>
+    <string name="checkup_no_internet_detail">This app can\'t go online, so your texts can\'t be sent anywhere by it</string>
+    <string name="checkup_lock_screen">Lock screen</string>
+    <string name="checkup_lock_screen_shows">Texts show on the lock screen. You can hide them in Settings.</string>
+    <string name="checkup_lock_screen_hides">Texts don\'t show on the lock screen</string>
+    <string name="checkup_shows_texts">Shows texts</string>
+    <string name="checkup_hidden">Hidden</string>
+    <string name="checkup_backup_off">Off. Turn it on so you never lose your texts.</string>
+    <string name="checkup_backup_last">Last backup %s</string>
+    <string name="checkup_scam">Scam warnings</string>
+    <string name="checkup_scam_detail">Texts that look like scams get a warning</string>
+    <string name="checkup_links">Links show where they go</string>
+    <string name="checkup_links_detail">Tapping a link shows the real address before anything opens</string>
+    <string name="checkup_private_chats">Locked and hidden chats</string>
+    <string name="checkup_private_chats_detail">%1$d locked, %2$d hidden</string>
 </resources>

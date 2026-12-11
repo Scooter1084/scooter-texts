@@ -56,6 +56,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.databases.MessagesDatabase
 import com.scooter1084.texts.helpers.AttachmentUtils.parseAttachmentNames
 import com.scooter1084.texts.helpers.ChatFlags
+import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLooks
 import com.scooter1084.texts.helpers.SpamFilter
 import com.scooter1084.texts.helpers.Config
@@ -663,7 +664,7 @@ fun Context.getThreadParticipants(
     val recipientIds = getThreadRecipientIds(threadId)
     val phoneNumbers = getThreadPhoneNumbers(recipientIds)
     MessagingCache.participantsCache.get(threadId, phoneNumbers)?.let {
-        return it
+        return withNicknames(it)
     }
 
     val participants = ArrayList<SimpleContact>()
@@ -700,6 +701,16 @@ fun Context.getThreadParticipants(
     }
 
     MessagingCache.participantsCache.put(threadId, phoneNumbers, participants)
+    return withNicknames(participants)
+}
+
+/** Shows the user's own nickname for a number instead of its contact name or the bare number. */
+private fun Context.withNicknames(participants: ArrayList<SimpleContact>): ArrayList<SimpleContact> {
+    val nicknames = Nicknames(this)
+    participants.forEach { contact ->
+        val number = contact.phoneNumbers.firstOrNull()?.normalizedNumber ?: return@forEach
+        nicknames.get(number)?.let { contact.name = it }
+    }
     return participants
 }
 
@@ -734,7 +745,12 @@ fun Context.getThreadContactNames(
     privateContacts: ArrayList<SimpleContact>,
 ): ArrayList<String> {
     val names = ArrayList<String>()
+    val nicknames = Nicknames(this)
     phoneNumbers.forEach { number ->
+        nicknames.get(number)?.let {
+            names.add(it)
+            return@forEach
+        }
         val name = SimpleContactsHelper(this).getNameFromPhoneNumber(number)
         if (name != number) {
             names.add(name)
@@ -924,6 +940,7 @@ fun Context.deleteConversation(threadId: Long) {
     conversationsDB.deleteThreadId(threadId)
     messagesDB.deleteThreadMessages(threadId)
     MessagingCache.participantsCache.remove(threadId)
+    com.scooter1084.texts.helpers.PersonSounds(this).clear(threadId)
 
     if (config.customNotifications.contains(threadId.toString())) {
         config.removeCustomNotificationsByThreadId(threadId)
@@ -1131,8 +1148,7 @@ fun Context.copySignInCodeIfWanted(body: String) {
     if (!config.autoCopyCodes) return
     val code = VerificationCodes.find(body) ?: return
     try {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.verification_code), code))
+        com.scooter1084.texts.helpers.CodeClipboard.copy(this, code)
     } catch (_: Exception) {
         // some phones refuse copying while the app is in the background; the Copy button is still there
     }

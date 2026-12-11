@@ -82,6 +82,11 @@ import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.helpers.EXTRA_VCARD_URI
 import com.scooter1084.texts.helpers.ResolvedChatLook
 import com.scooter1084.texts.helpers.VerificationCodes
+import com.scooter1084.texts.helpers.LinkCheck
+import com.scooter1084.texts.helpers.ScamCheck
+import com.scooter1084.texts.helpers.ScamNotes
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.THREAD_DATE_TIME
 import com.scooter1084.texts.helpers.THREAD_RECEIVED_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE
@@ -429,6 +434,8 @@ class ThreadAdapter(
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
             threadMessageBody.apply {
                 text = message.body
+                // links ask first and show where they really go
+                LinkCheck.guardLinks(this, activity)
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
                 beVisibleIf(message.body.isNotEmpty())
                 setOnLongClickListener {
@@ -452,6 +459,17 @@ class ThreadAdapter(
                     val side = if (message.isReceivedMessage()) RelativeLayout.ALIGN_START else RelativeLayout.ALIGN_END
                     addRule(side, R.id.thread_message_body)
                 }
+            }
+
+            // a received text that looks like a scam gets a warning pill under it
+            val scamReasons = if (message.isReceivedMessage() && !scamNotes.isDismissed(Stars.keyOf(message))) {
+                ScamCheck.check(message.body)
+            } else {
+                emptyList()
+            }
+            threadMessageWarning.apply {
+                beVisibleIf(scamReasons.isNotEmpty())
+                setOnClickListener { if (scamReasons.isNotEmpty()) explainScam(message, scamReasons) }
             }
 
             if (message.isReceivedMessage()) {
@@ -479,6 +497,27 @@ class ThreadAdapter(
                 threadMessageAttachmentsHolder.beGone()
                 threadMessagePlayOutline.beGone()
             }
+        }
+    }
+
+    private val scamNotes by lazy { ScamNotes(activity) }
+
+    private fun explainScam(message: Message, reasons: List<ScamCheck.Reason>) {
+        PillSheet.show(activity) { box, ui, close ->
+            ui.note(box, activity.getString(R.string.scam_title))
+            ui.note(box, ScamCheck.reasonsText(activity, reasons))
+            ui.note(box, activity.getString(R.string.scam_advice))
+            PillSheet.twoButtons(
+                box, ui,
+                main = activity.getString(R.string.scam_got_it),
+                other = activity.getString(R.string.scam_not_a_scam),
+                onMain = close,
+                onOther = {
+                    close()
+                    scamNotes.dismiss(Stars.keyOf(message))
+                    notifyDataSetChanged()
+                },
+            )
         }
     }
 

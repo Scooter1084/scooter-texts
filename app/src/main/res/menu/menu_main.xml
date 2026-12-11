@@ -9,6 +9,10 @@
         android:title="@string/starred_texts"
         app:showAsAction="never" />
     <item
+        android:id="@+id/security_checkup"
+        android:title="@string/security_checkup"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/hidden_chats"
         android:showAsAction="never"
         android:title="@string/hidden_chats"
