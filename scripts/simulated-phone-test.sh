@@ -205,6 +205,15 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS > /dev/null 2>&1 || true
 
+# let the freshly started simulator finish its own start-up work first; its launcher
+# often freezes for a while just after boot and covers the screen with a popup
+log "Letting the simulator settle"
+for _ in $(seq 1 12); do
+    sleep 5
+    dump_ui "$OUT/current.xml" || true
+    clear_system_popups
+done
+
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
@@ -244,11 +253,18 @@ snap "conversation-open"
 
 # ---------------------------------------------------------------- 4. sends
 log "Typing and sending '$OUTGOING'"
-tap "$PKG:id/thread_type_message" || true
-sleep 1
-adb shell input text "${OUTGOING// /%s}"
-sleep 2
-dump_ui "$OUT/current.xml" || true
+for _ in 1 2 3; do
+    dump_ui "$OUT/current.xml" || true
+    clear_system_popups
+    tap "$PKG:id/thread_type_message" || true
+    sleep 1
+    adb shell input text "${OUTGOING// /%s}"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "$OUTGOING"; then break; fi
+    # only retry when the simulator's own popup got in the way
+    grep -q "android:id/aerr_wait" "$OUT/current.xml" || break
+done
 snap "typed-before-send"
 if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
 
