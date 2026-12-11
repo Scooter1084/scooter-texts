@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="widget_orange">#FFE8711A</color>
+    <color name="widget_background">#F2FFF8EE</color>
+    <color name="widget_row">#FFFFE9D6</color>
+    <color name="widget_text">#FF2B2118</color>
 
 </resources>

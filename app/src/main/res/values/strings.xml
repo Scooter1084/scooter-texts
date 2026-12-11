@@ -538,6 +538,85 @@
     <string name="reset_chat_look_all">Back to the app\'s own look</string>
     <string name="change_look_for_all_chats">Change the look for all chats</string>
     <string name="could_not_use_picture">That picture couldn\'t be used</string>
+    <!-- notification buttons -->
+    <string name="remind_in_1_hour_short">Remind in 1 hr</string>
+    <string name="hidden_chat_sender">Someone</string>
+
+    <!-- mute a chat -->
+    <string name="mute_chat">Mute this chat</string>
+    <string name="unmute_chat">Unmute this chat</string>
+    <string name="mute_title">No notifications from this chat for…</string>
+    <string name="mute_1_hour">1 hour</string>
+    <string name="mute_8_hours">8 hours</string>
+    <string name="mute_until_tomorrow">Until tomorrow morning</string>
+    <string name="mute_for_good">Until I turn them back on</string>
+    <string name="chat_muted">Muted. Texts still arrive, just quietly.</string>
+    <string name="chat_unmuted">Notifications are back on for this chat</string>
+
+    <!-- remind me if no reply -->
+    <string name="remind_no_reply">Remind me if no reply</string>
+    <string name="cancel_remind_no_reply">Cancel the no-reply reminder</string>
+    <string name="no_reply_question">If there\'s no reply, remind me…</string>
+    <string name="no_reply_set">You\'ll get a reminder if they don\'t reply</string>
+    <string name="no_reply_cancelled">No-reply reminder cancelled</string>
+    <string name="no_reply_title">No reply yet from %s</string>
+    <string name="no_reply_body">You sent: %s</string>
+
+    <!-- hidden chats -->
+    <string name="hide_chat">Hide this chat</string>
+    <string name="unhide_chat">Show in my chat list again</string>
+    <string name="hide_chat_confirm">This chat will leave your chat list, search, the widget and the watch. Its notifications won\'t show the name or the text. You can find it under Hidden chats in the menu, after your fingerprint or screen lock.</string>
+    <string name="chat_hidden">Chat hidden</string>
+    <string name="chat_unhidden">The chat is back in your chat list. It stays locked.</string>
+    <string name="hidden_chats">Hidden chats</string>
+    <string name="hidden_chats_empty">No hidden chats. To hide one, open it and pick Hide this chat in its menu.</string>
+    <string name="hidden_chat_unread">New texts</string>
+    <string name="hidden_chats_note">To bring a chat back, open it and pick Show in my chat list again.</string>
+
+    <!-- home-screen widget -->
+    <string name="widget_name">Unread texts</string>
+    <string name="widget_description">Who has sent you texts you haven\'t read yet. Names only.</string>
+    <string name="widget_all_read">All caught up</string>
+    <string name="widget_unread_count">Unread (%d)</string>
+    <string name="widget_more">+%d more</string>
+
+    <!-- search filters -->
+    <string name="search_everything">Everything</string>
+    <string name="search_texts">Texts</string>
+    <string name="search_names">Names</string>
+    <string name="search_starred">Starred</string>
+    <string name="search_photos">Photos</string>
+
+    <!-- weekly backup -->
+    <string name="weekly_backup">Weekly backup</string>
+    <string name="weekly_backup_detail">Saves all your texts to a folder once a week, locked with a password</string>
+    <string name="weekly_backup_needs_setup">Pick a folder and a password first</string>
+    <string name="weekly_backup_folder">Folder</string>
+    <string name="weekly_backup_folder_lost">The app can\'t reach this folder any more. Pick it again.</string>
+    <string name="weekly_backup_pick">Pick</string>
+    <string name="weekly_backup_password_detail">Needed to open a backup. Keep it somewhere safe: without it the backup can\'t be opened.</string>
+    <string name="weekly_backup_password_set">Set</string>
+    <string name="weekly_backup_password">Backup password</string>
+    <string name="backup_password_again">Type the password again</string>
+    <string name="weekly_backup_password_short">Use at least %d letters or numbers</string>
+    <string name="weekly_backup_password_mismatch">The two passwords don\'t match</string>
+    <string name="weekly_backup_password_saved">Password saved</string>
+    <string name="weekly_backup_now">Back up now</string>
+    <string name="weekly_backup_running">Backing up…</string>
+    <string name="weekly_backup_never">Never</string>
+    <string name="weekly_backup_saved">Backup saved</string>
+    <string name="weekly_backup_failed">The last backup didn\'t work. Check the folder and try Back up now.</string>
+    <string name="weekly_backup_note">The newest 4 weekly backups are kept and older ones are removed. Backups you save yourself are never touched. To bring texts back, use Restore from a backup.</string>
+
+    <!-- crop or turn a photo -->
+    <string name="photo_edit">Crop or turn photo</string>
+    <string name="photo_edit_hint">Tip: tap the photo to crop or turn it before sending</string>
+    <string name="photo_turn_left">Turn left</string>
+    <string name="photo_turn_right">Turn right</string>
+    <string name="photo_reset">Undo crop</string>
+    <string name="photo_use">Use photo</string>
+    <string name="photo_crop_area">Photo with a crop frame. Drag the corners to crop.</string>
+
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

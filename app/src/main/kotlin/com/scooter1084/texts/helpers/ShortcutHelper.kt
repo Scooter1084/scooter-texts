@@ -136,7 +136,14 @@ class ShortcutHelper(private val context: Context) {
         return shortcut
     }
 
+    /** A hidden chat never gets a shortcut, because its name would show in the launcher and share sheet. */
+    private fun isHidden(threadId: Long) = ChatFlags(context).isHidden(threadId)
+
     private fun createOrUpdateShortcut(shortcut: ShortcutInfoCompat) {
+        if (isHidden(shortcut.id.toLong())) {
+            removeShortcutForThread(shortcut.id.toLong())
+            return
+        }
         if (getShortcut(shortcut.id.toLong()) != null) {
             ShortcutManagerCompat.updateShortcuts(context, listOf(shortcut))
             return
@@ -148,11 +155,13 @@ class ShortcutHelper(private val context: Context) {
      * Report the usage of a thread. create shortcut if it doesn't exist
      */
     fun reportSendMessageUsage(threadId: Long) {
+        if (isHidden(threadId)) return
         val shortcut = buildShortcut(threadId, listOf("actions.intent.SEND_MESSAGE"))
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }
 
     fun reportReceiveMessageUsage(threadId: Long) {
+        if (isHidden(threadId)) return
         val shortcut = buildShortcut(threadId, listOf("actions.intent.RECEIVE_MESSAGE"))
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }

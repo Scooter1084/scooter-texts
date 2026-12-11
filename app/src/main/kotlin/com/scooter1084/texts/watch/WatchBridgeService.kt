@@ -65,7 +65,8 @@ class WatchBridgeService : WearableListenerService() {
 
     private fun chats(): JSONObject {
         val flags = chatFlags
-        val spam = flags.spamThreads
+        // hidden chats never show on the watch
+        val spam = flags.spamThreads + flags.hiddenThreads
         val locked = flags.lockedThreads
         val pinned = config.pinnedConversations
         val list = conversationsDB.getNonArchived()

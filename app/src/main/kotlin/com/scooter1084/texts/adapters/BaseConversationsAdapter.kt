@@ -158,7 +158,8 @@ abstract class BaseConversationsAdapter(
             conversationFrame.isSelected = selectedKeys.contains(conversation.hashCode())
 
             conversationAddress.apply {
-                text = conversation.title
+                // a muted chat gets a small bell mark, so it's clear why it stays quiet
+                text = if (activity.chatFlags.isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 1.2f)
             }
 

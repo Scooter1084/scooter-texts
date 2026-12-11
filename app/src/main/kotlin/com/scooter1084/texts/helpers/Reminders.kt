@@ -67,27 +67,34 @@ class Reminders(private val context: Context) {
 
     /** Shows the reminder. Tapping it opens the chat. */
     fun show(reminder: Reminder) {
+        // a locked chat's text is never shown outside the chat; other reminders stay off the lock screen's text
+        val flags = ChatFlags(context)
+        val body = if (flags.isLocked(reminder.threadId) || reminder.body.isBlank()) context.getString(R.string.reminder_open_chat) else reminder.body
+        val who = if (flags.isHidden(reminder.threadId)) context.getString(R.string.hidden_chat_sender) else reminder.who
+        notify(NOTIFICATION_BASE + reminder.id, reminder.threadId, context.getString(R.string.reminder_title, who), body)
+    }
+
+    /** A reminder-style notification that opens the chat when tapped. Also used by "remind me if no reply". */
+    fun notify(notificationId: Int, threadId: Long, title: String, body: String) {
         val manager = context.notificationManager
         val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH)
         manager.createNotificationChannel(channel)
 
-        val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, reminder.threadId)
+        val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, threadId)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        // a locked chat's text is never shown outside the chat; other reminders stay off the lock screen's text
-        val body = if (ChatFlags(context).isLocked(reminder.threadId)) context.getString(R.string.reminder_open_chat) else reminder.body
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_messenger)
             .setColor(context.getProperPrimaryColor())
-            .setContentTitle(context.getString(R.string.reminder_title, reminder.who))
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(PendingIntent.getActivity(context, NOTIFICATION_BASE + reminder.id, open, flags))
+            .setContentIntent(PendingIntent.getActivity(context, notificationId, open, flags))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
         try {
-            manager.notify(NOTIFICATION_BASE + reminder.id, notification)
+            manager.notify(notificationId, notification)
         } catch (_: SecurityException) {
             // notifications are switched off for the app
         }

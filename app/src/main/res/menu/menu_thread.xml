@@ -50,6 +50,36 @@
         android:title="@string/unlock_chat"
         app:showAsAction="never" />
     <item
+        android:id="@+id/hide_chat"
+        android:showAsAction="never"
+        android:title="@string/hide_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/unhide_chat"
+        android:showAsAction="never"
+        android:title="@string/unhide_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/mute_chat"
+        android:showAsAction="never"
+        android:title="@string/mute_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/unmute_chat"
+        android:showAsAction="never"
+        android:title="@string/unmute_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/remind_no_reply"
+        android:showAsAction="never"
+        android:title="@string/remind_no_reply"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cancel_remind_no_reply"
+        android:showAsAction="never"
+        android:title="@string/cancel_remind_no_reply"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/move_to_spam"
         android:showAsAction="never"
         android:title="@string/move_to_spam"

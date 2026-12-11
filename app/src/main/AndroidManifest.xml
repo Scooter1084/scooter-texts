@@ -85,7 +85,7 @@
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/PopupChatTheme"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize|stateVisible" />
 
         <activity
             android:name=".activities.NewConversationActivity"
@@ -190,6 +190,32 @@
             android:exported="false"
             android:label="@string/read_it_voice"
             android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.HiddenChatsActivity"
+            android:configChanges="orientation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/hidden_chats"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.PhotoEditActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/photo_edit" />
+
+        <activity
+            android:name=".activities.AutoBackupActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/weekly_backup"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <service
+            android:name=".helpers.AutoBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity
             android:name=".activities.SwipesActivity"
@@ -299,6 +325,27 @@
         <receiver
             android:name=".receivers.ReminderReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".receivers.RemindLaterReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.NoReplyReceiver"
+            android:exported="false" />
+
+        <!-- home-screen widget: names of chats with unread texts -->
+        <receiver
+            android:name=".helpers.UnreadWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_unread_info" />
+        </receiver>
 
         <receiver
             android:name=".receivers.MarkAsReadReceiver"

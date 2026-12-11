@@ -240,6 +240,13 @@ class SettingsActivity : SimpleActivity() {
         ui.row(backup, getString(R.string.restore_backup), getString(R.string.restore_backup_detail)) {
             getContent.launch(messageImportFileTypes.toTypedArray())
         }
+        val weekly = com.scooter1084.texts.helpers.AutoBackup(applicationContext).isOn
+        ui.row(
+            backup,
+            getString(R.string.weekly_backup),
+            getString(R.string.weekly_backup_detail),
+            getString(if (weekly) R.string.setting_on else R.string.setting_off),
+        ) { startActivity(android.content.Intent(this, AutoBackupActivity::class.java)) }
 
         // ---------------------------------------------------------------- about
         val about = ui.card(holder, getString(R.string.settings_card_about))

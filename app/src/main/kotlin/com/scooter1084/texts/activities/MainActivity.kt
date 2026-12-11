@@ -75,6 +75,9 @@ import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Events
 import com.scooter1084.texts.models.Message
+import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.models.SearchResult
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -141,6 +144,7 @@ class MainActivity : SimpleActivity() {
 
         updateTextColors(binding.mainCoordinator)
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
+        showSearchFilters()
 
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)
@@ -195,6 +199,7 @@ class MainActivity : SimpleActivity() {
             when (menuItem.itemId) {
                 R.id.starred_texts -> startActivity(Intent(this, StarredTextsActivity::class.java))
                 R.id.spam_folder -> startActivity(Intent(this, SpamActivity::class.java))
+                R.id.hidden_chats -> startActivity(Intent(this, HiddenChatsActivity::class.java))
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
                 R.id.settings -> launchSettings()
@@ -497,8 +502,8 @@ class MainActivity : SimpleActivity() {
         allConversations: ArrayList<Conversation>,
         cached: Boolean = false,
     ) {
-        // chats in the Spam folder are kept out of the main list
-        val spamThreads = chatFlags.spamThreads
+        // chats in the Spam folder and hidden chats are kept out of the main list
+        val spamThreads = chatFlags.spamThreads + chatFlags.hiddenThreads
         val conversations = ArrayList(allConversations.filterNot { it.threadId in spamThreads })
         val sortedConversations = conversations
             .sortedWith(
@@ -615,6 +620,36 @@ class MainActivity : SimpleActivity() {
             .build()
     }
 
+    /** Which search pill is chosen: everything, only texts, only names, only starred texts, or only photos. */
+    private var searchFilter = SEARCH_EVERYTHING
+
+    private fun showSearchFilters() {
+        val ui = PillUi(this)
+        val row = binding.searchFilters
+        row.removeAllViews()
+        val labels = listOf(R.string.search_everything, R.string.search_texts, R.string.search_names, R.string.search_starred, R.string.search_photos)
+        labels.forEachIndexed { index, label ->
+            val chip = ui.pill(getString(label), selected = index == searchFilter)
+            chip.setOnClickListener {
+                searchFilter = index
+                showSearchFilters()
+                searchTextChanged(lastSearchedText, true)
+            }
+            val params = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin) }
+            row.addView(chip, params)
+        }
+    }
+
+    /** True when [message] was sent by, or sent to, someone whose name or number contains [text]. */
+    private fun isFromOrTo(message: Message, text: String): Boolean =
+        message.senderName.contains(text, ignoreCase = true) ||
+            message.participants.any { person ->
+                person.name.contains(text, ignoreCase = true) || person.phoneNumbers.any { it.normalizedNumber.contains(text) || it.value.contains(text) }
+            }
+
     private fun searchTextChanged(text: String, forceUpdate: Boolean = false) {
         if (!binding.mainMenu.isSearchOpen && !forceUpdate) {
             return
@@ -625,8 +660,25 @@ class MainActivity : SimpleActivity() {
         if (text.length >= 2) {
             ensureBackgroundThread {
                 val searchQuery = "%$text%"
-                val messages = messagesDB.getMessagesWithText(searchQuery)
-                val conversations = conversationsDB.getConversationsWithText(searchQuery)
+                val filter = searchFilter
+                val messages = when (filter) {
+                    SEARCH_NAMES -> emptyList()
+                    // photos: by who sent or got them, or by the words sent with them
+                    SEARCH_PHOTOS -> messagesDB.getMessagesWithAttachments().filter { message ->
+                        message.attachment?.attachments?.any { it.mimetype.isImageMimeType() } == true &&
+                            (message.body.contains(text, ignoreCase = true) || isFromOrTo(message, text))
+                    }
+                    SEARCH_STARRED -> {
+                        val starred = Stars(this).keys()
+                        messagesDB.getMessagesWithText(searchQuery).filter { Stars.keyOf(it) in starred }
+                    }
+                    else -> messagesDB.getMessagesWithText(searchQuery)
+                }
+                val conversations = if (filter == SEARCH_EVERYTHING || filter == SEARCH_NAMES) {
+                    conversationsDB.getConversationsWithText(searchQuery)
+                } else {
+                    emptyList()
+                }
                 if (text == lastSearchedText) {
                     showSearchResults(messages, conversations, text)
                 }
@@ -645,7 +697,7 @@ class MainActivity : SimpleActivity() {
         val searchResults = ArrayList<SearchResult>()
         // texts in locked chats and in the Spam folder never show up in search
         val hidden = chatFlags.lockedThreads + chatFlags.spamThreads
-        val spam = chatFlags.spamThreads
+        val spam = chatFlags.spamThreads + chatFlags.hiddenThreads
         conversations.filterNot { it.threadId in spam }.forEach { conversation ->
             val date = (conversation.date * 1000L).formatDateOrTime(
                 context = this,
@@ -740,3 +792,9 @@ class MainActivity : SimpleActivity() {
     private var wasWhatsNewChecked = false
     private fun checkWhatsNewDialog() = showScooterWhatsNew()
 }
+
+private const val SEARCH_EVERYTHING = 0
+private const val SEARCH_TEXTS = 1
+private const val SEARCH_NAMES = 2
+private const val SEARCH_STARRED = 3
+private const val SEARCH_PHOTOS = 4

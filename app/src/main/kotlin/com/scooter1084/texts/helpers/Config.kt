@@ -159,6 +159,11 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()
 
     /** Seconds a text waits before it is sent, so it can be taken back. 0 switches this off. */
+    /** The "tap the photo to crop or turn it" tip has been shown once. */
+    var photoEditHintShown: Boolean
+        get() = prefs.getBoolean("scooter_photo_edit_hint_shown", false)
+        set(value) = prefs.edit().putBoolean("scooter_photo_edit_hint_shown", value).apply()
+
     /** Tapping a text's notification opens the chat in a pop-up window instead of the whole app. */
     var openTextsInPopup: Boolean
         get() = prefs.getBoolean("scooter_open_texts_in_popup", true)

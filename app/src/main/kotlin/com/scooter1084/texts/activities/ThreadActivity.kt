@@ -16,6 +16,9 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.ChatLock
+import com.scooter1084.texts.helpers.ChatFlags
+import com.scooter1084.texts.helpers.NoReplyReminders
+import com.scooter1084.texts.helpers.UnreadWidget
 import com.scooter1084.texts.helpers.ReadAloud
 import com.scooter1084.texts.helpers.Transcripts
 import com.scooter1084.texts.helpers.VoiceRecorder
@@ -135,6 +138,7 @@ import com.scooter1084.texts.dialogs.ScheduleMessageDialog
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
 import org.fossify.commons.extensions.beInvisible
 import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
@@ -233,6 +237,20 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun cancelChatNotification() {
         notificationManager.cancel(threadId.hashCode())
+    }
+
+    private var popupKeyboardOpened = false
+
+    /** The pop-up is for a quick reply, so it opens with the keyboard up, ready to type. Once only. */
+    private fun openKeyboardInPopup() {
+        if (!isPopup || popupKeyboardOpened) return
+        popupKeyboardOpened = true
+        val box = binding.messageHolder.threadTypeMessage
+        box.postDelayed({
+            if (isDestroyed || isFinishing) return@postDelayed
+            box.requestFocus()
+            androidx.core.view.WindowCompat.getInsetsController(window, box).show(WindowInsetsCompat.Type.ime())
+        }, POPUP_KEYBOARD_DELAY_MILLIS)
     }
 
     /** After a text has gone out from the pop-up, the pop-up closes by itself a moment later. */
@@ -410,6 +428,7 @@ open class ThreadActivity : SimpleActivity() {
 
         // a locked chat only counts as read once it has really been unlocked and shown
         if (isChatShown) cancelChatNotification()
+        if (isChatShown) openKeyboardInPopup()
 
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
@@ -501,8 +520,16 @@ open class ThreadActivity : SimpleActivity() {
 
             val flags = chatFlags
             val canFlag = threadItems.isNotEmpty() && !isRecycleBin
+            val hidden = flags.isHidden(threadId)
             findItem(R.id.lock_chat).isVisible = canFlag && !flags.isLocked(threadId)
-            findItem(R.id.unlock_chat).isVisible = canFlag && flags.isLocked(threadId)
+            findItem(R.id.unlock_chat).isVisible = canFlag && flags.isLocked(threadId) && !hidden
+            findItem(R.id.hide_chat).isVisible = canFlag && !hidden
+            findItem(R.id.unhide_chat).isVisible = canFlag && hidden
+            val muted = flags.isMuted(threadId)
+            findItem(R.id.mute_chat).isVisible = canFlag && !muted
+            findItem(R.id.unmute_chat).isVisible = canFlag && muted
+            findItem(R.id.remind_no_reply).isVisible = canFlag && !isSpecialNumber() && !noReplyReminders.has(threadId)
+            findItem(R.id.cancel_remind_no_reply).isVisible = canFlag && noReplyReminders.has(threadId)
             findItem(R.id.move_to_spam).isVisible = canFlag && !flags.isSpam(threadId)
             findItem(R.id.not_spam).isVisible = canFlag && flags.isSpam(threadId)
             findItem(R.id.dial_number).isVisible =
@@ -536,6 +563,20 @@ open class ThreadActivity : SimpleActivity() {
             R.id.chat_look -> launchChatLook(threadId)
             R.id.lock_chat -> lockChat()
             R.id.unlock_chat -> removeChatLock()
+            R.id.hide_chat -> hideChat()
+            R.id.unhide_chat -> unhideChat()
+            R.id.mute_chat -> pickMuteTime()
+            R.id.unmute_chat -> {
+                chatFlags.setMuted(threadId, null)
+                toast(R.string.chat_unmuted)
+                refreshMenuItems()
+            }
+            R.id.remind_no_reply -> pickNoReplyTime(null)
+            R.id.cancel_remind_no_reply -> {
+                noReplyReminders.cancel(threadId)
+                toast(R.string.no_reply_cancelled)
+                refreshMenuItems()
+            }
             R.id.move_to_spam -> setSpam(true)
             R.id.not_spam -> setSpam(false)
             R.id.photos_and_links -> launchChatGallery(threadId)
@@ -556,6 +597,26 @@ open class ThreadActivity : SimpleActivity() {
         if (resultCode != Activity.RESULT_OK) return
         val data = resultData?.data
         messageToResend = null
+
+        if (requestCode == EDIT_PHOTO_REQUEST) {
+            val editedId = photoBeingEdited
+            photoBeingEdited = null
+            val edited = data
+            if (editedId != null && edited != null) {
+                getAttachmentsAdapter()?.replaceAttachment(
+                    editedId,
+                    AttachmentSelection(
+                        id = edited.toString(),
+                        uri = edited,
+                        mimetype = "image/jpeg",
+                        filename = edited.lastPathSegment.orEmpty(),
+                        isPending = true
+                    )
+                )
+                checkSendMessageAvailability()
+            }
+            return
+        }
 
         if (requestCode == CAPTURE_PHOTO_INTENT && capturedImageUri != null) {
             addAttachment(capturedImageUri!!)
@@ -1716,9 +1777,14 @@ open class ThreadActivity : SimpleActivity() {
                     binding.messageHolder.threadAttachmentsRecyclerview.beGone()
                     checkSendMessageAvailability()
                 },
-                onReady = { checkSendMessageAvailability() }
+                onReady = { checkSendMessageAvailability() },
+                onEditPhoto = { photo -> editPhoto(photo) },
             )
             binding.messageHolder.threadAttachmentsRecyclerview.adapter = adapter
+        }
+        if (isImage && !isGif && !config.photoEditHintShown) {
+            config.photoEditHintShown = true
+            toast(R.string.photo_edit_hint, Toast.LENGTH_LONG)
         }
 
         binding.messageHolder.threadAttachmentsRecyclerview.beVisible()
@@ -1731,6 +1797,17 @@ open class ThreadActivity : SimpleActivity() {
         )
         adapter.addAttachment(attachment)
         checkSendMessageAvailability()
+    }
+
+    private var photoBeingEdited: String? = null
+
+    /** Opens a photo from the message box for cropping or turning. The original photo is left as it is. */
+    private fun editPhoto(photo: AttachmentSelection) {
+        photoBeingEdited = photo.id
+        val intent = Intent(this, PhotoEditActivity::class.java)
+            .setData(photo.uri)
+            .addFlags(FLAG_GRANT_READ_URI_PERMISSION)
+        startActivityForResult(intent, EDIT_PHOTO_REQUEST)
     }
 
     private fun saveAttachments(resultData: Intent) {
@@ -1920,7 +1997,11 @@ open class ThreadActivity : SimpleActivity() {
             add(if (starred) R.string.unstar_text else R.string.star_text) {
                 handleMessageTool(if (starred) R.id.cab_unstar else R.id.cab_star, listOf(message))
             }
-            add(R.string.remind_me_later) { pickReminderTime(message) }
+            if (message.isReceivedMessage()) {
+                add(R.string.remind_me_later) { pickReminderTime(message) }
+            } else {
+                add(R.string.remind_no_reply) { pickNoReplyTime(message) }
+            }
             VerificationCodes.find(message.body)?.let { code ->
                 add(R.string.copy_code) { copyToClipboard(code) }
             }
@@ -2069,6 +2150,7 @@ open class ThreadActivity : SimpleActivity() {
                 ChatLock.markUnlocked(threadId)
                 isChatShown = true
                 binding.threadCoordinator.beVisible()
+                openKeyboardInPopup()
                 cancelChatNotification()
                 ensureBackgroundThread { markThreadMessagesRead(threadId) }
             } else {
@@ -2098,6 +2180,103 @@ open class ThreadActivity : SimpleActivity() {
                 refreshMenuItems()
             }
         }
+    }
+
+    private val noReplyReminders by lazy { NoReplyReminders(applicationContext) }
+
+    /** A pill sheet that slides up from the bottom: a short title and big pills to pick from. */
+    private fun pillSheet(title: String, labels: List<String>, onPick: (Int) -> Unit) {
+        val ui = PillUi(this)
+        val sheet = BottomSheetDialog(this)
+        val density = resources.displayMetrics.density
+        val radius = SHEET_RADIUS_DP * density
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (SHEET_PADDING_DP * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(getProperBackgroundColor())
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
+        }
+        ui.note(box, title)
+        ui.choices(box, labels, -1) { index ->
+            sheet.dismiss()
+            onPick(index)
+        }
+        sheet.setContentView(box)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        sheet.show()
+    }
+
+    private fun tomorrowMorning() = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, 1)
+        set(Calendar.HOUR_OF_DAY, REMINDER_MORNING_HOUR)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+    }.timeInMillis
+
+    /** Mute: this chat's texts still arrive, but without a notification, for as long as picked. */
+    private fun pickMuteTime() {
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.mute_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.mute_8_hours to now + 8 * 60 * MILLIS_IN_MINUTE,
+            R.string.mute_until_tomorrow to tomorrowMorning(),
+            R.string.mute_for_good to ChatFlags.MUTED_FOR_GOOD,
+        )
+        pillSheet(getString(R.string.mute_title), times.map { getString(it.first) }) { index ->
+            chatFlags.setMuted(threadId, times[index].second)
+            cancelChatNotification()
+            toast(R.string.chat_muted)
+            refreshMenuItems()
+        }
+    }
+
+    /** "Remind me if no reply": [sent] is the text it is about, or null for "from now". */
+    private fun pickNoReplyTime(sent: Message?) {
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.remind_in_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
+            R.string.remind_tomorrow_morning to tomorrowMorning(),
+        )
+        pillSheet(getString(R.string.no_reply_question), times.map { getString(it.first) }) { index ->
+            val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+            val sentAt = if (sent != null) sent.millis() else now
+            val text = sent?.body.orEmpty()
+            noReplyReminders.set(threadId, who, text, sentAt, times[index].second)
+            toast(R.string.no_reply_set)
+            refreshMenuItems()
+        }
+    }
+
+    /** Hidden chats leave the chat list, search and widget, and only show under Hidden chats after the fingerprint or screen lock. */
+    private fun hideChat() {
+        if (!ChatLock.canLock(this)) {
+            toast(R.string.set_screen_lock_first, Toast.LENGTH_LONG)
+            return
+        }
+        ConfirmationDialog(this, getString(R.string.hide_chat_confirm), positive = R.string.hide_chat, negative = org.fossify.commons.R.string.cancel) {
+            chatFlags.setHidden(threadId, true)
+            ChatLock.markUnlocked(threadId)
+            ensureBackgroundThread { shortcutHelper.removeShortcutForThread(threadId) }
+            cancelChatNotification()
+            bus?.post(Events.RefreshConversations())
+            UnreadWidget.update(applicationContext)
+            toast(R.string.chat_hidden)
+            finish()
+        }
+    }
+
+    private fun unhideChat() {
+        chatFlags.setHidden(threadId, false)
+        bus?.post(Events.RefreshConversations())
+        UnreadWidget.update(applicationContext)
+        toast(R.string.chat_unhidden)
+        refreshMenuItems()
     }
 
     private fun setSpam(spam: Boolean) {
@@ -2835,6 +3014,8 @@ open class ThreadActivity : SimpleActivity() {
     companion object {
         private const val SHEET_RADIUS_DP = 28
         private const val POPUP_CLOSE_DELAY_MILLIS = 900L
+        private const val EDIT_PHOTO_REQUEST = 8401
+        private const val POPUP_KEYBOARD_DELAY_MILLIS = 250L
         private const val POPUP_RADIUS_DP = 28
         private const val POPUP_SIDE = 0.03f
         private const val POPUP_TOP = 0.06f

@@ -1110,6 +1110,11 @@ if wait_for "Popup test" 10 && tap "Popup test"; then
         snap "popup-chat"
         dump_ui "$OUT/current.xml" || true
         if screen_has "Popup test"; then pass "the pop-up shows the chat's texts"; else fail "the pop-up does not show the new text"; fi
+        if adb shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then
+            pass "the pop-up opens with the keyboard up"
+        else
+            fail "the pop-up opened without the keyboard"
+        fi
         tap "$PKG:id/thread_type_message" || true
         sleep 1
         adb shell input text "Popup%sreply"
@@ -1140,6 +1145,229 @@ else
     fail "could not tap the notification to open the pop-up"
 fi
 close_shade || true
+
+# ---------------------------------------------------------------- 17. notification buttons
+log "Checking the notification buttons"
+chat_menu() {
+    # opens the open chat's three-dot menu and taps the named entry
+    tap 'content-desc="More options"' || return 1
+    wait_for "text=\"$1\"" 8 || { adb shell input keyevent KEYCODE_BACK; return 1; }
+    tap "text=\"$1\""
+}
+open_visitor_chat() {
+    go_to_chat_list || return 1
+    wait_for "${VISITOR}\"" 15 || return 1
+    tap "${VISITOR}\"" || return 1
+    wait_for "$PKG:id/thread_type_message" 20
+}
+app_prefs() { adb shell run-as "$PKG" cat "shared_prefs/$1.xml" 2>/dev/null; }
+
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+adb emu sms send "$VISITOR" "Button check" || true
+wait_for_notification "Button check" 45 || true
+open_shade
+if wait_for "Button check" 10; then
+    snap "notification-buttons"
+    if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind in 1 hr"'; then
+        pass "a text's notification has Reply, Mark as read and Remind in 1 hr"
+    else
+        fail "the notification is missing Reply, Mark as read or Remind in 1 hr"
+    fi
+    if tap 'text="Remind in 1 hr"'; then
+        sleep 3
+        close_shade
+        if notifications_show "Button check"; then
+            fail "the notification stayed after Remind in 1 hr"
+        else
+            pass "Remind in 1 hr puts the notification away"
+        fi
+        if app_prefs reminders | grep -q "Button check"; then
+            pass "Remind in 1 hr sets a reminder"
+        else
+            fail "Remind in 1 hr did not set a reminder"
+        fi
+        adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-remind.txt" 2>&1 || true
+        if grep -F "body=Button check" "$OUT/sms-after-remind.txt" | grep -q "read=0"; then
+            pass "Remind in 1 hr leaves the text unread"
+        else
+            fail "Remind in 1 hr marked the text read"
+        fi
+    else
+        fail "could not tap Remind in 1 hr"
+    fi
+else
+    fail "the notification for the button check did not show"
+fi
+close_shade || true
+
+# ---------------------------------------------------------------- 18. mute, no-reply reminder, draft
+log "Checking mute"
+if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
+    sleep 2
+    pass "a chat can be muted for an hour"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$VISITOR" "Muted check" || true
+    sleep 20
+    adb shell content query --uri content://sms --projection body > "$OUT/sms-after-mute.txt" 2>&1 || true
+    if notifications_show "Muted check"; then
+        fail "a muted chat still showed a notification"
+    elif grep -q "body=Muted check" "$OUT/sms-after-mute.txt"; then
+        pass "a muted chat gets its text without a notification"
+    else
+        fail "the text to the muted chat did not arrive"
+    fi
+    go_to_chat_list || true
+    if grep -q "🔕" "$OUT/current.xml"; then pass "a muted chat shows a bell mark in the chat list"; else fail "the muted chat has no bell mark"; fi
+    snap "muted-chat-in-list"
+    if open_visitor_chat && chat_menu "Unmute this chat"; then
+        pass "a chat can be unmuted"
+    else
+        fail "could not unmute the chat"
+    fi
+else
+    fail "could not mute the chat"
+fi
+
+log "Checking remind if no reply"
+if open_visitor_chat && chat_menu "Remind me if no reply" && wait_for 'text="In 1 hour"' 8 && tap 'text="In 1 hour"'; then
+    sleep 2
+    if app_prefs no_reply_reminders | grep -q "thread_"; then pass "Remind me if no reply sets a reminder"; else fail "Remind me if no reply did not set a reminder"; fi
+    if chat_menu "Cancel the no-reply reminder"; then
+        sleep 2
+        if app_prefs no_reply_reminders | grep -q "thread_"; then fail "the no-reply reminder was not cancelled"; else pass "the no-reply reminder can be cancelled"; fi
+    else
+        fail "no Cancel entry for the no-reply reminder"
+    fi
+else
+    fail "could not set Remind me if no reply"
+fi
+
+log "Checking the draft mark"
+if open_visitor_chat; then
+    tap "$PKG:id/thread_type_message" || true
+    sleep 1
+    adb shell input text "Draft%swords"
+    sleep 1
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    if go_to_chat_list && wait_for 'text="Draft"' 10; then pass "an unsent text shows Draft in the chat list"; else fail "no Draft mark for an unsent text"; fi
+    snap "draft-in-list"
+    # clear the draft again
+    if open_visitor_chat; then
+        tap "$PKG:id/thread_type_message" || true
+        adb shell input keyevent KEYCODE_MOVE_END
+        for _ in $(seq 1 15); do adb shell input keyevent KEYCODE_DEL; done
+        adb shell input keyevent KEYCODE_BACK
+        sleep 1
+        adb shell input keyevent KEYCODE_BACK
+    fi
+else
+    fail "could not open the chat to check drafts"
+fi
+
+# ---------------------------------------------------------------- 19. search filters
+log "Checking search filters"
+if go_to_chat_list && tap "$PKG:id/top_toolbar_search"; then
+    sleep 1
+    adb shell input text "Popup"
+    sleep 3
+    dump_ui "$OUT/current.xml" || true
+    snap "search-filters"
+    if screen_has 'text="Everything"' && screen_has 'text="Names"' && screen_has 'text="Starred"' && screen_has 'text="Photos"'; then
+        pass "search shows the filter pills"
+    else
+        fail "search has no filter pills"
+    fi
+    if tap 'text="Texts"' && wait_for "Popup reply" 10; then pass "the Texts pill finds texts"; else fail "the Texts pill found nothing"; fi
+    if tap 'text="Photos"'; then
+        sleep 3
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "Popup reply"; then fail "the Photos pill still lists plain texts"; else pass "the Photos pill leaves out plain texts"; fi
+    else
+        fail "could not tap the Photos pill"
+    fi
+    adb shell input keyevent KEYCODE_BACK
+    adb shell input keyevent KEYCODE_BACK
+else
+    fail "could not open search"
+fi
+
+# ---------------------------------------------------------------- 20. widget and weekly backup
+adb shell dumpsys appwidget > "$OUT/appwidget.txt" 2>&1 || true
+if grep -q "UnreadWidget" "$OUT/appwidget.txt"; then pass "the unread-chats widget is offered for the home screen"; else fail "the unread-chats widget is not offered"; fi
+
+if open_setting "Weekly backup" && wait_for 'text="Back up now"' 15; then
+    pass "the Weekly backup screen opens"
+    snap "weekly-backup-screen"
+    if tap 'content-desc="Weekly backup: Off"'; then
+        sleep 2
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'content-desc="Weekly backup: On"'; then fail "weekly backup switched on without a folder and password"; else pass "weekly backup will not switch on without a folder and password"; fi
+    fi
+    if tap 'text="Backup password"' && wait_for "Type the password again" 8; then
+        pass "the backup password asks for it twice"
+        adb shell input keyevent KEYCODE_BACK
+        adb shell input keyevent KEYCODE_BACK
+    else
+        fail "the backup password box did not open"
+    fi
+else
+    fail "the Weekly backup screen did not open"
+fi
+
+# ---------------------------------------------------------------- 21. hidden chats
+log "Checking hidden chats"
+adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
+sleep 2
+if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your chat list" 8 && tap 'resource-id="android:id/button1"'; then
+    sleep 3
+    if go_to_chat_list && ! screen_has "${VISITOR}\""; then pass "a hidden chat leaves the chat list"; else fail "the hidden chat is still in the chat list"; fi
+    snap "after-hiding"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$VISITOR" "Hidden check" || true
+    if wait_for_notification "Someone" 45; then
+        if notifications_show "Hidden check" || notifications_show "android.title=String ($VISITOR)"; then
+            fail "a hidden chat's notification showed its name or text"
+        else
+            pass "a hidden chat's notification shows neither name nor text"
+        fi
+    else
+        fail "no notification for a text to a hidden chat"
+    fi
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Hidden chats"' 8 && tap 'text="Hidden chats"'; then
+        sleep 3
+        adb shell input text 1234
+        adb shell input keyevent KEYCODE_ENTER
+        if wait_for "${VISITOR}\"" 20; then
+            pass "Hidden chats shows the hidden chat after the PIN"
+            snap "hidden-chats"
+            tap "${VISITOR}\"" || true
+            if wait_for "$PKG:id/thread_type_message" 20 && chat_menu "Show in my chat list again"; then
+                sleep 2
+                if go_to_chat_list && wait_for "${VISITOR}\"" 15; then pass "a hidden chat can be brought back to the chat list"; else fail "the chat did not come back to the chat list"; fi
+            else
+                fail "could not bring the hidden chat back"
+            fi
+        else
+            fail "Hidden chats did not show the hidden chat"
+        fi
+    else
+        fail "could not open Hidden chats"
+    fi
+else
+    fail "could not hide the chat"
+fi
+adb shell locksettings clear --old 1234 > /dev/null 2>&1 || true
+
 go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
 

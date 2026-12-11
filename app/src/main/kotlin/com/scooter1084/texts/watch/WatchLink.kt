@@ -24,9 +24,10 @@ object WatchLink {
     /** Tells the watch how many chats have unread texts, for its tile and watch face shortcut. */
     fun unreadChanged(context: Context) {
         val app = context.applicationContext
+        com.scooter1084.texts.helpers.UnreadWidget.update(app)
         ensureBackgroundThread {
             try {
-                val spam = app.chatFlags.spamThreads
+                val spam = app.chatFlags.spamThreads + app.chatFlags.hiddenThreads
                 val unread = app.conversationsDB.getUnreadConversations().count { it.threadId !in spam }
                 val request = PutDataMapRequest.create(PATH_STATE).apply {
                     dataMap.putInt(KEY_UNREAD, unread)

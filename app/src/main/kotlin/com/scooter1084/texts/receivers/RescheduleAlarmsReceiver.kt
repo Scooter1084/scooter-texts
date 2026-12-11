@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.extensions.rescheduleAllScheduledMessages
+import com.scooter1084.texts.helpers.NoReplyReminders
 import com.scooter1084.texts.helpers.Reminders
 
 /**
@@ -16,6 +17,7 @@ class RescheduleAlarmsReceiver : BroadcastReceiver() {
         ensureBackgroundThread {
             context.rescheduleAllScheduledMessages()
             Reminders(context.applicationContext).rescheduleAll()
+            NoReplyReminders(context.applicationContext).rescheduleAll()
             pendingResult.finish()
         }
     }
