@@ -419,6 +419,22 @@ fun Context.getConversations(
     val simpleContactHelper = SimpleContactsHelper(this)
     val blockedNumbers = getBlockedNumbers()
     val unreadMap = getUnreadCountsByThread()
+    // Loading every chat used to ask the phone several questions per chat. Ask the shared ones once:
+    // all phone numbers, all drafts, and each person's name and photo only the first time they come up.
+    val wholeList = threadId == null
+    val addresses = if (wholeList) getAllCanonicalAddresses() else emptyMap()
+    val drafts = if (wholeList) {
+        try {
+            draftsDB.getAll().associateBy { it.threadId }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    } else {
+        null
+    }
+    val names = HashMap<String, String>()
+    val photos = HashMap<String, String>()
+    val nicknames = Nicknames(this)
     try {
         queryCursorUnsafe(
             uri,
@@ -439,7 +455,7 @@ fun Context.getConversations(
             }
 
             // drafts are stored locally they take priority over the original date
-            val draft = draftsDB.getDraftById(id)
+            val draft = if (drafts != null) drafts[id] else draftsDB.getDraftById(id)
             if (draft != null) {
                 date = draft.date / 1000
             }
@@ -447,7 +463,7 @@ fun Context.getConversations(
             val rawIds = cursor.getStringValue(Threads.RECIPIENT_IDS)
             val recipientIds =
                 rawIds.split(" ").filter { it.areDigitsOnly() }.map { it.toInt() }.toMutableList()
-            val phoneNumbers = getThreadPhoneNumbers(recipientIds)
+            val phoneNumbers = recipientIds.mapTo(ArrayList()) { addresses[it] ?: getPhoneNumberFromAddressId(it) }
             if (phoneNumbers.isEmpty() || phoneNumbers.any {
                     isNumberBlocked(
                         it,
@@ -457,12 +473,16 @@ fun Context.getConversations(
                 return@queryCursorUnsafe
             }
 
-            val names = getThreadContactNames(phoneNumbers, privateContacts)
-            val title = TextUtils.join(", ", names.toTypedArray())
+            val threadNames = phoneNumbers.map { number ->
+                nicknames.get(number) ?: names.getOrPut(number) {
+                    getThreadContactNames(listOf(number), privateContacts).firstOrNull() ?: number
+                }
+            }
+            val title = TextUtils.join(", ", threadNames.toTypedArray())
             val photoUri =
-                if (phoneNumbers.size == 1) simpleContactHelper.getPhotoUriFromPhoneNumber(
-                    phoneNumbers.first()
-                ) else ""
+                if (phoneNumbers.size == 1) photos.getOrPut(phoneNumbers.first()) {
+                    simpleContactHelper.getPhotoUriFromPhoneNumber(phoneNumbers.first())
+                } else ""
             val isGroupConversation = phoneNumbers.size > 1
             val read = cursor.getIntValue(Threads.READ) == 1
             val archived =
@@ -764,6 +784,26 @@ fun Context.getThreadContactNames(
         }
     }
     return names
+}
+
+/** Every phone number the phone's message store knows, by its id, read in one go. */
+fun Context.getAllCanonicalAddresses(): Map<Int, String> {
+    val found = HashMap<Int, String>()
+    val uri = Uri.withAppendedPath(MmsSms.CONTENT_URI, "canonical-addresses")
+    try {
+        contentResolver.query(uri, arrayOf(Mms._ID, Mms.Addr.ADDRESS), null, null, null)?.use { cursor ->
+            val idColumn = cursor.getColumnIndex(Mms._ID)
+            val addressColumn = cursor.getColumnIndex(Mms.Addr.ADDRESS)
+            if (idColumn < 0 || addressColumn < 0) return found
+            while (cursor.moveToNext()) {
+                val address = cursor.getString(addressColumn) ?: continue
+                found[cursor.getInt(idColumn)] = address
+            }
+        }
+    } catch (_: Exception) {
+        // some phones refuse a list of all numbers; each chat then looks up its own, as before
+    }
+    return found
 }
 
 fun Context.getPhoneNumberFromAddressId(canonicalAddressId: Int): String {

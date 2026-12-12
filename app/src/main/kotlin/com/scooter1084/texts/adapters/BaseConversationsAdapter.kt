@@ -86,6 +86,8 @@ abstract class BaseConversationsAdapter(
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateDrafts() {
+        // coming back to the list: locks, mutes, pins and chat pictures may have changed
+        forgetRowFacts()
         ensureBackgroundThread {
             val newDrafts = HashMap<Long, String>()
             fetchDrafts(newDrafts)
@@ -141,6 +143,30 @@ abstract class BaseConversationsAdapter(
         }
     }
 
+    // What each row needs from settings, read once and reused while scrolling instead of on every row.
+    private var lockedThreads: Set<Long>? = null
+    private var pinnedThreads: Set<String>? = null
+    private val mutedThreads = HashMap<Long, Boolean>()
+    private val chatPhotos = HashMap<Long, String?>()
+
+    private fun forgetRowFacts() {
+        lockedThreads = null
+        pinnedThreads = null
+        mutedThreads.clear()
+        chatPhotos.clear()
+    }
+
+    private fun isLocked(threadId: Long) =
+        threadId in (lockedThreads ?: activity.chatFlags.lockedThreads.also { lockedThreads = it })
+
+    private fun isPinned(threadId: Long) =
+        threadId.toString() in (pinnedThreads ?: activity.config.pinnedConversations.toSet().also { pinnedThreads = it })
+
+    private fun isMuted(threadId: Long) = mutedThreads.getOrPut(threadId) { activity.chatFlags.isMuted(threadId) }
+
+    private fun chatPhotoPath(threadId: Long) =
+        chatPhotos.getOrPut(threadId) { activity.chatLooks.chatPhotoFor(threadId)?.absolutePath }
+
     private fun fetchDrafts(drafts: HashMap<Long, String>) {
         drafts.clear()
         for ((threadId, draft) in activity.getAllDrafts()) {
@@ -155,22 +181,20 @@ abstract class BaseConversationsAdapter(
             draftIndicator.beVisibleIf(!smsDraft.isNullOrEmpty())
             draftIndicator.setTextColor(properPrimaryColor)
 
-            pinIndicator.beVisibleIf(
-                activity.config.pinnedConversations.contains(conversation.threadId.toString())
-            )
+            pinIndicator.beVisibleIf(isPinned(conversation.threadId))
             pinIndicator.applyColorFilter(textColor)
 
             conversationFrame.isSelected = selectedKeys.contains(conversation.hashCode())
 
             conversationAddress.apply {
                 // a muted chat gets a small bell mark, so it's clear why it stays quiet
-                text = if (activity.chatFlags.isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title
+                text = if (isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 1.2f)
             }
 
             conversationBodyShort.apply {
                 // a locked chat keeps its last text out of the list
-                text = if (activity.chatFlags.isLocked(conversation.threadId)) {
+                text = if (isLocked(conversation.threadId)) {
                     activity.getString(R.string.locked_chat)
                 } else {
                     smsDraft ?: conversation.snippet
@@ -214,9 +238,8 @@ abstract class BaseConversationsAdapter(
             }
 
             // a picture chosen for this chat in Chat look wins over the contact photo
-            val chatPhoto = activity.chatLooks.chatPhotoFor(conversation.threadId)
             SimpleContactsHelper(activity).loadContactImage(
-                path = chatPhoto?.absolutePath ?: conversation.photoUri,
+                path = chatPhotoPath(conversation.threadId) ?: conversation.photoUri,
                 imageView = conversationImage,
                 placeholderName = conversation.title,
                 placeholderImage = placeholder
@@ -229,6 +252,7 @@ abstract class BaseConversationsAdapter(
 
     override fun onCurrentListChanged(previousList: MutableList<Conversation>, currentList: MutableList<Conversation>) {
         super.onCurrentListChanged(previousList, currentList)
+        forgetRowFacts()
         val old = HashMap<Long, Int>(washes.size)
         previousList.forEachIndexed { i, c -> washes.getOrNull(i)?.let { old[c.threadId] = it } }
         val fresh = IntArray(currentList.size)
@@ -246,15 +270,16 @@ abstract class BaseConversationsAdapter(
     }
 
     private fun washFor(threadId: Long, position: Int): Int =
-        CARD_WASHES[washes.getOrElse(position) { Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt() }]
+        washes.getOrElse(position) { Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt() }
 
     /**
-     * Each chat is a rounded card with a little space around it, in its own cheerful colour:
-     * orange, blue, purple, pink or lime. Chats with new texts are a little brighter, with an outline.
+     * Each chat is a rounded card with a little space around it, in its own shade of orange, from
+     * soft apricot to deep tangerine. Chats with new texts are a little stronger, with an outline.
      */
-    private fun cardBackground(wash: Int, isUnread: Boolean): RippleDrawable {
+    private fun cardBackground(shade: Int, isUnread: Boolean): RippleDrawable {
         val density = resources.displayMetrics.density
-        val fill = ColorUtils.blendARGB(backgroundColor, wash, if (isUnread) UNREAD_TINT else CARD_TINT)
+        val strength = CARD_STRENGTHS[shade] + if (isUnread) UNREAD_EXTRA else 0f
+        val fill = ColorUtils.blendARGB(backgroundColor, CARD_WASHES[shade], strength)
         fun card(color: Int) = GradientDrawable().apply {
             cornerRadius = CARD_CORNER_DP * density
             setColor(color)
@@ -306,16 +331,17 @@ abstract class BaseConversationsAdapter(
     companion object {
         private const val MAX_UNREAD_BADGE_COUNT = 99
         private const val CARD_CORNER_DP = 22f
-        private const val CARD_TINT = 0.22f
-        private const val UNREAD_TINT = 0.34f
+        private const val UNREAD_EXTRA = 0.12f
         private const val SELECTED_TINT = 0.45f
         private const val UNREAD_STROKE_DP = 2f
         private const val UNREAD_STROKE_ALPHA = 0xCC
         private const val RIPPLE_ALPHA = 0x40
 
-        // Scooter orange, blue, purple, pink and lime green
+        // shades of Scooter orange: apricot, tangerine, peach, deep orange, honey
         private val CARD_WASHES = intArrayOf(
-            0xFFFF7A1A.toInt(), 0xFF2F7BFF.toInt(), 0xFF8B5CF6.toInt(), 0xFFFF4F9A.toInt(), 0xFF7ED321.toInt(),
+            0xFFFFB347.toInt(), 0xFFFF8A2A.toInt(), 0xFFFF9E6E.toInt(), 0xFFF0620F.toInt(), 0xFFFFC233.toInt(),
         )
+        // how strongly each shade shows over the background, so neighbours look clearly different
+        private val CARD_STRENGTHS = floatArrayOf(0.24f, 0.30f, 0.20f, 0.34f, 0.18f)
     }
 }

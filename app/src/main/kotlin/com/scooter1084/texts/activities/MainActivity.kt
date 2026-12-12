@@ -361,9 +361,12 @@ class MainActivity : SimpleActivity() {
             val privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
             val conversations = getConversations(privateContacts = privateContacts)
 
+            // quick lookups instead of searching the whole list again for every chat (thousands of texts made this slow)
+            val cachedIds = cachedConversations.mapTo(HashSet()) { it.threadId }
+            val phoneIds = conversations.associateBy { it.threadId }
+            val byNumber = conversations.groupBy { it.phoneNumber }
             conversations.forEach { clonedConversation ->
-                val threadIds = cachedConversations.map { it.threadId }
-                if (!threadIds.contains(clonedConversation.threadId)) {
+                if (cachedIds.add(clonedConversation.threadId)) {
                     conversationsDB.insertOrUpdate(clonedConversation)
                     cachedConversations.add(clonedConversation)
                 }
@@ -373,13 +376,12 @@ class MainActivity : SimpleActivity() {
                 val threadId = cachedConversation.threadId
 
                 val isTemporaryThread = cachedConversation.isScheduled
-                val isConversationDeleted = !conversations.map { it.threadId }.contains(threadId)
+                val isConversationDeleted = threadId !in phoneIds
                 if (isConversationDeleted && !isTemporaryThread) {
                     conversationsDB.deleteThreadId(threadId)
                 }
 
-                val newConversation =
-                    conversations.find { it.phoneNumber == cachedConversation.phoneNumber }
+                val newConversation = byNumber[cachedConversation.phoneNumber]?.firstOrNull()
                 if (isTemporaryThread && newConversation != null) {
                     // delete the original temporary thread and move any scheduled messages
                     // to the new thread
@@ -395,10 +397,8 @@ class MainActivity : SimpleActivity() {
             }
 
             cachedConversations.forEach { cachedConv ->
-                val conv = conversations.find {
-                    it.threadId == cachedConv.threadId && !Conversation.areContentsTheSame(
-                        old = cachedConv, new = it
-                    )
+                val conv = phoneIds[cachedConv.threadId]?.takeIf {
+                    !Conversation.areContentsTheSame(old = cachedConv, new = it)
                 }
                 if (conv != null) {
                     // FIXME: Scheduled message date is being reset here. Conversations with
@@ -518,10 +518,12 @@ class MainActivity : SimpleActivity() {
         // chats in the Spam folder and hidden chats are kept out of the main list
         val spamThreads = chatFlags.spamThreads + chatFlags.hiddenThreads
         val conversations = ArrayList(allConversations.filterNot { it.threadId in spamThreads })
+        // read the pinned chats once, not once per comparison while sorting
+        val pinned = config.pinnedConversations.toSet()
         val sortedConversations = conversations
             .sortedWith(
                 compareByDescending<Conversation> {
-                    config.pinnedConversations.contains(it.threadId.toString())
+                    it.threadId.toString() in pinned
                 }.thenByDescending { it.date }
             ).toMutableList() as ArrayList<Conversation>
 
