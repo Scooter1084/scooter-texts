@@ -545,6 +545,9 @@ class ThreadAdapter(
             }
 
             threadMessageSenderPhoto.beVisible()
+            // a one-line bubble is at least as tall as the round picture beside it, so the picture is never cut off
+            threadMessageBody.minHeight = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.list_icon_size_medium)
+            threadMessageBody.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
             threadMessageSenderPhoto.setOnClickListener {
                 val contact = message.getSender()!!
                 activity.getContactFromAddress(contact.phoneNumbers.first().normalizedNumber) {

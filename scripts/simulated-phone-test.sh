@@ -559,7 +559,7 @@ adb emu sms send "$FRIEND" "Notify one" || true
 if wait_for_notification "Notify one" 45; then pass "a new text raises a notification"; else fail "no notification for a new text"; fi
 ICON_BEFORE=$(notification_icon)
 
-# Swiping a notification away must leave the text unread.
+# Swiping a notification away marks the text read (the switch for it starts on).
 open_shade
 if wait_for "Notify one" 10; then
     POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""
@@ -577,10 +577,10 @@ if wait_for "Notify one" 10; then
     adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
     if notifications_show "Notify one"; then
         fail "could not swipe the notification away"
-    elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
-        pass "swiping a notification away leaves the text unread"
+    elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=1"; then
+        pass "swiping a notification away marks the text read"
     else
-        fail "the text was marked read after swiping its notification away (see sms-after-swipe.txt)"
+        fail "the text stayed unread after swiping its notification away (see sms-after-swipe.txt)"
     fi
 else
     close_shade
@@ -605,6 +605,11 @@ if wait_for 'text="Reply"' 10 && tap 'text="Reply"'; then
         pass "a long reply typed in the pull-down is sent in full"
     else
         fail "the reply typed in the pull-down was not sent (see sms-after-shade-reply.txt)"
+    fi
+    if notifications_show "Notify two"; then
+        fail "the notification stayed after replying from it"
+    else
+        pass "the notification goes away after replying from it"
     fi
 else
     fail "no Reply button on the notification in the pull-down"
@@ -1293,6 +1298,13 @@ if wait_for "Button check" 10; then
     snap "notification-buttons"
     if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind in 1 hr"'; then
         pass "a text's notification has Reply, Mark as read and Remind in 1 hr"
+        REMIND_X=$(center_of "$OUT/current.xml" 'text="Remind in 1 hr"' | cut -d' ' -f1)
+        REPLY_X=$(center_of "$OUT/current.xml" 'text="Reply"' | cut -d' ' -f1)
+        if [ -n "$REMIND_X" ] && [ -n "$REPLY_X" ] && [ "$REMIND_X" -lt "$REPLY_X" ]; then
+            pass "Remind in 1 hr comes first and Reply last"
+        else
+            fail "the notification buttons are not in the order Remind, Mark as read, Reply"
+        fi
     else
         fail "the notification is missing Reply, Mark as read or Remind in 1 hr"
     fi

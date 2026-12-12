@@ -68,7 +68,7 @@ class NotificationHelper(private val context: Context) {
         val hasCustomNotifications =
             ownChannel != null || context.config.customNotifications.contains(threadId.toString())
         val notificationChannelId =
-            ownChannel ?: if (hasCustomNotifications) threadId.toString() else NOTIFICATION_CHANNEL_ID
+            ownChannel ?: if (hasCustomNotifications) threadId.toString() else PersonSounds.defaultChannel(context)
         if (!hasCustomNotifications) {
             createChannel(notificationChannelId, context.getString(R.string.channel_received_sms))
         }
@@ -168,18 +168,20 @@ class NotificationHelper(private val context: Context) {
             // notification must not appear on the lock screen at all once the phone locks.
             if (notificationLook.hideOnLockScreen == true && !hideText) setVisibility(NotificationCompat.VISIBILITY_SECRET)
             when (context.config.lockScreenVisibilitySetting) {
+                LOCK_SCREEN_NOTHING -> {
+                    setContentTitle(context.getString(R.string.new_message))
+                    setLargeIcon(null as Bitmap?)
+                }
+
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
                     setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {
-                    setContentTitle(sender)
+                    setContentTitle(if (isHidden) context.getString(R.string.hidden_chat_sender) else sender ?: address)
                     setLargeIcon(largeIcon)
-                    val summaryText = context.getString(R.string.new_message)
-                    setStyle(
-                        NotificationCompat.BigTextStyle().setSummaryText(summaryText).bigText(shownBody)
-                    )
+                    setContentText(context.getString(R.string.new_message))
                 }
             }
 
@@ -190,21 +192,14 @@ class NotificationHelper(private val context: Context) {
             setDefaults(Notification.DEFAULT_LIGHTS)
             setCategory(Notification.CATEGORY_MESSAGE)
             setAutoCancel(true)
+            // swiping the notification away marks the text read, unless that is switched off
+            if (context.config.swipeMarksRead) setDeleteIntent(markAsReadPendingIntent)
             setOnlyAlertOnce(alertOnlyOnce)
             setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
         }
 
-        if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
-            builder.addAction(replyAction)
-        }
-
-        builder.addAction(
-            org.fossify.commons.R.drawable.ic_check_vector,
-            context.getString(R.string.mark_as_read),
-            markAsReadPendingIntent
-        )
-            .setChannelId(notificationChannelId)
-        // the third button: copy a sign-in code when there is one, otherwise "remind me in 1 hour"
+        builder.setChannelId(notificationChannelId)
+        // the first button: copy a sign-in code when there is one, otherwise "remind me in 1 hour"
         val code = VerificationCodes.find(if (hideText) "" else body)
         if (code == null && !isNoReplySms) {
             val laterIntent = Intent(context, RemindLaterReceiver::class.java).apply {
@@ -235,6 +230,16 @@ class NotificationHelper(private val context: Context) {
                 context.getString(R.string.copy_code)
             }
             builder.addAction(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent)
+        }
+
+        builder.addAction(
+            org.fossify.commons.R.drawable.ic_check_vector,
+            context.getString(R.string.mark_as_read),
+            markAsReadPendingIntent
+        )
+
+        if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+            builder.addAction(replyAction)
         }
 
         if (isNoReplySms) {
@@ -322,7 +327,18 @@ class NotificationHelper(private val context: Context) {
             setBypassDnd(false)
             enableLights(true)
             setSound(soundUri, audioAttributes)
-            enableVibration(true)
+            // the normal buzz for every chat, picked in Settings
+            val pattern = if (id == NOTIFICATION_CHANNEL_ID || id.startsWith(PersonSounds.DEFAULT_PREFIX)) {
+                PersonSounds.patternFor(context.config.defaultBuzz)
+            } else {
+                longArrayOf()
+            }
+            if (pattern == null) {
+                enableVibration(false)
+            } else {
+                enableVibration(true)
+                if (pattern.isNotEmpty()) vibrationPattern = pattern
+            }
             notificationManager.createNotificationChannel(this)
         }
     }

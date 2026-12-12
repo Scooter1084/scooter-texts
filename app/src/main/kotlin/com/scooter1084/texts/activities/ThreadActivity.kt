@@ -907,10 +907,10 @@ open class ThreadActivity : SimpleActivity() {
                 val layoutManager = binding.threadMessagesList.layoutManager as LinearLayoutManager
                 val lastPosition = itemCount - 1
                 val lastVisiblePosition = layoutManager.findLastVisibleItemPosition()
-                val shouldScrollToBottom =
-                    currentList.lastOrNull() != latestThreadItems.lastOrNull() &&
-                            lastPosition - lastVisiblePosition == 1
-                updateMessages(latestThreadItems, if (shouldScrollToBottom) lastPosition else -1)
+                // until you scroll the chat yourself, it always shows the newest text
+                val shouldScrollToBottom = !movedListByHand ||
+                    (currentList.lastOrNull() != latestThreadItems.lastOrNull() && lastPosition - lastVisiblePosition <= 1)
+                updateMessages(latestThreadItems, if (shouldScrollToBottom) latestThreadItems.lastIndex else -1)
             }
         }
 
@@ -963,7 +963,17 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
+    /** True once you have dragged the chat yourself; until then it keeps the newest text in sight. */
+    private var movedListByHand = false
+
     private fun setupScrollListener() {
+        // the list gets shorter when the keyboard opens (in the pop-up above all): keep the newest text in sight
+        binding.threadMessagesList.addOnLayoutChangeListener { list, _, _, _, bottom, _, _, _, oldBottom ->
+            if (!movedListByHand && bottom != oldBottom) {
+                val last = getOrCreateThreadAdapter().currentList.lastIndex
+                if (last >= 0) list.post { (list as RecyclerView).scrollToPosition(last) }
+            }
+        }
         binding.threadMessagesList.onScroll(
             onScrolled = { dx, dy ->
                 tryLoadMoreMessages()
@@ -975,6 +985,7 @@ open class ThreadActivity : SimpleActivity() {
                 if (isCloseToBottom) fab.hide() else fab.show()
             },
             onScrollStateChanged = { newState ->
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) movedListByHand = true
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) tryLoadMoreMessages()
             }
         )

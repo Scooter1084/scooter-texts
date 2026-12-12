@@ -8,7 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.app.RemoteInput
 import org.fossify.commons.extensions.showErrorToast
-import org.fossify.commons.helpers.SimpleContactsHelper
+import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.extensions.*
 import com.scooter1084.texts.helpers.REPLY
@@ -60,19 +60,9 @@ class DirectReplyReceiver : BroadcastReceiver() {
                     context.showErrorToast(e)
                 }
 
-                val photoUri = SimpleContactsHelper(context).getPhotoUriFromPhoneNumber(address)
-                val bitmap = context.getNotificationBitmap(photoUri)
+                // once the reply is sent, the notification goes away
                 Handler(Looper.getMainLooper()).post {
-                    context.notificationHelper.showMessageNotification(
-                        messageId = messageId,
-                        isMms = false,
-                        address = address,
-                        body = body,
-                        threadId = threadId,
-                        bitmap = bitmap,
-                        sender = null,
-                        alertOnlyOnce = true
-                    )
+                    context.notificationManager.cancel(threadId.hashCode())
                 }
 
                 context.markThreadMessagesRead(threadId)

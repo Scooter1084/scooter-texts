@@ -45,6 +45,7 @@ import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.LOCK_SCREEN_NOTHING
 import com.scooter1084.texts.helpers.LOCK_SCREEN_SENDER
 import com.scooter1084.texts.helpers.LOCK_SCREEN_SENDER_MESSAGE
+import com.scooter1084.texts.helpers.PersonSounds
 import com.scooter1084.texts.helpers.MessagesImporter
 import com.scooter1084.texts.helpers.PillSheet
 import com.scooter1084.texts.helpers.PillUi
@@ -214,6 +215,14 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.notification_sound_short), getString(R.string.notification_sound_detail)) {
                     launchCustomizeNotificationsIntent()
                 }
+                ui.caption(card, getString(R.string.default_buzz))
+                val buzzNames = PersonSounds.BUZZ_NAMES.map { getString(it) }
+                ui.choices(card, buzzNames, PersonSounds.BUZZES.indexOf(config.defaultBuzz).coerceAtLeast(0)) {
+                    config.defaultBuzz = PersonSounds.BUZZES[it]
+                    PersonSounds.forgetOldDefaults(applicationContext)
+                    toast(getString(R.string.buzz_set, buzzNames[it]))
+                }
+                ui.note(card, getString(R.string.own_buzz_hint))
                 ui.caption(card, getString(R.string.lock_screen_show))
                 val lockChoices = listOf(LOCK_SCREEN_SENDER_MESSAGE, LOCK_SCREEN_SENDER, LOCK_SCREEN_NOTHING)
                 val lockNames = listOf(R.string.lock_name_and_text, R.string.lock_name_only, R.string.lock_nothing).map { getString(it) }
@@ -221,6 +230,7 @@ class SettingsActivity : SimpleActivity() {
                     config.lockScreenVisibilitySetting = lockChoices[it]
                     build()
                 }
+                onOff(card, R.string.swipe_marks_read, R.string.swipe_marks_read_detail, config.swipeMarksRead) { config.swipeMarksRead = it }
                 onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
             }
 

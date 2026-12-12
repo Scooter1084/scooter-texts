@@ -460,10 +460,14 @@
     <string name="picture_size_short">Shrink photos I send</string>
     <string name="notification_sound_short">Sound, vibration and pop-ups</string>
     <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
-    <string name="lock_screen_show">On the lock screen, show</string>
-    <string name="lock_name_and_text">Name and text</string>
-    <string name="lock_name_only">Name only</string>
-    <string name="lock_nothing">Nothing</string>
+    <string name="lock_screen_show">A text\'s notification shows</string>
+    <string name="lock_name_and_text">Who and what</string>
+    <string name="lock_name_only">Who only</string>
+    <string name="lock_nothing">Just \"New text\"</string>
+    <string name="default_buzz">Buzz for texts</string>
+    <string name="own_buzz_hint">Want someone to buzz differently? Open their chat, tap ⋮, then Sound and buzz for this chat.</string>
+    <string name="swipe_marks_read">Swiping a notification away marks it read</string>
+    <string name="swipe_marks_read_detail">Off: the text stays unread after you swipe it away</string>
     <string name="auto_copy_codes_detail">Ready to paste. Never from locked chats.</string>
     <string name="auto_reply_detail">An away message while you\'re busy</string>
     <string name="read_it_voice_detail">The voice that reads texts out loud</string>
@@ -689,7 +693,7 @@
     <string name="nickname_removed">Nickname removed</string>
 
     <!-- Own sound per person -->
-    <string name="chat_sound">Sound for this chat</string>
+    <string name="chat_sound">Sound and buzz for this chat</string>
     <string name="chat_sound_title">Know it\'s %s without looking</string>
     <string name="chat_sound_sound">Sound</string>
     <string name="chat_sound_buzz">Buzz</string>

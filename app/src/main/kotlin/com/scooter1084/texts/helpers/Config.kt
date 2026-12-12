@@ -170,6 +170,16 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putBoolean("scooter_photo_edit_hint_shown", value).apply()
 
     /** Tapping a text's notification opens the chat in a pop-up window instead of the whole app. */
+    /** Swiping a text's notification away marks it read. */
+    var swipeMarksRead: Boolean
+        get() = prefs.getBoolean("scooter_swipe_marks_read", true)
+        set(value) = prefs.edit().putBoolean("scooter_swipe_marks_read", value).apply()
+
+    /** The buzz for chats without their own: one of PersonSounds' BUZZ_ values. */
+    var defaultBuzz: Int
+        get() = prefs.getInt("scooter_default_buzz", 0)
+        set(value) = prefs.edit().putInt("scooter_default_buzz", value).apply()
+
     var openTextsInPopup: Boolean
         get() = prefs.getBoolean("scooter_open_texts_in_popup", true)
         set(value) = prefs.edit().putBoolean("scooter_open_texts_in_popup", value).apply()

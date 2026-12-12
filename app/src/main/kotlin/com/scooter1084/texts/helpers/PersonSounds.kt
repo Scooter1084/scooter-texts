@@ -9,6 +9,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import org.fossify.commons.extensions.notificationManager
 import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.config
 
 /**
  * A chat's own notification sound and buzz, so you know who it is without looking. Each choice gets its own
@@ -93,6 +94,27 @@ class PersonSounds(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_PREFIX = "texts_buzz_"
+
+        fun patternFor(buzz: Int): LongArray? = PATTERNS[buzz] ?: if (buzz == BUZZ_NONE) null else longArrayOf()
+
+        /**
+         * The channel for chats without their own sound. A buzz other than Normal needs its own channel,
+         * because Android does not let an app change a channel's buzz once it exists.
+         */
+        fun defaultChannel(context: Context): String {
+            val buzz = context.config.defaultBuzz
+            return if (buzz == BUZZ_NORMAL) NOTIFICATION_CHANNEL_ID else DEFAULT_PREFIX + buzz
+        }
+
+        /** After the normal buzz changes: removes the channels of the buzzes no longer used. */
+        fun forgetOldDefaults(context: Context) {
+            val keep = defaultChannel(context)
+            val manager = context.notificationManager
+            manager.notificationChannels.filter { it.id.startsWith(DEFAULT_PREFIX) && it.id != keep }
+                .forEach { manager.deleteNotificationChannel(it.id) }
+        }
+
         private const val PREFS = "person_sounds"
         private const val KEY_CHANNEL = "channel_"
         private const val KEY_SOUND = "sound_"
