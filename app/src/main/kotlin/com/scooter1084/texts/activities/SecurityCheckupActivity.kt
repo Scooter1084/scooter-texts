@@ -63,7 +63,7 @@ class SecurityCheckupActivity : PillScreenActivity() {
             false -> "⚠️ "
             null -> "ℹ️ "
         }
-        ui.row(card, mark + getString(check.label), check.detail, check.value, check.open)
+        ui.row(card, mark + getString(check.label), check.detail, check.value, onClick = check.open)
     }
 
     private fun gatherChecks(): List<Check> {
