@@ -22,6 +22,48 @@
         android:title="@string/unarchive"
         app:showAsAction="always" />
     <item
+        android:id="@+id/photos_and_links"
+        android:showAsAction="never"
+        android:title="@string/photos_and_links"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/chat_look"
+        android:showAsAction="never"
+        android:title="@string/chat_look"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/mute_chat"
+        android:showAsAction="never"
+        android:title="@string/mute_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/unmute_chat"
+        android:showAsAction="never"
+        android:title="@string/unmute_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/conversation_details"
+        android:showAsAction="never"
+        android:title="@string/conversation_details"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/more_options"
+        android:showAsAction="never"
+        android:title="@string/chat_more"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/delete"
+        android:icon="@drawable/ic_delete_vector"
+        android:showAsAction="never"
+        android:title="@string/delete"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/restore"
+        android:showAsAction="never"
+        android:title="@string/restore_all_messages"
+        app:showAsAction="never" />
+    <!-- these show in the More… sheet instead of the menu -->
+    <item
         android:id="@+id/manage_people"
         android:showAsAction="never"
         android:title="@string/add_person"
@@ -40,9 +82,52 @@
         android:title="@string/rename_conversation"
         app:showAsAction="never" />
     <item
-        android:id="@+id/conversation_details"
+        android:id="@+id/lock_chat"
         android:showAsAction="never"
-        android:title="@string/conversation_details"
+        android:title="@string/lock_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/unlock_chat"
+        android:showAsAction="never"
+        android:title="@string/unlock_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/give_nickname"
+        android:title="@string/give_nickname"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/chat_sound"
+        android:title="@string/chat_sound"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/hide_chat"
+        android:showAsAction="never"
+        android:title="@string/hide_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/unhide_chat"
+        android:showAsAction="never"
+        android:title="@string/unhide_chat"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/remind_no_reply"
+        android:showAsAction="never"
+        android:title="@string/remind_no_reply"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cancel_remind_no_reply"
+        android:showAsAction="never"
+        android:title="@string/cancel_remind_no_reply"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/move_to_spam"
+        android:showAsAction="never"
+        android:title="@string/move_to_spam"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/not_spam"
+        android:showAsAction="never"
+        android:title="@string/not_spam"
         app:showAsAction="never" />
     <item
         android:id="@+id/mark_as_unread"
@@ -53,16 +138,5 @@
         android:id="@+id/block_number"
         android:showAsAction="never"
         android:title="@string/block_number"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/delete"
-        android:icon="@drawable/ic_delete_vector"
-        android:showAsAction="never"
-        android:title="@string/delete"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/restore"
-        android:showAsAction="never"
-        android:title="@string/restore_all_messages"
         app:showAsAction="never" />
 </menu>

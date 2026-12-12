@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
 
+    <!-- Scooter Texts never uses the internet. This also stops any library from adding the permission. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.WRITE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -16,6 +21,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission
@@ -31,7 +37,7 @@
 
     <application
         android:name=".App"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:appCategory="productivity"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_launcher_name"
@@ -69,6 +75,17 @@
             android:launchMode="singleTop"
             android:parentActivityName=".activities.MainActivity"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- one chat in a pop-up window, opened from its notification -->
+        <activity
+            android:name=".activities.PopupChatActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/chat_look_this_chat"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/PopupChatTheme"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
 
         <activity
             android:name=".activities.NewConversationActivity"
@@ -154,6 +171,131 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.ChatGalleryActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/photos_and_links"
+            android:parentActivityName=".activities.ThreadActivity" />
+
+        <activity
+            android:name=".activities.WatchActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/watch"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.ReadItVoiceActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/read_it_voice"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.HiddenChatsActivity"
+            android:configChanges="orientation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/hidden_chats"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.PhotoEditActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/photo_edit" />
+
+        <activity
+            android:name=".activities.AutoBackupActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/weekly_backup"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.CleanUpActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/clean_up_title"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.SecurityCheckupActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/security_checkup"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <service
+            android:name=".helpers.CleanUpJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".helpers.ClearCodeReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".helpers.AutoBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <activity
+            android:name=".activities.SwipesActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/swipes"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.AutoReplyActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/auto_reply"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.DrawIconActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/draw_icon_title" />
+
+        <activity
+            android:name=".activities.AppColorsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/app_colors"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.AboutScooterActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/about_title"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.SpamActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/spam_folder"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.StarredTextsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/starred_texts"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.ChatLookActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/chat_look"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
             android:name=".activities.ConversationDetailsActivity"
             android:configChanges="orientation"
             android:exported="false"
@@ -213,9 +355,51 @@
             android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED" />
 
         <receiver
+            android:name=".receivers.CopyCodeReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.RemindLaterReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.NoReplyReceiver"
+            android:exported="false" />
+
+        <!-- home-screen widget: names of chats with unread texts -->
+        <receiver
+            android:name=".helpers.UnreadWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_unread_info" />
+        </receiver>
+
+        <receiver
             android:name=".receivers.MarkAsReadReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- Answers the Scooter Texts watch app over the watch's own connection (no internet). -->
+        <service
+            android:name=".watch.WatchBridgeService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".receivers.DirectReplyReceiver"

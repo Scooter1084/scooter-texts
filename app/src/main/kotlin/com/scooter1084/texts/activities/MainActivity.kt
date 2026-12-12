@@ -1,6 +1,18 @@
 package com.scooter1084.texts.activities
 
 import android.annotation.SuppressLint
+import androidx.recyclerview.widget.ItemTouchHelper
+import com.scooter1084.texts.helpers.CodeClipboard
+import com.scooter1084.texts.helpers.TextCleanup
+import com.scooter1084.texts.dialogs.CallPromptDialog
+import com.scooter1084.texts.extensions.dialNumber
+import com.scooter1084.texts.extensions.markThreadMessagesRead
+import com.scooter1084.texts.extensions.markThreadMessagesUnread
+import com.scooter1084.texts.helpers.ChatSwipeCallback
+import com.scooter1084.texts.helpers.ChatSwipes
+import com.scooter1084.texts.helpers.refreshConversations
+import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import org.fossify.commons.extensions.notificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -35,9 +47,6 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.underlineText
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.LICENSE_EVENT_BUS
-import org.fossify.commons.helpers.LICENSE_INDICATOR_FAST_SCROLL
-import org.fossify.commons.helpers.LICENSE_SMS_MMS
 import org.fossify.commons.helpers.LOWER_ALPHA
 import org.fossify.commons.helpers.MyContactsContentProvider
 import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
@@ -46,7 +55,6 @@ import org.fossify.commons.helpers.PERMISSION_SEND_SMS
 import org.fossify.commons.helpers.SHORT_ANIMATION_DURATION
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isQPlus
-import org.fossify.commons.models.FAQItem
 import com.scooter1084.texts.BuildConfig
 import com.scooter1084.texts.R
 import com.scooter1084.texts.adapters.ConversationsAdapter
@@ -55,6 +63,7 @@ import com.scooter1084.texts.databinding.ActivityMainBinding
 import com.scooter1084.texts.extensions.checkAndDeleteOldRecycleBinMessages
 import com.scooter1084.texts.extensions.clearAllMessagesIfNeeded
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.getConversations
@@ -68,6 +77,9 @@ import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Events
 import com.scooter1084.texts.models.Message
+import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.models.SearchResult
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -105,6 +117,15 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    private var shownLockedThreads: Set<Long>? = null
+    private var chatSwipesAttached = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
+        if (hasFocus) CodeClipboard.clearIfDue(this)
+    }
+
     override fun onResume() {
         super.onResume()
         updateMenuColors()
@@ -120,10 +141,22 @@ class MainActivity : SimpleActivity() {
             }
 
             updateDrafts()
+
+            // a chat locked or unlocked elsewhere must show or hide its last text right away
+            val locked = chatFlags.lockedThreads
+            if (locked != shownLockedThreads) {
+                shownLockedThreads = locked
+                notifyDataSetChanged()
+            }
         }
 
         updateTextColors(binding.mainCoordinator)
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
+        showSearchFilters()
+
+        // sign-in codes clean themselves up; a copied code is cleared from the clipboard after a minute
+        TextCleanup.schedule(applicationContext)
+        TextCleanup.cleanUpCodesIfDue(applicationContext)
 
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)
@@ -176,6 +209,10 @@ class MainActivity : SimpleActivity() {
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
+                R.id.starred_texts -> startActivity(Intent(this, StarredTextsActivity::class.java))
+                R.id.spam_folder -> startActivity(Intent(this, SpamActivity::class.java))
+                R.id.security_checkup -> startActivity(Intent(this, SecurityCheckupActivity::class.java))
+                R.id.hidden_chats -> startActivity(Intent(this, HiddenChatsActivity::class.java))
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
                 R.id.settings -> launchSettings()
@@ -190,6 +227,9 @@ class MainActivity : SimpleActivity() {
         binding.mainMenu.requireToolbar().menu.apply {
             findItem(R.id.show_recycle_bin).isVisible = config.useRecycleBin
             findItem(R.id.show_archived).isVisible = config.isArchiveAvailable
+            // the Spam entry says how many chats are waiting there, so nothing hides there unnoticed
+            val spam = chatFlags.spamThreads.size
+            findItem(R.id.spam_folder).title = if (spam > 0) getString(R.string.spam_folder_count, spam) else getString(R.string.spam_folder)
         }
     }
 
@@ -273,7 +313,11 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun initMessenger() {
-        checkWhatsNewDialog()
+        if (!wasWhatsNewChecked) {
+            // once per screen: this function also runs every time a text arrives or is sent
+            wasWhatsNewChecked = true
+            checkWhatsNewDialog()
+        }
         storeStateVariables()
         getCachedConversations()
         binding.noConversationsPlaceholder2.setOnClickListener {
@@ -394,14 +438,86 @@ class MainActivity : SimpleActivity() {
             if (areSystemAnimationsEnabled) {
                 binding.conversationsList.scheduleLayoutAnimation()
             }
+            attachChatSwipes()
         }
         return currAdapter as ConversationsAdapter
     }
 
+    // ------------------------------------------------------------------ swipes on the chat list
+
+    private fun chatAt(position: Int) =
+        (binding.conversationsList.adapter as? ConversationsAdapter)?.currentList?.getOrNull(position)
+
+    private fun attachChatSwipes() {
+        if (chatSwipesAttached) return
+        chatSwipesAttached = true
+        val callback = ChatSwipeCallback(
+            context = this,
+            swipes = ChatSwipes(applicationContext),
+            canSwipe = { (binding.conversationsList.adapter as? ConversationsAdapter)?.isSelecting == false },
+            labelFor = { position, action -> chatAt(position)?.let { swipeLabel(it, action) } },
+            onSwipe = { position, action ->
+                val conversation = chatAt(position)
+                // the row slides back into place: a swipe never removes a chat
+                binding.conversationsList.adapter?.notifyItemChanged(position)
+                if (conversation != null) runChatSwipe(conversation, action)
+            },
+        )
+        ItemTouchHelper(callback).attachToRecyclerView(binding.conversationsList)
+    }
+
+    private fun canCall(conversation: Conversation) = !conversation.isGroupConversation &&
+        conversation.phoneNumber.any { it.isDigit() } && !isShortCodeWithLetters(conversation.phoneNumber)
+
+    /** The word shown behind a chat while it is swiped, or null when this chat cannot do the action. */
+    private fun swipeLabel(conversation: Conversation, action: Int): String? = when (action) {
+        ChatSwipes.READ -> getString(if (conversation.read) R.string.swipe_mark_unread else R.string.swipe_mark_read)
+        ChatSwipes.CALL -> if (canCall(conversation)) getString(R.string.call_now) else null
+        ChatSwipes.PIN -> {
+            val pinned = config.pinnedConversations.contains(conversation.threadId.toString())
+            getString(if (pinned) R.string.unpin_conversation else R.string.swipe_pin)
+        }
+
+        else -> null
+    }
+
+    private fun runChatSwipe(conversation: Conversation, action: Int) {
+        when (action) {
+            ChatSwipes.READ -> ensureBackgroundThread {
+                if (conversation.read) {
+                    markThreadMessagesUnread(conversation.threadId)
+                } else {
+                    markThreadMessagesRead(conversation.threadId)
+                    notificationManager.cancel(conversation.threadId.hashCode())
+                }
+                runOnUiThread { refreshConversations() }
+            }
+
+            ChatSwipes.CALL -> if (canCall(conversation)) {
+                // always asks first, so a stray swipe never dials anyone
+                CallPromptDialog(this, conversation.title, conversation.phoneNumber) {
+                    dialNumber(conversation.phoneNumber)
+                }
+            }
+
+            ChatSwipes.PIN -> {
+                if (config.pinnedConversations.contains(conversation.threadId.toString())) {
+                    config.removePinnedConversations(listOf(conversation))
+                } else {
+                    config.addPinnedConversations(listOf(conversation))
+                }
+                refreshConversations()
+            }
+        }
+    }
+
     private fun setupConversations(
-        conversations: ArrayList<Conversation>,
+        allConversations: ArrayList<Conversation>,
         cached: Boolean = false,
     ) {
+        // chats in the Spam folder and hidden chats are kept out of the main list
+        val spamThreads = chatFlags.spamThreads + chatFlags.hiddenThreads
+        val conversations = ArrayList(allConversations.filterNot { it.threadId in spamThreads })
         val sortedConversations = conversations
             .sortedWith(
                 compareByDescending<Conversation> {
@@ -517,6 +633,36 @@ class MainActivity : SimpleActivity() {
             .build()
     }
 
+    /** Which search pill is chosen: everything, only texts, only names, only starred texts, or only photos. */
+    private var searchFilter = SEARCH_EVERYTHING
+
+    private fun showSearchFilters() {
+        val ui = PillUi(this)
+        val row = binding.searchFilters
+        row.removeAllViews()
+        val labels = listOf(R.string.search_everything, R.string.search_texts, R.string.search_names, R.string.search_starred, R.string.search_photos)
+        labels.forEachIndexed { index, label ->
+            val chip = ui.pill(getString(label), selected = index == searchFilter)
+            chip.setOnClickListener {
+                searchFilter = index
+                showSearchFilters()
+                searchTextChanged(lastSearchedText, true)
+            }
+            val params = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin) }
+            row.addView(chip, params)
+        }
+    }
+
+    /** True when [message] was sent by, or sent to, someone whose name or number contains [text]. */
+    private fun isFromOrTo(message: Message, text: String): Boolean =
+        message.senderName.contains(text, ignoreCase = true) ||
+            message.participants.any { person ->
+                person.name.contains(text, ignoreCase = true) || person.phoneNumbers.any { it.normalizedNumber.contains(text) || it.value.contains(text) }
+            }
+
     private fun searchTextChanged(text: String, forceUpdate: Boolean = false) {
         if (!binding.mainMenu.isSearchOpen && !forceUpdate) {
             return
@@ -527,8 +673,25 @@ class MainActivity : SimpleActivity() {
         if (text.length >= 2) {
             ensureBackgroundThread {
                 val searchQuery = "%$text%"
-                val messages = messagesDB.getMessagesWithText(searchQuery)
-                val conversations = conversationsDB.getConversationsWithText(searchQuery)
+                val filter = searchFilter
+                val messages = when (filter) {
+                    SEARCH_NAMES -> emptyList()
+                    // photos: by who sent or got them, or by the words sent with them
+                    SEARCH_PHOTOS -> messagesDB.getMessagesWithAttachments().filter { message ->
+                        message.attachment?.attachments?.any { it.mimetype.isImageMimeType() } == true &&
+                            (message.body.contains(text, ignoreCase = true) || isFromOrTo(message, text))
+                    }
+                    SEARCH_STARRED -> {
+                        val starred = Stars(this).keys()
+                        messagesDB.getMessagesWithText(searchQuery).filter { Stars.keyOf(it) in starred }
+                    }
+                    else -> messagesDB.getMessagesWithText(searchQuery)
+                }
+                val conversations = if (filter == SEARCH_EVERYTHING || filter == SEARCH_NAMES) {
+                    conversationsDB.getConversationsWithText(searchQuery)
+                } else {
+                    emptyList()
+                }
                 if (text == lastSearchedText) {
                     showSearchResults(messages, conversations, text)
                 }
@@ -545,7 +708,10 @@ class MainActivity : SimpleActivity() {
         searchedText: String,
     ) {
         val searchResults = ArrayList<SearchResult>()
-        conversations.forEach { conversation ->
+        // texts in locked chats and in the Spam folder never show up in search
+        val hidden = chatFlags.lockedThreads + chatFlags.spamThreads
+        val spam = chatFlags.spamThreads + chatFlags.hiddenThreads
+        conversations.filterNot { it.threadId in spam }.forEach { conversation ->
             val date = (conversation.date * 1000L).formatDateOrTime(
                 context = this,
                 hideTimeOnOtherDays = true,
@@ -563,7 +729,7 @@ class MainActivity : SimpleActivity() {
             searchResults.add(searchResult)
         }
 
-        messages.sortedByDescending { it.id }.forEach { message ->
+        messages.filterNot { it.threadId in hidden }.sortedByDescending { it.id }.forEach { message ->
             var recipient = message.senderName
             if (recipient.isEmpty() && message.participants.isNotEmpty()) {
                 val participantNames = message.participants.map { it.name }
@@ -626,49 +792,8 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun launchAbout() {
-        val licenses = LICENSE_EVENT_BUS or LICENSE_SMS_MMS or LICENSE_INDICATOR_FAST_SCROLL
-
-        val faqItems = arrayListOf(
-            FAQItem(
-                title = R.string.faq_2_title,
-                text = R.string.faq_2_text
-            ),
-            FAQItem(
-                title = R.string.faq_3_title,
-                text = R.string.faq_3_text
-            ),
-            FAQItem(
-                title = R.string.faq_4_title,
-                text = R.string.faq_4_text
-            ),
-            FAQItem(
-                title = org.fossify.commons.R.string.faq_9_title_commons,
-                text = org.fossify.commons.R.string.faq_9_text_commons
-            )
-        )
-
-        if (resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)) {
-            faqItems.add(
-                FAQItem(
-                    title = org.fossify.commons.R.string.faq_2_title_commons,
-                    text = org.fossify.commons.R.string.faq_2_text_commons
-                )
-            )
-            faqItems.add(
-                FAQItem(
-                    title = org.fossify.commons.R.string.faq_6_title_commons,
-                    text = org.fossify.commons.R.string.faq_6_text_commons
-                )
-            )
-        }
-
-        startAboutActivity(
-            appNameId = R.string.app_name,
-            licenseMask = licenses,
-            versionName = BuildConfig.VERSION_NAME,
-            faqItems = faqItems,
-            showFAQBeforeMail = true
-        )
+        hideKeyboard()
+        startActivity(Intent(applicationContext, AboutScooterActivity::class.java))
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -677,5 +802,12 @@ class MainActivity : SimpleActivity() {
     }
 
     // The shared Scooter What's new card (assets/whats-new), instead of Fossify's dialog
+    private var wasWhatsNewChecked = false
     private fun checkWhatsNewDialog() = showScooterWhatsNew()
 }
+
+private const val SEARCH_EVERYTHING = 0
+private const val SEARCH_TEXTS = 1
+private const val SEARCH_NAMES = 2
+private const val SEARCH_STARRED = 3
+private const val SEARCH_PHOTOS = 4

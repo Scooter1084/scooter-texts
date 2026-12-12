@@ -7,6 +7,7 @@ import com.scooter1084.texts.models.Conversation
 
 class Config(context: Context) : BaseConfig(context) {
     companion object {
+        const val DEFAULT_UNDO_SEND_SECONDS = 5
         fun newInstance(context: Context) = Config(context)
     }
 
@@ -153,9 +154,63 @@ class Config(context: Context) : BaseConfig(context) {
             .putBoolean(KEEP_CONVERSATIONS_ARCHIVED, keepConversationsArchived).apply()
 
     // Scooter look (see ScooterLook.kt)
+    /** Which version of the starting colours has been put on (see ColorThemes.applyDefaultOnce). */
+    var colorLookVersion: Int
+        get() = prefs.getInt("scooter_color_look_version", 0)
+        set(value) = prefs.edit().putInt("scooter_color_look_version", value).apply()
+
     var scooterLookApplied: Boolean
         get() = prefs.getBoolean("scooter_look_applied", false)
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()
+
+    /** Seconds a text waits before it is sent, so it can be taken back. 0 switches this off. */
+    /** The "tap the photo to crop or turn it" tip has been shown once. */
+    var photoEditHintShown: Boolean
+        get() = prefs.getBoolean("scooter_photo_edit_hint_shown", false)
+        set(value) = prefs.edit().putBoolean("scooter_photo_edit_hint_shown", value).apply()
+
+    /** Tapping a text's notification opens the chat in a pop-up window instead of the whole app. */
+    var openTextsInPopup: Boolean
+        get() = prefs.getBoolean("scooter_open_texts_in_popup", true)
+        set(value) = prefs.edit().putBoolean("scooter_open_texts_in_popup", value).apply()
+
+    var undoSendSeconds: Int
+        get() = prefs.getInt("scooter_undo_send_seconds", DEFAULT_UNDO_SEND_SECONDS)
+        set(value) = prefs.edit().putInt("scooter_undo_send_seconds", value).apply()
+
+    /** The emoji offered when reacting to a text, with a space between each. */
+    var quickReactions: String
+        get() = prefs.getString("scooter_quick_reactions", Reactions.DEFAULT_QUICK_SET)!!
+        set(value) = prefs.edit().putString("scooter_quick_reactions", value).apply()
+
+    /** When a text with a sign-in code arrives, put the code on the clipboard straight away. */
+    var autoCopyCodes: Boolean
+        get() = prefs.getBoolean("scooter_auto_copy_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()
+
+    /** Texts from strangers that look like junk go to the Spam folder without a notification. */
+    var filterSpam: Boolean
+        get() = prefs.getBoolean("scooter_filter_spam", true)
+        set(value) = prefs.edit().putBoolean("scooter_filter_spam", value).apply()
+
+    /** Sign-in code texts delete themselves a day after they arrive (starred ones are kept). */
+    var cleanUpCodes: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_codes", value).apply()
+
+    /** The keyboard is asked not to learn what is typed in every chat, not just locked and hidden ones. */
+    var privateTypingEverywhere: Boolean
+        get() = prefs.getBoolean("scooter_private_typing_everywhere", false)
+        set(value) = prefs.edit().putBoolean("scooter_private_typing_everywhere", value).apply()
+
+    /** Offer to delete texts older than [cleanUpOldMonths] (never on its own: the user always says yes first). */
+    var cleanUpOld: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_old", false)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_old", value).apply()
+
+    var cleanUpOldMonths: Int
+        get() = prefs.getInt("scooter_clean_up_old_months", 12)
+        set(value) = prefs.edit().putInt("scooter_clean_up_old_months", value).apply()
 
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)

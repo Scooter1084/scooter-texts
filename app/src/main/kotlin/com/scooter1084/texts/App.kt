@@ -11,6 +11,7 @@ import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.extensions.rescheduleAllScheduledMessages
 import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.ColorThemes
 import com.scooter1084.texts.helpers.applyScooterLookOnce
 
 class App : FossifyApp() {
@@ -19,6 +20,7 @@ class App : FossifyApp() {
     override fun onCreate() {
         super.onCreate()
         applyScooterLookOnce()
+        ColorThemes.applyDefaultOnce(this)
         if (hasPermission(PERMISSION_READ_CONTACTS)) {
             listOf(
                 ContactsContract.Contacts.CONTENT_URI,

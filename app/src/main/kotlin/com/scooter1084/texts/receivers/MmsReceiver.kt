@@ -18,7 +18,9 @@ import com.scooter1084.texts.extensions.getLatestMMS
 import com.scooter1084.texts.extensions.getNameFromAddress
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.shouldUnarchive
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
+import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
 import com.scooter1084.texts.helpers.refreshConversations
@@ -82,7 +84,11 @@ class MmsReceiver : MmsReceivedReceiver() {
             context.getNameFromAddress(address, it)
         }
 
-        context.showReceivedMessageNotification(
+        if (!context.chatFlags.isSpam(mms.threadId) && mms.participants.size == 1) {
+            // a picture text from one person; group chats never get the automatic reply
+            AutoReply(context).replyIfNeeded(address, mms.threadId, null)
+        }
+        if (!context.chatFlags.isSpam(mms.threadId)) context.showReceivedMessageNotification(
             messageId = mms.id,
             isMms = true,
             address = address,
@@ -99,5 +105,6 @@ class MmsReceiver : MmsReceivedReceiver() {
         }
         refreshMessages()
         refreshConversations()
+        com.scooter1084.texts.watch.WatchLink.unreadChanged(context)
     }
 }

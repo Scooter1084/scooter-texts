@@ -9,10 +9,18 @@ import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isUpsideDownCakePlus
+import android.text.InputType
+import android.widget.FrameLayout
+import androidx.appcompat.widget.AppCompatEditText
+import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.commons.extensions.showKeyboard
+import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.dialogs.ImportMessagesDialog
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.models.BackupType
+import com.scooter1084.texts.models.ExtrasBackup
 import com.scooter1084.texts.models.ImportResult
 import com.scooter1084.texts.models.MessagesBackup
 import com.scooter1084.texts.models.MmsBackup
@@ -27,6 +35,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
     private val config = activity.config
     private var messagesImported = 0
     private var messagesFailed = 0
+    private var extrasRestored = 0
 
     fun importMessages(uri: Uri) {
         try {
@@ -45,11 +54,21 @@ class MessagesImporter(private val activity: SimpleActivity) {
     }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    private fun importJson(uri: Uri) {
+    private fun importJson(uri: Uri, password: String? = null) {
         try {
             val deserializedList =
                 activity.contentResolver.openInputStream(uri)!!.buffered().use { inputStream ->
-                    Json.decodeFromStream<List<MessagesBackup>>(inputStream)
+                    if (BackupCrypto.isEncrypted(inputStream)) {
+                        if (password == null) {
+                            askForPassword(uri)
+                            return
+                        }
+                        BackupCrypto.decrypt(inputStream, password).buffered().use {
+                            Json.decodeFromStream<List<MessagesBackup>>(it)
+                        }
+                    } else {
+                        Json.decodeFromStream<List<MessagesBackup>>(inputStream)
+                    }
                 }
 
             if (deserializedList.isEmpty()) {
@@ -64,6 +83,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                     when (message) {
                         is SmsBackup -> message.copy(subscriptionId = -1)
                         is MmsBackup -> message.copy(subscriptionId = -1)
+                        is ExtrasBackup -> message
                     }
                 }
             } else {
@@ -72,12 +92,36 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
             ImportMessagesDialog(activity, messages)
         } catch (_: SerializationException) {
-            activity.toast(org.fossify.commons.R.string.invalid_file_format)
+            activity.toast(if (password != null) R.string.wrong_backup_password else org.fossify.commons.R.string.invalid_file_format)
         } catch (_: IllegalArgumentException) {
-            activity.toast(org.fossify.commons.R.string.invalid_file_format)
+            activity.toast(if (password != null) R.string.wrong_backup_password else org.fossify.commons.R.string.invalid_file_format)
         } catch (e: Exception) {
-            activity.showErrorToast(e)
+            // with a wrong password the file cannot be decrypted, which shows up as a read error
+            if (password != null) activity.toast(R.string.wrong_backup_password) else activity.showErrorToast(e)
         }
+    }
+
+    private fun askForPassword(uri: Uri) {
+        val input = AppCompatEditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = activity.getString(R.string.backup_password_needed)
+        }
+        val margin = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val holder = FrameLayout(activity).apply {
+            setPadding(margin, margin, margin, 0)
+            addView(input)
+        }
+        activity.getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ ->
+                val typed = input.text?.toString().orEmpty()
+                if (typed.isNotEmpty()) importJson(uri, typed)
+            }
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .apply {
+                activity.setupDialogStuff(holder, this, R.string.backup_password_needed) { alertDialog ->
+                    alertDialog.showKeyboard(input)
+                }
+            }
     }
 
     fun restoreMessages(messagesBackup: List<MessagesBackup>, callback: (ImportResult) -> Unit) {
@@ -99,6 +143,8 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 }
 
                 messageWriter.fixConversationDates()
+                // nicknames and stars come back once their texts are in place
+                extrasRestored = messagesBackup.filterIsInstance<ExtrasBackup>().sumOf { BackupExtras.restore(activity, it) }
                 refreshConversations()
             } catch (e: Exception) {
                 activity.showErrorToast(e)
@@ -106,6 +152,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
             callback.invoke(
                 when {
+                    messagesImported == 0 && messagesFailed == 0 && extrasRestored > 0 -> ImportResult.IMPORT_OK
                     messagesImported == 0 && messagesFailed == 0 -> ImportResult.IMPORT_NOTHING_NEW
                     messagesFailed > 0 && messagesImported > 0 -> ImportResult.IMPORT_PARTIAL
                     messagesFailed > 0 -> ImportResult.IMPORT_FAIL

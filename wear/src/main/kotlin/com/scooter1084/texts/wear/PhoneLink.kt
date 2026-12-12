@@ -1,0 +1,40 @@
+package com.scooter1084.texts.wear
+
+import android.app.KeyguardManager
+import android.content.Context
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
+
+class NoPhoneException : Exception("no phone")
+
+/**
+ * Asks the Scooter Texts app on the phone for things, over the watch's own connection to the
+ * phone (Wear OS Data Layer). Nothing here uses the internet.
+ */
+class PhoneLink(private val context: Context) {
+    suspend fun ask(path: String, body: String = ""): JSONObject {
+        val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+        val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
+        val answer = Wearable.getMessageClient(context)
+            .sendRequest(phone.id, path, wrap(body).toByteArray(Charsets.UTF_8))
+            .await()
+        return JSONObject(String(answer, Charsets.UTF_8))
+    }
+
+    /** Tells the phone whether this watch has a screen lock, so the phone's app lock can be respected. */
+    private fun wrap(body: String): String {
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        return JSONObject().put("scooterWrapped", 1).put("watchLocked", locked).put("body", body).toString()
+    }
+
+    companion object {
+        const val APP_LOCK = "app_lock"
+        const val PATH_CHATS = "/scooter/chats"
+        const val PATH_THREAD = "/scooter/thread"
+        const val PATH_SEND = "/scooter/send"
+        const val PATH_CONTACTS = "/scooter/contacts"
+        const val PATH_STATE = "/scooter/state"
+        const val KEY_UNREAD = "unread"
+    }
+}

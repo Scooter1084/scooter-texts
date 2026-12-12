@@ -41,7 +41,8 @@ fun Context.sendMessageCompat(
     addresses: List<String>,
     subId: Int?,
     attachments: List<Attachment>,
-    messageId: Long? = null
+    messageId: Long? = null,
+    throwOnError: Boolean = false,
 ) {
     val settings = getSendMessageSettings()
     if (subId != null) {
@@ -97,8 +98,10 @@ fun Context.sendMessageCompat(
                     length = LENGTH_LONG
                 )
             }
+            if (throwOnError) throw e
         } catch (e: Exception) {
             showErrorToast(e)
+            if (throwOnError) throw e
         }
     }
     ensureBackgroundThread {

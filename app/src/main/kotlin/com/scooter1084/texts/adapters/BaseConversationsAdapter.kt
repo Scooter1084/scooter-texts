@@ -1,7 +1,13 @@
 package com.scooter1084.texts.adapters
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import androidx.core.graphics.ColorUtils
 import android.os.Parcelable
 import android.util.TypedValue
 import android.view.View
@@ -17,13 +23,15 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.formatDateOrTime
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getTextSize
-import org.fossify.commons.extensions.setupViewBackground
 import org.fossify.commons.helpers.FontHelper
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.databinding.ItemConversationBinding
+import com.scooter1084.texts.extensions.chatLooks
+import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
 import com.scooter1084.texts.models.Conversation
@@ -118,7 +126,7 @@ abstract class BaseConversationsAdapter(
             allowSingleClick = true,
             allowLongClick = true
         ) { itemView, _ ->
-            setupView(itemView, conversation)
+            setupView(itemView, conversation, position)
         }
         bindViewHolder(holder)
     }
@@ -140,9 +148,9 @@ abstract class BaseConversationsAdapter(
         }
     }
 
-    private fun setupView(view: View, conversation: Conversation) {
+    private fun setupView(view: View, conversation: Conversation, position: Int) {
         ItemConversationBinding.bind(view).apply {
-            root.setupViewBackground(activity)
+            root.background = cardBackground(washFor(conversation.threadId, position), !conversation.read)
             val smsDraft = drafts[conversation.threadId]
             draftIndicator.beVisibleIf(!smsDraft.isNullOrEmpty())
             draftIndicator.setTextColor(properPrimaryColor)
@@ -155,12 +163,18 @@ abstract class BaseConversationsAdapter(
             conversationFrame.isSelected = selectedKeys.contains(conversation.hashCode())
 
             conversationAddress.apply {
-                text = conversation.title
+                // a muted chat gets a small bell mark, so it's clear why it stays quiet
+                text = if (activity.chatFlags.isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 1.2f)
             }
 
             conversationBodyShort.apply {
-                text = smsDraft ?: conversation.snippet
+                // a locked chat keeps its last text out of the list
+                text = if (activity.chatFlags.isLocked(conversation.threadId)) {
+                    activity.getString(R.string.locked_chat)
+                } else {
+                    smsDraft ?: conversation.snippet
+                }
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 0.9f)
             }
 
@@ -199,13 +213,59 @@ abstract class BaseConversationsAdapter(
                 null
             }
 
+            // a picture chosen for this chat in Chat look wins over the contact photo
+            val chatPhoto = activity.chatLooks.chatPhotoFor(conversation.threadId)
             SimpleContactsHelper(activity).loadContactImage(
-                path = conversation.photoUri,
+                path = chatPhoto?.absolutePath ?: conversation.photoUri,
                 imageView = conversationImage,
                 placeholderName = conversation.title,
                 placeholderImage = placeholder
             )
         }
+    }
+
+    // Each chat's colour, worked out once per list so two chats next to each other never match.
+    private var washes = IntArray(0)
+
+    override fun onCurrentListChanged(previousList: MutableList<Conversation>, currentList: MutableList<Conversation>) {
+        super.onCurrentListChanged(previousList, currentList)
+        val old = HashMap<Long, Int>(washes.size)
+        previousList.forEachIndexed { i, c -> washes.getOrNull(i)?.let { old[c.threadId] = it } }
+        val fresh = IntArray(currentList.size)
+        currentList.forEachIndexed { i, conversation ->
+            var wash = Math.floorMod(conversation.threadId, CARD_WASHES.size.toLong()).toInt()
+            if (i > 0 && wash == fresh[i - 1]) wash = (wash + 1) % CARD_WASHES.size
+            fresh[i] = wash
+        }
+        washes = fresh
+        // a chat that kept its place in the list but changed colour is redrawn
+        currentList.forEachIndexed { i, conversation ->
+            val before = old[conversation.threadId]
+            if (before != null && before != fresh[i]) notifyItemChanged(i)
+        }
+    }
+
+    private fun washFor(threadId: Long, position: Int): Int =
+        CARD_WASHES[washes.getOrElse(position) { Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt() }]
+
+    /**
+     * Each chat is a rounded card with a little space around it, in its own cheerful colour:
+     * orange, blue, purple, pink or lime. Chats with new texts are a little brighter, with an outline.
+     */
+    private fun cardBackground(wash: Int, isUnread: Boolean): RippleDrawable {
+        val density = resources.displayMetrics.density
+        val fill = ColorUtils.blendARGB(backgroundColor, wash, if (isUnread) UNREAD_TINT else CARD_TINT)
+        fun card(color: Int) = GradientDrawable().apply {
+            cornerRadius = CARD_CORNER_DP * density
+            setColor(color)
+            if (isUnread) setStroke((UNREAD_STROKE_DP * density).toInt(), ColorUtils.setAlphaComponent(properPrimaryColor, UNREAD_STROKE_ALPHA))
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), card(ColorUtils.blendARGB(backgroundColor, properPrimaryColor, SELECTED_TINT)))
+            addState(intArrayOf(), card(fill))
+        }
+        val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(properPrimaryColor, RIPPLE_ALPHA))
+        return RippleDrawable(ripple, states, card(Color.BLACK))
     }
 
     private fun setupBadgeCount(view: TextView, isUnread: Boolean, count: Int) {
@@ -245,5 +305,17 @@ abstract class BaseConversationsAdapter(
 
     companion object {
         private const val MAX_UNREAD_BADGE_COUNT = 99
+        private const val CARD_CORNER_DP = 22f
+        private const val CARD_TINT = 0.22f
+        private const val UNREAD_TINT = 0.34f
+        private const val SELECTED_TINT = 0.45f
+        private const val UNREAD_STROKE_DP = 2f
+        private const val UNREAD_STROKE_ALPHA = 0xCC
+        private const val RIPPLE_ALPHA = 0x40
+
+        // Scooter orange, blue, purple, pink and lime green
+        private val CARD_WASHES = intArrayOf(
+            0xFFFF7A1A.toInt(), 0xFF2F7BFF.toInt(), 0xFF8B5CF6.toInt(), 0xFFFF4F9A.toInt(), 0xFF7ED321.toInt(),
+        )
     }
 }

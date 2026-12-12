@@ -20,9 +20,11 @@ import com.scooter1084.texts.extensions.insertNewSMS
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.shouldUnarchive
+import com.scooter1084.texts.extensions.shouldTreatAsSpam
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
+import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.models.Message
@@ -143,6 +145,14 @@ class SmsReceiver : BroadcastReceiver() {
 
         refreshMessages()
         refreshConversations()
+        com.scooter1084.texts.watch.WatchLink.unreadChanged(context)
+        if (context.shouldTreatAsSpam(threadId, address, senderName, body)) {
+            // spam makes no sound and shows no text, but a quiet note says something landed in Spam
+            com.scooter1084.texts.helpers.SpamNotice.tell(context)
+            refreshConversations()
+            return
+        }
+        AutoReply(context).replyIfNeeded(address, threadId, subscriptionId)
         context.showReceivedMessageNotification(
             messageId = newMessageId,
             isMms = false,

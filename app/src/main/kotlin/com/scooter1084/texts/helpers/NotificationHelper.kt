@@ -1,6 +1,7 @@
 package com.scooter1084.texts.helpers
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager.IMPORTANCE_HIGH
@@ -13,6 +14,7 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.app.RemoteInput
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.notificationManager
@@ -20,12 +22,15 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.ThreadActivity
+import com.scooter1084.texts.activities.PopupChatActivity
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import com.scooter1084.texts.receivers.CopyCodeReceiver
 import com.scooter1084.texts.receivers.DeleteSmsReceiver
 import com.scooter1084.texts.receivers.DirectReplyReceiver
 import com.scooter1084.texts.receivers.MarkAsReadReceiver
+import com.scooter1084.texts.receivers.RemindLaterReceiver
 
 class NotificationHelper(private val context: Context) {
 
@@ -46,16 +51,32 @@ class NotificationHelper(private val context: Context) {
         sender: String?,
         alertOnlyOnce: Boolean = false
     ) {
+        val flags = ChatFlags(context)
+        // a muted chat still gets its texts, just without a notification
+        if (flags.isMuted(threadId)) {
+            UnreadWidget.update(context)
+            return
+        }
+        // a hidden chat's notification never says who it is from
+        val isHidden = flags.isHidden(threadId)
+        @Suppress("NAME_SHADOWING")
+        val sender = if (isHidden) context.getString(R.string.hidden_chat_sender) else Nicknames(context).get(address) ?: sender
+        @Suppress("NAME_SHADOWING")
+        val bitmap = if (isHidden) null else bitmap
+        // a chat with its own sound uses its own channel
+        val ownChannel = PersonSounds(context).channelFor(threadId)
         val hasCustomNotifications =
-            context.config.customNotifications.contains(threadId.toString())
+            ownChannel != null || context.config.customNotifications.contains(threadId.toString())
         val notificationChannelId =
-            if (hasCustomNotifications) threadId.toString() else NOTIFICATION_CHANNEL_ID
+            ownChannel ?: if (hasCustomNotifications) threadId.toString() else NOTIFICATION_CHANNEL_ID
         if (!hasCustomNotifications) {
             createChannel(notificationChannelId, context.getString(R.string.channel_received_sms))
         }
 
         val notificationId = threadId.hashCode()
-        val contentIntent = Intent(context, ThreadActivity::class.java).apply {
+        // tapping the notification opens the chat in a pop-up window, unless that is switched off
+        val chatScreen = if (context.config.openTextsInPopup) PopupChatActivity::class.java else ThreadActivity::class.java
+        val contentIntent = Intent(context, chatScreen).apply {
             putExtra(THREAD_ID, threadId)
         }
         val contentPendingIntent =
@@ -117,19 +138,39 @@ class NotificationHelper(private val context: Context) {
                 replyPendingIntent
             )
                 .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(false)
                 .build()
         }
 
-        val largeIcon = bitmap ?: if (sender != null) {
-            SimpleContactsHelper(context).getContactLetterIcon(sender)
-        } else {
-            null
-        }
+        // this chat's own notification look: status bar icon, round picture, photo previews
+        val notificationLooks = NotificationLooks(context)
+        val notificationLook = notificationLooks.resolve(threadId)
+        val statusBarIcon = notificationLooks.statusBarIcon(notificationLook, threadId, sender ?: address)
+        // a locked chat never shows its text; "hide on lock screen" hides it while the phone is locked
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val hideText = flags.isLocked(threadId) ||
+            (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
+        val shownBody = if (hideText) context.getString(R.string.new_message) else body
+        val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false && !hideText
+        // the chat's picture is made once and used for both the icon and the person
+        val chatPicture = if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId)
+        val largeIcon = (if (showPhoto) bitmap else null)
+            ?: chatPicture
+            ?: (if (isMms) null else bitmap)
+            ?: if (sender != null) {
+                SimpleContactsHelper(context).getContactLetterIcon(sender)
+            } else {
+                null
+            }
         val builder = NotificationCompat.Builder(context, notificationChannelId).apply {
+            setAllowSystemGeneratedContextualActions(false)
+            // "Hide text on lock screen": if the phone is unlocked now, the text is shown, so this
+            // notification must not appear on the lock screen at all once the phone locks.
+            if (notificationLook.hideOnLockScreen == true && !hideText) setVisibility(NotificationCompat.VISIBILITY_SECRET)
             when (context.config.lockScreenVisibilitySetting) {
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
-                    setStyle(getMessagesStyle(address, body, notificationId, sender))
+                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {
@@ -137,13 +178,13 @@ class NotificationHelper(private val context: Context) {
                     setLargeIcon(largeIcon)
                     val summaryText = context.getString(R.string.new_message)
                     setStyle(
-                        NotificationCompat.BigTextStyle().setSummaryText(summaryText).bigText(body)
+                        NotificationCompat.BigTextStyle().setSummaryText(summaryText).bigText(shownBody)
                     )
                 }
             }
 
             color = context.getProperPrimaryColor()
-            setSmallIcon(R.drawable.ic_messenger)
+            if (statusBarIcon != null && !isHidden) setSmallIcon(statusBarIcon) else setSmallIcon(R.drawable.ic_messenger)
             setContentIntent(contentPendingIntent)
             priority = NotificationCompat.PRIORITY_MAX
             setDefaults(Notification.DEFAULT_LIGHTS)
@@ -163,12 +204,52 @@ class NotificationHelper(private val context: Context) {
             markAsReadPendingIntent
         )
             .setChannelId(notificationChannelId)
+        // the third button: copy a sign-in code when there is one, otherwise "remind me in 1 hour"
+        val code = VerificationCodes.find(if (hideText) "" else body)
+        if (code == null && !isNoReplySms) {
+            val laterIntent = Intent(context, RemindLaterReceiver::class.java).apply {
+                putExtra(THREAD_ID, threadId)
+                putExtra(RemindLaterReceiver.WHO, sender ?: address)
+                putExtra(RemindLaterReceiver.BODY, if (hideText) "" else body)
+            }
+            val laterPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                laterIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(org.fossify.commons.R.drawable.ic_clock_vector, context.getString(R.string.remind_in_1_hour_short), laterPendingIntent)
+        }
+        // a sign-in code gets its own button, so it can be pasted without opening the text
+        code?.let { code ->
+            val copyIntent = Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.CODE, code)
+            val copyPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                copyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val label = if (context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+                context.getString(R.string.copy_code_with_number, code)
+            } else {
+                context.getString(R.string.copy_code)
+            }
+            builder.addAction(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent)
+        }
+
         if (isNoReplySms) {
             builder.addAction(
                 org.fossify.commons.R.drawable.ic_delete_vector,
                 context.getString(org.fossify.commons.R.string.delete),
                 deleteSmsPendingIntent
             ).setChannelId(notificationChannelId)
+        }
+
+        UnreadWidget.update(context)
+        // a hidden chat gets no conversation shortcut, because that would show its name
+        if (isHidden) {
+            notificationManager.notify(notificationId, builder.build())
+            return
         }
 
         var shortcut = context.shortcutHelper.getShortcut(threadId)
@@ -250,12 +331,14 @@ class NotificationHelper(private val context: Context) {
         address: String,
         body: String,
         notificationId: Int,
-        name: String?
+        name: String?,
+        picture: Bitmap? = null,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
                 .setName(name)
                 .setKey(address)
+                .apply { if (picture != null) setIcon(IconCompat.createWithBitmap(picture)) }
                 .build()
         } else {
             null
@@ -285,3 +368,4 @@ class NotificationHelper(private val context: Context) {
         }
     }
 }
+

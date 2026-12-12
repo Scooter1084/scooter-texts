@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Scooter Texts</string>
+    <string name="new_text">New text</string>
+    <string name="loading">Getting your chats…</string>
+    <string name="no_phone">Can\'t reach your phone. Keep it nearby with Bluetooth on.</string>
+    <string name="failed">Your phone didn\'t answer. Open Scooter Texts on your phone once, then try again.</string>
+    <string name="app_lock_on">App lock is on. Add a watch screen lock to see texts here.</string>
+    <string name="not_sent_app_lock">Not sent. App lock is on, so add a watch screen lock first.</string>
+    <string name="try_again">Try again</string>
+    <string name="no_chats">No chats yet</string>
+    <string name="locked_on_watch">This chat is locked. Open it on your phone.</string>
+    <string name="no_texts">No texts here yet</string>
+    <string name="on_phone">%s · see it on your phone</string>
+    <string name="reply">Reply</string>
+    <string name="cannot_reply">You can\'t reply to this sender</string>
+    <string name="read_it">Read it</string>
+    <string name="tap_to_hear">Tap a text to hear it</string>
+    <string name="stop_reading">Stop</string>
+    <string name="no_voice">This watch has no reading voice set up</string>
+    <string name="to_person">To %s</string>
+    <string name="speak">Speak</string>
+    <string name="type">Type</string>
+    <string name="quick_replies">Quick replies</string>
+    <string name="no_input">This watch can\'t do that. Try the other button or a quick reply.</string>
+    <string name="quick_replies_note">Change these in Scooter Texts on your phone</string>
+    <string name="send">Send</string>
+    <string name="change">Change</string>
+    <string name="sending_in">Sending in %d…</string>
+    <string name="undo">Undo</string>
+    <string name="sending">Sending…</string>
+    <string name="sent">✓ Sent</string>
+    <string name="not_sure_sent">Your phone didn\'t confirm it. Check the chat before sending again.</string>
+    <string name="back_to_chat">Back to chat</string>
+    <string name="find_person">Find a person</string>
+    <string name="say_a_name">Say a name</string>
+    <string name="type_a_name">Type a name or number</string>
+    <string name="text_number">Text %s</string>
+    <string name="no_people">Nobody found</string>
+    <string name="finding_people">Looking…</string>
+    <string name="no_new_texts">No new texts</string>
+    <plurals name="unread_chats">
+        <item quantity="one">%d chat with new texts</item>
+        <item quantity="other">%d chats with new texts</item>
+    </plurals>
+    <string name="open">Open</string>
+</resources>

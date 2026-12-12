@@ -14,6 +14,8 @@ import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.dialogs.RenameConversationDialog
+import org.fossify.commons.extensions.toast
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.deleteConversation
 import com.scooter1084.texts.extensions.dialNumber
@@ -33,6 +35,9 @@ class ConversationsAdapter(
     itemClick: (Any) -> Unit
 ) : BaseConversationsAdapter(activity, recyclerView, onRefresh, itemClick) {
     override fun getActionMenuId() = R.menu.cab_conversations
+
+    /** True while chats are being selected with a long press: swipes are switched off then. */
+    val isSelecting get() = actModeCallback.isSelectable
 
     override fun prepareActionMode(menu: Menu) {
         val selectedItems = getSelectedItems()
@@ -79,6 +84,7 @@ class ConversationsAdapter(
 
             R.id.cab_mark_as_read -> markAsRead()
             R.id.cab_mark_as_unread -> markAsUnread()
+            R.id.cab_mark_spam -> moveToSpam()
             R.id.cab_pin_conversation -> pinConversation(true)
             R.id.cab_unpin_conversation -> pinConversation(false)
             R.id.cab_select_all -> selectAll()
@@ -276,6 +282,18 @@ class ConversationsAdapter(
             putExtra(KEY_PHONE, conversation.phoneNumber)
             activity.launchActivityIntent(this)
         }
+    }
+
+    private fun moveToSpam() {
+        val conversations = getSelectedItems()
+        if (conversations.isEmpty()) return
+        val flags = activity.chatFlags
+        conversations.forEach {
+            flags.setSpam(it.threadId, true)
+            activity.notificationManager.cancel(it.threadId.hashCode())
+        }
+        activity.toast(R.string.moved_to_spam)
+        refreshConversationsAndFinishActMode()
     }
 
     private fun pinConversation(pin: Boolean) {

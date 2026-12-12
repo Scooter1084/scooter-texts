@@ -17,6 +17,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.adapters.ArchivedConversationsAdapter
 import com.scooter1084.texts.databinding.ActivityArchivedConversationsBinding
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.removeAllArchivedConversations
 import com.scooter1084.texts.helpers.THREAD_ID
@@ -77,7 +78,9 @@ class ArchivedConversationsActivity : SimpleActivity() {
     private fun loadArchivedConversations() {
         ensureBackgroundThread {
             val conversations = try {
-                conversationsDB.getAllArchived().toMutableList() as ArrayList<Conversation>
+                // hidden chats only show under Hidden chats
+                val hidden = chatFlags.hiddenThreads
+                ArrayList(conversationsDB.getAllArchived().filterNot { it.threadId in hidden })
             } catch (e: Exception) {
                 ArrayList()
             }

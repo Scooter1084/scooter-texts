@@ -8,6 +8,26 @@ import android.content.Intent
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.content.res.ColorStateList
+import android.graphics.Color
+import com.bumptech.glide.Glide
+import java.util.Calendar
+import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import android.graphics.drawable.GradientDrawable
+import com.scooter1084.texts.helpers.CodeClipboard
+import com.scooter1084.texts.helpers.Nicknames
+import com.scooter1084.texts.helpers.ChatLock
+import com.scooter1084.texts.helpers.ChatFlags
+import com.scooter1084.texts.helpers.NoReplyReminders
+import com.scooter1084.texts.helpers.UnreadWidget
+import com.scooter1084.texts.helpers.ReadAloud
+import com.scooter1084.texts.helpers.Transcripts
+import com.scooter1084.texts.helpers.VoiceRecorder
+import com.scooter1084.texts.helpers.VoiceTranscriber
+import com.scooter1084.texts.helpers.Reactions
+import com.scooter1084.texts.helpers.Reminders
+import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.helpers.VerificationCodes
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -27,8 +47,9 @@ import android.text.format.DateUtils.FORMAT_SHOW_DATE
 import android.text.format.DateUtils.FORMAT_SHOW_TIME
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.KeyEvent
-import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
@@ -52,10 +73,11 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.PermissionRequiredDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.addBlockedNumber
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
+import org.fossify.commons.helpers.PERMISSION_RECORD_AUDIO
+import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.copyToClipboard
@@ -99,7 +121,6 @@ import org.fossify.commons.helpers.VcfExporter
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isSPlus
 import org.fossify.commons.models.PhoneNumber
-import org.fossify.commons.models.RadioItem
 import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.BuildConfig
 import com.scooter1084.texts.R
@@ -113,6 +134,10 @@ import com.scooter1084.texts.dialogs.InvalidNumberDialog
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.dialogs.ScheduleMessageDialog
 import com.scooter1084.texts.extensions.clearExpiredScheduledMessages
+import org.fossify.commons.extensions.beInvisible
+import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.extensions.shortcutHelper
+import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.copyToUri
@@ -128,6 +153,8 @@ import com.scooter1084.texts.extensions.getAddresses
 import com.scooter1084.texts.extensions.getDefaultKeyboardHeight
 import com.scooter1084.texts.extensions.getFileSizeFromUri
 import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getConversations
+import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.getSmsDraft
 import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadParticipants
@@ -135,6 +162,8 @@ import com.scooter1084.texts.extensions.getThreadTitle
 import com.scooter1084.texts.extensions.indexOfFirstOrNull
 import com.scooter1084.texts.extensions.isGifMimeType
 import com.scooter1084.texts.extensions.isImageMimeType
+import com.scooter1084.texts.extensions.launchChatGallery
+import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.launchConversationDetails
 import com.scooter1084.texts.extensions.markMessageRead
 import com.scooter1084.texts.extensions.markThreadMessagesRead
@@ -188,6 +217,8 @@ import com.scooter1084.texts.models.Attachment
 import com.scooter1084.texts.models.AttachmentSelection
 import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Events
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.watch.WatchLink
 import com.scooter1084.texts.models.Message
 import com.scooter1084.texts.models.MessageAttachment
 import com.scooter1084.texts.models.SIMCard
@@ -196,14 +227,120 @@ import com.scooter1084.texts.models.ThreadItem.ThreadDateTime
 import com.scooter1084.texts.models.ThreadItem.ThreadError
 import com.scooter1084.texts.models.ThreadItem.ThreadSending
 import com.scooter1084.texts.models.ThreadItem.ThreadSent
+import com.scooter1084.texts.models.ThreadItem.ThreadWaiting
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 import org.joda.time.DateTime
 import java.io.File
 
-class ThreadActivity : SimpleActivity() {
+open class ThreadActivity : SimpleActivity() {
+    /** True when this chat is shown in a pop-up window (see [PopupChatActivity]). */
+    protected open val isPopup = false
+
+    private fun cancelChatNotification() {
+        notificationManager.cancel(threadId.hashCode())
+    }
+
+    private var popupKeyboardOpened = false
+
+    /** The pop-up is for a quick reply, so it opens with the keyboard up, ready to type. Once only. */
+    private fun openKeyboardInPopup() {
+        if (!isPopup || popupKeyboardOpened) return
+        popupKeyboardOpened = true
+        val box = binding.messageHolder.threadTypeMessage
+        box.postDelayed({
+            if (isDestroyed || isFinishing) return@postDelayed
+            box.requestFocus()
+            androidx.core.view.WindowCompat.getInsetsController(window, box).show(WindowInsetsCompat.Type.ime())
+        }, POPUP_KEYBOARD_DELAY_MILLIS)
+    }
+
+    /** After a text has gone out from the pop-up, the pop-up closes by itself a moment later. */
+    private fun closePopupAfterSending() {
+        if (!isPopup) return
+        binding.root.postDelayed({
+            if (isDestroyed || isFinishing || pendingSend != null) return@postDelayed
+            finish()
+        }, POPUP_CLOSE_DELAY_MILLIS)
+    }
+
+    /**
+     * Makes the pop-up a rounded card over what was on screen, which stays visible (dimmed) behind
+     * it. The card always sits above the keyboard, so the text box and Send stay in sight while
+     * typing. A quick swipe on its title bar, in any direction, closes it.
+     */
+    private fun setupPopupWindow() {
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(POPUP_DIM)
+
+        binding.root.background = GradientDrawable().apply {
+            cornerRadius = POPUP_RADIUS_DP * density
+            setColor(getProperBackgroundColor())
+        }
+        binding.root.clipToOutline = true
+
+        // the card's place on screen follows the status bar, the navigation bar and the keyboard;
+        // the views inside get no extra padding of their own, because the card already keeps clear
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val side = (metrics.widthPixels * POPUP_SIDE).toInt()
+            val gap = (POPUP_GAP_DP * density).toInt()
+            binding.root.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
+                leftMargin = bars.left + side
+                rightMargin = bars.right + side
+                topMargin = bars.top + (metrics.heightPixels * POPUP_TOP).toInt()
+                bottomMargin = maxOf(bars.bottom, keyboard.bottom) + gap
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(content)
+
+        val minFling = POPUP_FLING_DP * metrics.density
+        val swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (kotlin.math.abs(velocityX) < minFling && kotlin.math.abs(velocityY) < minFling) return false
+                finish()
+                return true
+            }
+        })
+        binding.threadToolbar.setOnTouchListener { _, event ->
+            swipe.onTouchEvent(event)
+            false
+        }
+    }
+
     private var threadId = 0L
+    private var pendingSend: (() -> Unit)? = null
+    private var pendingUndo: (() -> Unit)? = null
+
+    /** What a text waiting its Undo time looks like at the bottom of the chat; null when none waits. */
+    @Volatile
+    private var waitingPreview: String? = null
+    private var pendingSendDeadline = 0L
+    private val sendTimer = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sendWhenTimeIsUp = Runnable { sendPendingMessageNow() }
+    private var readItBar: Snackbar? = null
+    private var readAloud: ReadAloud? = null
+    private var voiceTranscriber: VoiceTranscriber? = null
+    private var isUnlocking = false
+    private val voiceRecorder by lazy { VoiceRecorder(applicationContext) }
+    private var isChatShown = true
+    private val starStore by lazy { Stars(applicationContext) }
+    private var textPills: BottomSheetDialog? = null
+
+    @Volatile
+    private var reactionBadges: Map<Long, String> = emptyMap()
+
+    @Volatile
+    private var badgeVersion = 0
     private var currentSIMCardIndex = 0
     private var isActivityVisible = false
     private var refreshedSinceSent = false
@@ -243,14 +380,16 @@ class ThreadActivity : SimpleActivity() {
         setContentView(binding.root)
         setupOptionsMenu()
         refreshMenuItems()
+        // in the pop-up the whole card moves above the keyboard instead, so nothing inside is padded
         setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(
+            padBottomImeAndSystem = if (isPopup) emptyList() else listOf(
                 binding.messageHolder.root,
                 binding.shortCodeHolder.root
             )
         )
         setupMessagingEdgeToEdge()
         setupMaterialScrollListener(null, binding.threadAppbar)
+        if (isPopup) setupPopupWindow()
 
         val extras = intent.extras
         if (extras == null) {
@@ -260,6 +399,10 @@ class ThreadActivity : SimpleActivity() {
         }
 
         threadId = intent.getLongExtra(THREAD_ID, 0L)
+        if (chatFlags.isLocked(threadId)) {
+            // a locked chat stays out of screenshots and the recent-apps preview
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         intent.getStringExtra(THREAD_TITLE)?.let {
             binding.threadToolbar.title = it
         }
@@ -275,6 +418,12 @@ class ThreadActivity : SimpleActivity() {
         maybeSetupRecycleBinView()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
+        if (hasFocus) CodeClipboard.clearIfDue(this)
+    }
+
     override fun onResume() {
         super.onResume()
         setupTopAppBar(
@@ -284,8 +433,15 @@ class ThreadActivity : SimpleActivity() {
         )
 
         isActivityVisible = true
+        // the app paints the whole window in its background colour on resume; around the pop-up card it stays see-through
+        if (isPopup) window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        applyChatLook()
+        ensureUnlocked()
+        applyPrivateTyping()
 
-        notificationManager.cancel(threadId.hashCode())
+        // a locked chat only counts as read once it has really been unlocked and shown
+        if (isChatShown) cancelChatNotification()
+        if (isChatShown) openKeyboardInPopup()
 
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
@@ -304,7 +460,7 @@ class ThreadActivity : SimpleActivity() {
                 }
             }
 
-            markThreadMessagesRead(threadId)
+            if (isChatShown) markThreadMessagesRead(threadId)
         }
 
         val bottomBarColor = getBottomBarColor()
@@ -314,6 +470,10 @@ class ThreadActivity : SimpleActivity() {
 
     override fun onPause() {
         super.onPause()
+        sendPendingMessageNow()
+        stopVoiceNote(keep = false)
+        readAloud?.stop()
+        if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
         isActivityVisible = false
@@ -337,6 +497,9 @@ class ThreadActivity : SimpleActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        readAloud?.shutdown()
+        readAloud = null
+        voiceTranscriber?.cancel()
         bus?.unregister(this)
     }
 
@@ -367,6 +530,24 @@ class ThreadActivity : SimpleActivity() {
             findItem(R.id.block_number).title =
                 getString(org.fossify.commons.R.string.block_number)
             findItem(R.id.block_number).isVisible = !isRecycleBin
+
+            val flags = chatFlags
+            val canFlag = threadItems.isNotEmpty() && !isRecycleBin
+            val hidden = flags.isHidden(threadId)
+            findItem(R.id.lock_chat).isVisible = canFlag && !flags.isLocked(threadId)
+            findItem(R.id.unlock_chat).isVisible = canFlag && flags.isLocked(threadId) && !hidden
+            findItem(R.id.hide_chat).isVisible = canFlag && !hidden
+            findItem(R.id.unhide_chat).isVisible = canFlag && hidden
+            val oneNumber = participants.size == 1 && !isRecycleBin && threadItems.isNotEmpty()
+            findItem(R.id.give_nickname).isVisible = oneNumber
+            findItem(R.id.chat_sound).isVisible = oneNumber
+            val muted = flags.isMuted(threadId)
+            findItem(R.id.mute_chat).isVisible = canFlag && !muted
+            findItem(R.id.unmute_chat).isVisible = canFlag && muted
+            findItem(R.id.remind_no_reply).isVisible = canFlag && !isSpecialNumber() && !noReplyReminders.has(threadId)
+            findItem(R.id.cancel_remind_no_reply).isVisible = canFlag && noReplyReminders.has(threadId)
+            findItem(R.id.move_to_spam).isVisible = canFlag && !flags.isSpam(threadId)
+            findItem(R.id.not_spam).isVisible = canFlag && flags.isSpam(threadId)
             findItem(R.id.dial_number).isVisible =
                 participants.size == 1 && !isSpecialNumber() && !isRecycleBin
             findItem(R.id.manage_people).isVisible = !isSpecialNumber() && !isRecycleBin
@@ -377,24 +558,75 @@ class ThreadActivity : SimpleActivity() {
                 participants.size == 1 && participants.first().name == firstPhoneNumber && !isRecycleBin
             findItem(R.id.copy_number).isVisible =
                 participants.size == 1 && !firstPhoneNumber.isNullOrEmpty() && !isRecycleBin
+
+            // the menu keeps only the everyday things; the rest go in the More… sheet, in groups
+            moreChoices = MORE_GROUPS.map { (title, ids) ->
+                title to ids.filter { findItem(it).isVisible }.map { it to findItem(it).title.toString() }
+            }.filter { it.second.isNotEmpty() }
+            MORE_GROUPS.forEach { (_, ids) -> ids.forEach { findItem(it).isVisible = false } }
+            findItem(R.id.more_options).isVisible = moreChoices.isNotEmpty()
+        }
+    }
+
+    /** What the More… sheet offers right now: group title, then (menu id, label) pairs. */
+    private var moreChoices: List<Pair<Int, List<Pair<Int, String>>>> = emptyList()
+
+    private fun showMoreSheet() {
+        PillSheet.show(this) { box, ui, close ->
+            var picked = false
+            moreChoices.forEach { (title, items) ->
+                val card = ui.card(box, getString(title))
+                items.forEach { (id, label) ->
+                    ui.row(card, label, arrow = false) {
+                        if (!picked) {
+                            picked = true
+                            close()
+                            handleMenuId(id)
+                        }
+                    }
+                }
+            }
         }
     }
 
     private fun setupOptionsMenu() {
         binding.threadToolbar.setOnMenuItemClickListener { menuItem ->
             if (participants.isEmpty()) return@setOnMenuItemClickListener true
-            return@setOnMenuItemClickListener handleMenuItemAction(menuItem)
+            return@setOnMenuItemClickListener handleMenuId(menuItem.itemId)
         }
     }
 
-    private fun handleMenuItemAction(menuItem: MenuItem): Boolean {
-        when (menuItem.itemId) {
+    private fun handleMenuId(id: Int): Boolean {
+        when (id) {
+            R.id.more_options -> showMoreSheet()
             R.id.block_number -> blockNumber()
             R.id.delete -> askConfirmDelete()
             R.id.restore -> askConfirmRestoreAll()
             R.id.archive -> archiveConversation()
             R.id.unarchive -> unarchiveConversation()
             R.id.rename_conversation -> renameConversation()
+            R.id.chat_look -> launchChatLook(threadId)
+            R.id.lock_chat -> lockChat()
+            R.id.unlock_chat -> removeChatLock()
+            R.id.hide_chat -> hideChat()
+            R.id.unhide_chat -> unhideChat()
+            R.id.mute_chat -> pickMuteTime()
+            R.id.give_nickname -> chatNumber()?.let { personSheets.askNickname(it) }
+            R.id.chat_sound -> personSheets.pickSound()
+            R.id.unmute_chat -> {
+                chatFlags.setMuted(threadId, null)
+                toast(R.string.chat_unmuted)
+                refreshMenuItems()
+            }
+            R.id.remind_no_reply -> pickNoReplyTime(null)
+            R.id.cancel_remind_no_reply -> {
+                noReplyReminders.cancel(threadId)
+                toast(R.string.no_reply_cancelled)
+                refreshMenuItems()
+            }
+            R.id.move_to_spam -> setSpam(true)
+            R.id.not_spam -> setSpam(false)
+            R.id.photos_and_links -> launchChatGallery(threadId)
             R.id.conversation_details -> launchConversationDetails(threadId)
             R.id.add_number_to_contact -> addNumberToContact()
             R.id.copy_number -> copyNumberToClipboard()
@@ -410,8 +642,32 @@ class ThreadActivity : SimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (resultCode != Activity.RESULT_OK) return
+        if (requestCode == ChatPersonSheets.PICK_SOUND_REQUEST) {
+            personSheets.onSoundPicked(resultData)
+            return
+        }
         val data = resultData?.data
         messageToResend = null
+
+        if (requestCode == EDIT_PHOTO_REQUEST) {
+            val editedId = photoBeingEdited
+            photoBeingEdited = null
+            val edited = data
+            if (editedId != null && edited != null) {
+                getAttachmentsAdapter()?.replaceAttachment(
+                    editedId,
+                    AttachmentSelection(
+                        id = edited.toString(),
+                        uri = edited,
+                        mimetype = "image/jpeg",
+                        filename = edited.lastPathSegment.orEmpty(),
+                        isPending = true
+                    )
+                )
+                checkSendMessageAvailability()
+            }
+            return
+        }
 
         if (requestCode == CAPTURE_PHOTO_INTENT && capturedImageUri != null) {
             addAttachment(capturedImageUri!!)
@@ -446,9 +702,8 @@ class ThreadActivity : SimpleActivity() {
                 emptyList()
             }
             clearExpiredScheduledMessages(threadId, messages)
-            messages = messages
-                .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
-                .toSortedMessages()
+            // a scheduled text that is overdue stays visible, so it can be sent, changed or deleted
+            messages = messages.toSortedMessages()
             if (messages.size > MESSAGES_LIMIT) {
                 messages = messages.takeLast(MESSAGES_LIMIT)
             }
@@ -600,8 +855,46 @@ class ThreadActivity : SimpleActivity() {
             )
 
             binding.threadMessagesList.adapter = currAdapter
+            currAdapter.updateLook(chatLooks.resolve(threadId), useChatPhoto = participants.size == 1)
+            currAdapter.onMessageTool = { menuId, selected -> handleMessageTool(menuId, selected) }
+            currAdapter.onShowWords = { audio, show -> showWordsFor(audio, show) }
+            currAdapter.onUndoSend = { cancelPendingSend() }
+            currAdapter.badgeVersion = { badgeVersion }
+            currAdapter.badgeFor = { message ->
+                listOfNotNull(
+                    reactionBadges[message.getStableId()],
+                    if (starStore.isStarred(message)) STAR else null,
+                ).joinToString(" ")
+            }
         }
         return currAdapter as ThreadAdapter
+    }
+
+    /** Draws this chat's own look: background colour or photo here, bubbles and text in the adapter. */
+    private fun applyChatLook() {
+        val look = chatLooks.resolve(threadId)
+        binding.threadBackgroundImage.apply {
+            val photo = look.backgroundPhoto
+            val color = look.backgroundColor
+            if (photo != null) {
+                beVisible()
+                setBackgroundColor(Color.TRANSPARENT)
+                setColorFilter(Color.argb(look.photoDim * MAX_ALPHA / PERCENT, 0, 0, 0))
+                if (!isDestroyed && !isFinishing) {
+                    Glide.with(this@ThreadActivity).load(photo).centerCrop().into(this)
+                }
+            } else if (color != null) {
+                beVisible()
+                clearColorFilter()
+                setImageDrawable(null)
+                setBackgroundColor(color)
+            } else {
+                setImageDrawable(null)
+                beGone()
+            }
+        }
+        (binding.threadMessagesList.adapter as? ThreadAdapter)
+            ?.updateLook(look, useChatPhoto = participants.size == 1)
     }
 
     private fun setupAdapter() {
@@ -690,6 +983,7 @@ class ThreadActivity : SimpleActivity() {
     private fun handleItemClick(any: Any) {
         when {
             any is Message && any.isScheduled -> showScheduledMessageInfo(any)
+            any is Message && any.body.isNotBlank() -> offerReadIt(any)
             any is ThreadError -> {
                 binding.messageHolder.threadTypeMessage.setText(any.messageText)
                 messageToResend = any.messageId
@@ -866,6 +1160,7 @@ class ThreadActivity : SimpleActivity() {
 
             confirmManageContacts.applyColorFilter(textColor)
             threadAddAttachment.applyColorFilter(textColor)
+            threadRecordVoice.applyColorFilter(textColor)
 
             val properPrimaryColor = getProperPrimaryColor()
             threadMessagesFastscroller.updateColors(properPrimaryColor)
@@ -875,7 +1170,7 @@ class ThreadActivity : SimpleActivity() {
 
             threadTypeMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, getTextSize())
             threadSendMessage.setOnClickListener {
-                sendMessage()
+                sendWithUndo()
             }
 
             threadSendMessage.setOnLongClickListener {
@@ -912,7 +1207,7 @@ class ThreadActivity : SimpleActivity() {
 
                 threadTypeMessage.setOnKeyListener { _, keyCode, event ->
                     if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP) {
-                        sendMessage()
+                        sendWithUndo()
                         return@setOnKeyListener true
                     }
                     false
@@ -943,6 +1238,7 @@ class ThreadActivity : SimpleActivity() {
             }
 
             threadTypeMessage.setText(intent.getStringExtra(THREAD_TEXT))
+            setupVoiceNoteButton()
             threadAddAttachment.setOnClickListener {
                 if (attachmentPickerHolder.isVisible()) {
                     isAttachmentPickerVisible = false
@@ -1191,7 +1487,7 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun askConfirmRestoreAll() {
-        ConfirmationDialog(this, getString(R.string.restore_confirmation)) {
+        ConfirmationDialog(this, getString(R.string.restore_whole_conversation_confirmation)) {
             ensureBackgroundThread {
                 restoreAllMessagesFromRecycleBinForConversation(threadId)
                 runOnUiThread {
@@ -1339,6 +1635,13 @@ class ThreadActivity : SimpleActivity() {
         val messageSnapshot = messages.toSortedMessages()
         val items = ArrayList<ThreadItem>()
 
+        // texts such as: Loved “see you at 6” are shown as an emoji under the text they are about
+        val reactions = Reactions.collect(messageSnapshot)
+        if (reactions.badges != reactionBadges) {
+            reactionBadges = reactions.badges
+            badgeVersion++
+        }
+
         val subscriptionIdToSimId = HashMap<Int, String>()
         subscriptionIdToSimId[-1] = "?"
         subscriptionManagerCompat().activeSubscriptionInfoList?.forEachIndexed { index, subscriptionInfo ->
@@ -1348,9 +1651,19 @@ class ThreadActivity : SimpleActivity() {
         var prevDateTime = 0
         var prevSIMId = -2
         var hadUnreadItems = false
+        // texts only count as read while the chat is really on screen (not behind Home, not still locked)
+        val canMarkRead = isActivityVisible && isChatShown
         val cnt = messageSnapshot.size
         for (i in 0 until cnt) {
             val message = messageSnapshot.getOrNull(i) ?: continue
+            if (message.getStableId() in reactions.hidden) {
+                if (!message.read && canMarkRead) {
+                    hadUnreadItems = true
+                    markMessageRead(message.id, message.isMMS)
+                    conversationsDB.markRead(threadId)
+                }
+                continue
+            }
             // do not show the date/time above every message, only if the difference between the 2 messages is at least MIN_DATE_TIME_DIFF_SECS,
             // or if the message is sent from a different SIM
             if (shouldShowThreadDateTime(message, prevDateTime, prevSIMId)) {
@@ -1368,7 +1681,7 @@ class ThreadActivity : SimpleActivity() {
                 items.add(ThreadSending(message.id))
             }
 
-            if (!message.read) {
+            if (!message.read && canMarkRead) {
                 hadUnreadItems = true
                 markMessageRead(message.id, message.isMMS)
                 conversationsDB.markRead(threadId)
@@ -1389,6 +1702,7 @@ class ThreadActivity : SimpleActivity() {
             bus?.post(Events.RefreshConversations())
         }
 
+        waitingPreview?.let { items.add(ThreadWaiting(it)) }
         return items
     }
 
@@ -1518,9 +1832,14 @@ class ThreadActivity : SimpleActivity() {
                     binding.messageHolder.threadAttachmentsRecyclerview.beGone()
                     checkSendMessageAvailability()
                 },
-                onReady = { checkSendMessageAvailability() }
+                onReady = { checkSendMessageAvailability() },
+                onEditPhoto = { photo -> editPhoto(photo) },
             )
             binding.messageHolder.threadAttachmentsRecyclerview.adapter = adapter
+        }
+        if (isImage && !isGif && !config.photoEditHintShown) {
+            config.photoEditHintShown = true
+            toast(R.string.photo_edit_hint, Toast.LENGTH_LONG)
         }
 
         binding.messageHolder.threadAttachmentsRecyclerview.beVisible()
@@ -1533,6 +1852,17 @@ class ThreadActivity : SimpleActivity() {
         )
         adapter.addAttachment(attachment)
         checkSendMessageAvailability()
+    }
+
+    private var photoBeingEdited: String? = null
+
+    /** Opens a photo from the message box for cropping or turning. The original photo is left as it is. */
+    private fun editPhoto(photo: AttachmentSelection) {
+        photoBeingEdited = photo.id
+        val intent = Intent(this, PhotoEditActivity::class.java)
+            .setData(photo.uri)
+            .addFlags(FLAG_GRANT_READ_URI_PERMISSION)
+        startActivityForResult(intent, EDIT_PHOTO_REQUEST)
     }
 
     private fun saveAttachments(resultData: Intent) {
@@ -1582,6 +1912,548 @@ class ThreadActivity : SimpleActivity() {
         updateMessageType()
     }
 
+    /**
+     * Undo send: the text moves straight into the chat and waits there a few seconds, with a small
+     * Undo under it. The message box is free at once for the next text. Undo puts the text (and
+     * any photos) back in the box. Leaving the chat sends a waiting text straight away, and sending
+     * another text sends the waiting one first, so texts always go out in the order they were sent.
+     * Exactly what was in the box when send was tapped is what goes out.
+     */
+    private fun sendWithUndo() {
+        val box = binding.messageHolder.threadTypeMessage
+        val typed = box.value
+        val selections = getAttachmentSelections().toList()
+        if (typed.isEmpty() && selections.isEmpty()) {
+            // a second tap on send, after the text already moved into the chat, does nothing
+            if (pendingSend == null) sendMessage()
+            return
+        }
+        if (isScheduledMessage || config.undoSendSeconds <= 0) {
+            sendMessage()
+            return
+        }
+        // photos still being made ready: send stays off until they are
+        if (selections.any { it.isPending }) return
+        if (confirmGroupMessageSendIfNeeded()) return
+
+        sendPendingMessageNow()
+        val text = removeDiacriticsIfNeeded(typed)
+        val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
+            ?: SmsManager.getDefaultSmsSubscriptionId()
+        val resend = messageToResend
+        val preview = listOfNotNull(
+            typed.ifEmpty { null },
+            if (selections.isEmpty()) null else resources.getQuantityString(R.plurals.waiting_attachments, selections.size, selections.size),
+        ).joinToString("\n")
+
+        clearCurrentMessage()
+        startSendCountdown(preview, undo = { putBackInBox(typed, selections, resend) }) {
+            sendNormalMessage(text, subscriptionId, selections, resend, clearBox = false)
+        }
+    }
+
+    /** Undo: the text and its photos go back into the message box, ahead of anything typed since. */
+    private fun putBackInBox(typed: String, selections: List<AttachmentSelection>, resend: Long?) {
+        val box = binding.messageHolder.threadTypeMessage
+        val now = box.value
+        box.setText(if (now.isEmpty()) typed else "$typed $now")
+        box.setSelection(box.text?.length ?: 0)
+        messageToResend = resend
+        if (selections.isNotEmpty()) {
+            getAttachmentsAdapter()?.let { adapter ->
+                binding.messageHolder.threadAttachmentsRecyclerview.beVisible()
+                selections.forEach { adapter.addAttachment(it) }
+            }
+        }
+        checkSendMessageAvailability()
+    }
+
+    /**
+     * Waits the Undo time before [send] really runs. The waiting text shows as [preview] at the
+     * bottom of the chat, with a small "Sending…" and Undo under it. The line stays still (no
+     * ticking countdown), so the chat is calm while the text waits.
+     */
+    private fun startSendCountdown(preview: String, undo: (() -> Unit)? = null, send: () -> Unit) {
+        // one thing waits at a time; whatever is tapped while it waits is ignored, never sent early
+        if (pendingSend != null) return
+        val seconds = config.undoSendSeconds
+        if (seconds <= 0) {
+            send()
+            return
+        }
+
+        // The wait is timed here, not by anything on screen, so scrolling the text out of sight
+        // can neither send it early nor lose it.
+        pendingSend = send
+        pendingUndo = undo
+        pendingSendDeadline = android.os.SystemClock.elapsedRealtime() + seconds * MILLIS_IN_SECOND
+        waitingPreview = preview
+        sendTimer.postDelayed(sendWhenTimeIsUp, seconds * MILLIS_IN_SECOND.toLong())
+        showWaitingChange()
+    }
+
+    /** Redraws the chat so a waiting text appears at the bottom, or goes away. */
+    private fun showWaitingChange() {
+        ensureBackgroundThread {
+            val items = getThreadItems()
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                threadItems = items
+                getOrCreateThreadAdapter().updateMessages(items, items.lastIndex)
+            }
+        }
+    }
+
+    /** Undo: stops the waiting text at once. Nothing can send it after this. */
+    private fun cancelPendingSend() {
+        if (pendingSend == null) return
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
+        val undo = pendingUndo
+        pendingSend = null
+        pendingUndo = null
+        waitingPreview = null
+        showWaitingChange()
+        undo?.invoke()
+    }
+
+    /** Sends the waiting text now: when its time is up, when the chat is left, or before the next text. */
+    private fun sendPendingMessageNow() {
+        val action = pendingSend ?: return
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
+        pendingSend = null
+        pendingUndo = null
+        waitingPreview = null
+        if (!isDestroyed) action.invoke()
+        showWaitingChange()
+    }
+
+    // ------------------------------------------------------------------ Read it
+
+    /**
+     * Tapping a text shows big pills for what can be done with it: Read it, React, Star, Remind me
+     * and, for sign-in codes, Copy code. Nothing happens until a pill is tapped; nothing is ever read
+     * out or sent without that tap.
+     */
+    private fun offerReadIt(message: Message) {
+        if (pendingSend != null) return
+        readItBar?.dismiss()
+        textPills?.dismiss()
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun add(label: Int, action: () -> Unit) {
+            actions += getString(label) to action
+        }
+        add(R.string.read_it) { readOut(message) }
+        if (!message.isScheduled) {
+            add(R.string.react) { pickReaction(message) }
+            val starred = starStore.isStarred(message)
+            add(if (starred) R.string.unstar_text else R.string.star_text) {
+                handleMessageTool(if (starred) R.id.cab_unstar else R.id.cab_star, listOf(message))
+            }
+            if (message.isReceivedMessage()) {
+                add(R.string.remind_me_later) { pickReminderTime(message) }
+            } else {
+                add(R.string.remind_no_reply) { pickNoReplyTime(message) }
+            }
+            VerificationCodes.find(message.body)?.let { code ->
+                add(R.string.copy_code) { copyCode(code) }
+            }
+        }
+        textPills = PillSheet.show(this) { box, ui, close ->
+            ui.note(box, getString(R.string.text_pills_title))
+            ui.choices(box, actions.map { it.first }, -1) { index ->
+                close()
+                if (pendingSend == null || index == 0) actions[index].second()
+            }
+        }
+    }
+
+    private fun readOut(message: Message) {
+        val voice = readAloud ?: ReadAloud(applicationContext).also { readAloud = it }
+        val bar = Snackbar.make(binding.threadCoordinator, R.string.reading_text, Snackbar.LENGTH_INDEFINITE)
+        bar.anchorView = binding.messageHolder.root
+        bar.setAction(R.string.stop_reading) { voice.stop() }
+        readItBar = bar
+        bar.show()
+        voice.speak(message.body) { wasRead ->
+            if (isDestroyed) return@speak
+            if (readItBar === bar) bar.dismiss()
+            if (!wasRead && pendingSend == null) {
+                val problem = Snackbar.make(binding.threadCoordinator, R.string.no_reading_voice, Snackbar.LENGTH_LONG)
+                problem.anchorView = binding.messageHolder.root
+                readItBar = problem
+                problem.show()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ words from voice notes
+
+    private fun showWordsFor(audio: Uri, show: (String) -> Unit) {
+        val transcriber = voiceTranscriber ?: VoiceTranscriber(applicationContext).also { voiceTranscriber = it }
+        transcriber.transcribe(audio) { result ->
+            when (result) {
+                is VoiceTranscriber.Result.Words -> {
+                    Transcripts(this).put(audio, result.text)
+                    show(result.text)
+                }
+
+                VoiceTranscriber.Result.NoSpeech -> show(getString(R.string.no_words))
+                VoiceTranscriber.Result.NotAvailable -> show(getString(R.string.words_not_available))
+                VoiceTranscriber.Result.Failed -> show(getString(R.string.words_failed))
+                VoiceTranscriber.Result.NeedsPermission -> handlePermission(PERMISSION_RECORD_AUDIO) { granted ->
+                    if (granted) showWordsFor(audio, show) else show(getString(R.string.words_failed))
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ voice notes
+
+    /** Hold the microphone to record, let go to attach the voice note, slide away to throw it away. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupVoiceNoteButton() {
+        val button = binding.messageHolder.threadRecordVoice
+        button.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (hasPermission(PERMISSION_RECORD_AUDIO)) {
+                        startVoiceNote()
+                    } else {
+                        // the first time, Android asks to allow the microphone; hold again after that
+                        handlePermission(PERMISSION_RECORD_AUDIO) { granted ->
+                            toast(if (granted) R.string.voice_note_too_short else R.string.voice_note_failed)
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val slack = view.height * VOICE_CANCEL_DISTANCE
+                    val isOutside = event.x < -slack || event.x > view.width + slack || event.y < -slack || event.y > view.height + slack
+                    if (isOutside && voiceRecorder.isRecording) {
+                        stopVoiceNote(keep = false)
+                        toast(R.string.voice_note_cancelled)
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> if (voiceRecorder.isRecording) stopVoiceNote(keep = true)
+                MotionEvent.ACTION_CANCEL -> stopVoiceNote(keep = false)
+            }
+            true
+        }
+    }
+
+    private fun startVoiceNote() {
+        val file = File.createTempFile("voice_note_", ".amr", getAttachmentsDir())
+        if (!voiceRecorder.start(file)) {
+            toast(R.string.voice_note_failed)
+            return
+        }
+        binding.messageHolder.threadRecordVoice.applyColorFilter(getProperPrimaryColor())
+        showVoiceNoteTime()
+    }
+
+    private fun showVoiceNoteTime() {
+        if (!voiceRecorder.isRecording) return
+        val elapsed = voiceRecorder.elapsedMillis
+        if (elapsed >= VoiceRecorder.MAX_MILLIS) {
+            // long enough for a picture text: stop here and keep what was recorded
+            stopVoiceNote(keep = true)
+            return
+        }
+        val seconds = (elapsed / MILLIS_IN_SECOND).toInt()
+        val time = "%d:%02d".format(seconds / SECONDS_IN_MINUTE, seconds % SECONDS_IN_MINUTE)
+        binding.messageHolder.threadTypeMessage.hint = getString(R.string.recording_voice_note, time)
+        binding.messageHolder.threadTypeMessage.postDelayed(::showVoiceNoteTime, VOICE_TICK_MILLIS)
+    }
+
+    private fun stopVoiceNote(keep: Boolean) {
+        if (!voiceRecorder.isRecording) return
+        val file = if (keep) voiceRecorder.finish() else null.also { voiceRecorder.cancel() }
+        binding.messageHolder.threadTypeMessage.setHint(R.string.type_a_message)
+        binding.messageHolder.threadRecordVoice.applyColorFilter(getProperTextColor())
+        if (!keep) return
+        if (file == null) {
+            toast(R.string.voice_note_too_short)
+            return
+        }
+        addAttachment(getMyFileUri(file))
+    }
+
+    // ------------------------------------------------------------------ locked chats and spam
+
+    /** A locked chat stays hidden until the phone's fingerprint or screen-lock check passes. */
+    private fun ensureUnlocked() {
+        if (isUnlocking) return
+        if (!chatFlags.isLocked(threadId) || ChatLock.wasJustUnlocked(threadId)) {
+            isChatShown = true
+            binding.threadCoordinator.beVisible()
+            return
+        }
+
+        isUnlocking = true
+        isChatShown = false
+        binding.threadCoordinator.beInvisible()
+        ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+            isUnlocking = false
+            if (unlocked) {
+                ChatLock.markUnlocked(threadId)
+                isChatShown = true
+                binding.threadCoordinator.beVisible()
+                openKeyboardInPopup()
+                cancelChatNotification()
+                ensureBackgroundThread { markThreadMessagesRead(threadId) }
+            } else {
+                finish()
+            }
+        }
+    }
+
+    private fun lockChat() {
+        if (!ChatLock.canLock(this)) {
+            toast(R.string.set_screen_lock_first, Toast.LENGTH_LONG)
+            return
+        }
+        chatFlags.setLocked(threadId, true)
+        ChatLock.markUnlocked(threadId)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        cancelChatNotification()
+        toast(R.string.chat_locked)
+        refreshMenuItems()
+    }
+
+    private fun removeChatLock() {
+        ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+            if (unlocked) {
+                chatFlags.setLocked(threadId, false)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                refreshMenuItems()
+            }
+        }
+    }
+
+    private val noReplyReminders by lazy { NoReplyReminders(applicationContext) }
+
+    /** Nickname and own sound for this chat's person, from the More… sheet. */
+    private val personSheets by lazy {
+        ChatPersonSheets(this, threadId = { threadId }, chatTitle = ::chatTitle) { number, name -> saveNickname(number, name) }
+    }
+
+    private fun chatTitle(): String = participants.firstOrNull()?.name ?: conversation?.title.orEmpty()
+
+    private fun chatNumber(): String? = participants.singleOrNull()?.phoneNumbers?.firstOrNull()?.normalizedNumber
+
+    private fun saveNickname(number: String, name: String?) {
+        Nicknames(applicationContext).set(number, name)
+        ensureBackgroundThread {
+            getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
+            val newConversation = conversationsDB.getConversationWithThreadId(threadId)
+            val newParticipants = getThreadParticipants(threadId, null)
+            runOnUiThread {
+                if (newConversation != null) conversation = newConversation
+                participants = newParticipants
+                setupThreadTitle()
+            }
+            bus?.post(Events.RefreshConversations())
+            WatchLink.unreadChanged(applicationContext)
+        }
+        toast(if (name.isNullOrBlank()) R.string.nickname_removed else R.string.nickname_saved)
+    }
+
+    /** Copies a sign-in code, marked private and cleared again a minute later. */
+    private fun copyCode(code: String) {
+        try {
+            CodeClipboard.copy(this, code)
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) toast(R.string.code_copied)
+        } catch (_: Exception) {
+            copyToClipboard(code)
+        }
+    }
+
+    /** In locked and hidden chats (or every chat, if chosen) the keyboard is asked not to learn or remember what is typed. */
+    private fun applyPrivateTyping() {
+        val box = binding.messageHolder.threadTypeMessage
+        val private = config.privateTypingEverywhere || chatFlags.isLocked(threadId)
+        val wanted = if (private) {
+            box.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        } else {
+            box.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING.inv()
+        }
+        if (wanted != box.imeOptions) {
+            box.imeOptions = wanted
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).restartInput(box)
+        }
+    }
+
+    private fun pillSheet(title: String, labels: List<String>, onPick: (Int) -> Unit) {
+        PillSheet.show(this) { box, ui, close ->
+            ui.note(box, title)
+            var picked = false // a fast double tap picks only once, so nothing is sent twice
+            ui.choices(box, labels, -1) { index ->
+                if (!picked) {
+                    picked = true
+                    close()
+                    onPick(index)
+                }
+            }
+        }
+    }
+
+    private fun tomorrowMorning() = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, 1)
+        set(Calendar.HOUR_OF_DAY, REMINDER_MORNING_HOUR)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+    }.timeInMillis
+
+    /** Mute: this chat's texts still arrive, but without a notification, for as long as picked. */
+    private fun pickMuteTime() {
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.mute_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.mute_8_hours to now + 8 * 60 * MILLIS_IN_MINUTE,
+            R.string.mute_until_tomorrow to tomorrowMorning(),
+            R.string.mute_for_good to ChatFlags.MUTED_FOR_GOOD,
+        )
+        pillSheet(getString(R.string.mute_title), times.map { getString(it.first) }) { index ->
+            chatFlags.setMuted(threadId, times[index].second)
+            cancelChatNotification()
+            toast(R.string.chat_muted)
+            refreshMenuItems()
+        }
+    }
+
+    /** "Remind me if no reply": [sent] is the text it is about, or null for "from now". */
+    private fun pickNoReplyTime(sent: Message?) {
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.remind_in_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
+            R.string.remind_tomorrow_morning to tomorrowMorning(),
+        )
+        pillSheet(getString(R.string.no_reply_question), times.map { getString(it.first) }) { index ->
+            val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+            val sentAt = if (sent != null) sent.millis() else now
+            val text = sent?.body.orEmpty()
+            noReplyReminders.set(threadId, who, text, sentAt, times[index].second)
+            toast(R.string.no_reply_set)
+            refreshMenuItems()
+        }
+    }
+
+    /** Hidden chats leave the chat list, search and widget, and only show under Hidden chats after the fingerprint or screen lock. */
+    private fun hideChat() {
+        if (!ChatLock.canLock(this)) {
+            toast(R.string.set_screen_lock_first, Toast.LENGTH_LONG)
+            return
+        }
+        ConfirmationDialog(this, getString(R.string.hide_chat_confirm), positive = R.string.hide_chat, negative = org.fossify.commons.R.string.cancel) {
+            chatFlags.setHidden(threadId, true)
+            ChatLock.markUnlocked(threadId)
+            ensureBackgroundThread { shortcutHelper.removeShortcutForThread(threadId) }
+            cancelChatNotification()
+            bus?.post(Events.RefreshConversations())
+            UnreadWidget.update(applicationContext)
+            toast(R.string.chat_hidden)
+            finish()
+        }
+    }
+
+    private fun unhideChat() {
+        chatFlags.setHidden(threadId, false)
+        bus?.post(Events.RefreshConversations())
+        UnreadWidget.update(applicationContext)
+        toast(R.string.chat_unhidden)
+        refreshMenuItems()
+    }
+
+    private fun setSpam(spam: Boolean) {
+        chatFlags.setSpam(threadId, spam)
+        bus?.post(Events.RefreshConversations())
+        if (spam) {
+            cancelChatNotification()
+            toast(R.string.moved_to_spam)
+            finish()
+        } else {
+            refreshMenuItems()
+        }
+    }
+
+    // ------------------------------------------------------------------ tools on a held text
+
+    private fun handleMessageTool(menuId: Int, selected: List<Message>) {
+        val first = selected.firstOrNull() ?: return
+        when (menuId) {
+            R.id.cab_react -> pickReaction(first)
+            R.id.cab_star -> {
+                val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+                selected.forEach { starStore.star(it, if (it.isReceivedMessage()) who else getString(R.string.me)) }
+                starsChanged()
+            }
+
+            R.id.cab_unstar -> {
+                selected.forEach { starStore.unstar(it) }
+                starsChanged()
+            }
+
+            R.id.cab_copy_code -> VerificationCodes.find(first.body)?.let { copyCode(it) }
+            R.id.cab_remind -> pickReminderTime(first)
+        }
+    }
+
+    private fun starsChanged() {
+        badgeVersion++
+        (binding.threadMessagesList.adapter as? ThreadAdapter)?.refreshBadges()
+    }
+
+    private fun pickReaction(message: Message) {
+        val emoji = Reactions.quickSet(config.quickReactions)
+        pillSheet(getString(R.string.react), emoji) { choice ->
+            val picked = emoji[choice]
+            if (pendingSend != null) {
+                toast(R.string.wait_for_sending)
+                return@pillSheet
+            }
+            startSendCountdown(picked) { sendReaction(message, picked) }
+        }
+    }
+
+    /** A reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble. */
+    private fun sendReaction(message: Message, emoji: String) {
+        val text = Reactions.textFor(emoji, message.body)
+        val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
+            ?: SmsManager.getDefaultSmsSubscriptionId()
+        try {
+            refreshedSinceSent = false
+            sendMessageCompat(text, participants.getAddresses(), subscriptionId, emptyList())
+            ensureBackgroundThread {
+                val existingMessages = messages.toSortedMessages()
+                getMessages(threadId, limit = 1)
+                    .filterNotInByKey(existingMessages) { it.getStableId() }
+                    .forEach { insertOrUpdateMessage(it) }
+            }
+        } catch (e: Exception) {
+            showErrorToast(e)
+        } catch (e: Error) {
+            showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+        }
+    }
+
+    private fun pickReminderTime(message: Message) {
+        val now = System.currentTimeMillis()
+        val times = listOf(
+            R.string.remind_in_30_minutes to now + 30 * MILLIS_IN_MINUTE,
+            R.string.remind_in_1_hour to now + 60 * MILLIS_IN_MINUTE,
+            R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
+            R.string.remind_tomorrow_morning to tomorrowMorning(),
+        )
+        pillSheet(getString(R.string.remind_me_later), times.map { getString(it.first) }) {
+            val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
+            val body = message.body.ifEmpty { message.attachment?.text.orEmpty() }
+            Reminders(applicationContext).add(threadId, who, body, times[it].second)
+            toast(R.string.reminder_set)
+        }
+    }
+
     private fun sendMessage() {
         var text = binding.messageHolder.threadTypeMessage.value
         if (text.isEmpty() && getAttachmentSelections().isEmpty()) {
@@ -1598,7 +2470,7 @@ class ThreadActivity : SimpleActivity() {
         if (isScheduledMessage) {
             sendScheduledMessage(text, subscriptionId)
         } else if (!confirmGroupMessageSendIfNeeded()) {
-            sendNormalMessage(text, subscriptionId)
+            sendNormalMessage(text, subscriptionId, getAttachmentSelections().toList(), messageToResend, clearBox = true)
         }
     }
 
@@ -1617,7 +2489,7 @@ class ThreadActivity : SimpleActivity() {
             activity = this,
             callback = { sendAsGroupMms ->
                 config.sendGroupMessageMMS = sendAsGroupMms
-                sendMessage()
+                sendWithUndo()
             },
             onDismiss = { isGroupMessageConfirmationVisible = false }
         )
@@ -1671,13 +2543,19 @@ class ThreadActivity : SimpleActivity() {
         }
     }
 
-    private fun sendNormalMessage(text: String, subscriptionId: Int) {
+    private fun sendNormalMessage(
+        text: String,
+        subscriptionId: Int,
+        selections: List<AttachmentSelection>,
+        resend: Long?,
+        clearBox: Boolean,
+    ) {
         val addresses = participants.getAddresses()
-        val attachments = buildMessageAttachments()
+        val attachments = buildMessageAttachments(selections = selections)
 
         try {
             refreshedSinceSent = false
-            sendMessageCompat(text, addresses, subscriptionId, attachments, messageToResend)
+            sendMessageCompat(text, addresses, subscriptionId, attachments, resend)
             ensureBackgroundThread {
                 val existingMessages = messages.toSortedMessages()
                 val messages = getMessages(threadId, limit = maxOf(1, attachments.size))
@@ -1686,7 +2564,8 @@ class ThreadActivity : SimpleActivity() {
                     insertOrUpdateMessage(message)
                 }
             }
-            clearCurrentMessage()
+            if (clearBox) clearCurrentMessage()
+            closePopupAfterSending()
 
         } catch (e: Exception) {
             showErrorToast(e)
@@ -1863,7 +2742,7 @@ class ThreadActivity : SimpleActivity() {
         allMessagesFetched = false
 
         if (isActivityVisible) {
-            notificationManager.cancel(threadId.hashCode())
+            cancelChatNotification()
         }
 
         val messageSnapshot = messages.toSortedMessages()
@@ -1921,27 +2800,50 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun showScheduledMessageInfo(message: Message) {
-        val items = arrayListOf(
-            RadioItem(TYPE_EDIT, getString(R.string.update_message)),
-            RadioItem(TYPE_SEND, getString(R.string.send_now)),
-            RadioItem(TYPE_DELETE, getString(org.fossify.commons.R.string.delete))
-        )
-        RadioGroupDialog(
-            activity = this,
-            items = items,
-            titleId = R.string.scheduled_message
-        ) { any ->
-            when (any as Int) {
-                TYPE_DELETE -> cancelScheduledMessageAndRefresh(message.id)
-                TYPE_EDIT -> editScheduledMessage(message)
-                TYPE_SEND -> {
-                    messages = messages.toSortedMessages()
-                        .filterNot { message.id == it.id }
-                    extractAttachments(message)
-                    sendNormalMessage(message.body, message.subscriptionId)
-                    cancelScheduledMessageAndRefresh(message.id)
+        val types = listOf(TYPE_EDIT, TYPE_SEND, TYPE_DELETE)
+        val labels = listOf(getString(R.string.update_message), getString(R.string.send_now), getString(org.fossify.commons.R.string.delete))
+        pillSheet(getString(R.string.scheduled_message), labels) { index ->
+            when (types[index]) {
+                // deleting a scheduled text asks first, like deleting anything else
+                TYPE_DELETE -> PillSheet.show(this) { box, ui, close ->
+                    ui.note(box, getString(R.string.delete_scheduled_confirm))
+                    PillSheet.twoButtons(
+                        box, ui,
+                        main = getString(org.fossify.commons.R.string.delete),
+                        other = getString(org.fossify.commons.R.string.cancel),
+                        onMain = { close(); cancelScheduledMessageAndRefresh(message.id) },
+                        onOther = close,
+                    )
                 }
+                TYPE_EDIT -> editScheduledMessage(message)
+                TYPE_SEND -> sendScheduledMessageNow(message)
             }
+        }
+    }
+
+    /** "Send now" on a scheduled text: sends just that text and its own attachments, never the message box. */
+    private fun sendScheduledMessageNow(message: Message) {
+        // already sent (by a double tap or by its own alarm while the sheet was open): don't send it again
+        if (messages.none { it.id == message.id && it.isScheduled }) return
+        messages = messages.toSortedMessages().filterNot { message.id == it.id }
+        val attachments = message.attachment?.attachments ?: emptyList()
+        try {
+            refreshedSinceSent = false
+            sendMessageCompat(message.body, message.participants.getAddresses(), message.subscriptionId, attachments)
+            ensureBackgroundThread {
+                val existingMessages = messages.toSortedMessages()
+                getMessages(threadId, limit = maxOf(1, attachments.size))
+                    .filterNotInByKey(existingMessages) { it.getStableId() }
+                    .forEach { insertOrUpdateMessage(it) }
+            }
+            // only once it has really been handed over for sending is the scheduled copy removed
+            cancelScheduledMessageAndRefresh(message.id)
+        } catch (e: Exception) {
+            showErrorToast(e)
+            refreshMessages()
+        } catch (e: Error) {
+            showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+            refreshMessages()
         }
     }
 
@@ -2065,7 +2967,7 @@ class ThreadActivity : SimpleActivity() {
         )
     }
 
-    private fun buildMessageAttachments(messageId: Long = -1L) = getAttachmentSelections()
+    private fun buildMessageAttachments(messageId: Long = -1L, selections: List<AttachmentSelection> = getAttachmentSelections()) = selections
         .map { Attachment(null, messageId, it.uri.toString(), it.mimetype, 0, 0, it.filename) }
         .toArrayList()
 
@@ -2200,6 +3102,36 @@ class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        /** The More… sheet's groups, in order. Items that don't apply to a chat are left out. */
+        private val MORE_GROUPS = listOf(
+            R.string.chat_more_person to listOf(
+                R.id.give_nickname, R.id.chat_sound, R.id.add_number_to_contact, R.id.copy_number,
+                R.id.manage_people, R.id.rename_conversation, R.id.mark_as_unread,
+            ),
+            R.string.chat_more_reminders to listOf(R.id.remind_no_reply, R.id.cancel_remind_no_reply),
+            R.string.chat_more_privacy to listOf(
+                R.id.lock_chat, R.id.unlock_chat, R.id.hide_chat, R.id.unhide_chat, R.id.move_to_spam, R.id.not_spam, R.id.block_number,
+            ),
+        )
+
+        private const val POPUP_CLOSE_DELAY_MILLIS = 900L
+        private const val EDIT_PHOTO_REQUEST = 8401
+        private const val POPUP_KEYBOARD_DELAY_MILLIS = 250L
+        private const val POPUP_RADIUS_DP = 28
+        private const val POPUP_SIDE = 0.03f
+        private const val POPUP_TOP = 0.06f
+        private const val POPUP_GAP_DP = 12
+        private const val POPUP_DIM = 0.45f
+        private const val POPUP_FLING_DP = 600
+        private const val VOICE_CANCEL_DISTANCE = 1.5f
+        private const val VOICE_TICK_MILLIS = 500L
+        private const val SECONDS_IN_MINUTE = 60
+        private const val MAX_ALPHA = 255
+        private const val MILLIS_IN_SECOND = 1000
+        private const val MILLIS_IN_MINUTE = 60_000L
+        private const val REMINDER_MORNING_HOUR = 8
+        private const val STAR = "★"
+        private const val PERCENT = 100
         private const val TYPE_EDIT = 14
         private const val TYPE_SEND = 15
         private const val TYPE_DELETE = 16

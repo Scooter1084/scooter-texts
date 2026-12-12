@@ -55,7 +55,9 @@ class AttachmentsAdapter(
     val activity: BaseSimpleActivity,
     val recyclerView: RecyclerView,
     val onAttachmentsRemoved: () -> Unit,
-    val onReady: (() -> Unit)
+    val onReady: (() -> Unit),
+    /** Tapping a photo waiting in the message box opens it for cropping or turning. */
+    val onEditPhoto: ((AttachmentSelection) -> Unit)? = null,
 ) : ListAdapter<AttachmentSelection, AttachmentsAdapter.AttachmentsViewHolder>(AttachmentDiffCallback()) {
 
     private val config = activity.config
@@ -143,6 +145,17 @@ class AttachmentsAdapter(
         }
     }
 
+    /** Puts the edited photo in place of [oldId], keeping its spot in the row. */
+    fun replaceAttachment(oldId: String, replacement: AttachmentSelection) {
+        val index = attachments.indexOfFirst { it.id == oldId }
+        if (index < 0) {
+            addAttachment(replacement)
+            return
+        }
+        attachments[index] = replacement
+        submitList(attachments.toList())
+    }
+
     fun addAttachment(attachment: AttachmentSelection) {
         attachments.removeAll { AttachmentSelection.areItemsTheSame(it, attachment) }
         attachments.add(attachment)
@@ -163,7 +176,15 @@ class AttachmentsAdapter(
         binding.apply {
             mediaAttachmentHolder.background.applyColorFilter(primaryColor.darkenColor())
             mediaAttachmentHolder.setOnClickListener {
-                activity.launchViewIntent(attachment.uri, attachment.mimetype, attachment.filename)
+                // the current copy, which may already be the compressed one
+                val current = attachments.find { it.id == attachment.id } ?: attachment
+                val canEdit = current.mimetype.isImageMimeType() && !current.mimetype.isGifMimeType() && !current.isPending
+                val edit = onEditPhoto
+                if (canEdit && edit != null) {
+                    edit(current)
+                } else {
+                    activity.launchViewIntent(current.uri, current.mimetype, current.filename)
+                }
             }
 
             removeAttachmentButtonHolder.removeAttachmentButton.apply {

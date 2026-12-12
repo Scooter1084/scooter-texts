@@ -1,4 +1,5 @@
 [versions]
+junit = "4.13.2"
 #jetbrains
 kotlin = "2.4.20"
 kotlin-immutable-collections = "0.5.1"
@@ -50,7 +51,19 @@ app-build-javaVersion = "VERSION_17"
 app-build-kotlinJVMTarget = "17"
 #Helpers
 ez-vcard = "0.12.2"
+#Watch app and the phone-to-watch link
+playServicesWearable = "19.0.0"
+sherpaOnnx = "v2.0.4"
+piperPhonemize = "v1.6.1"
+coroutinesPlayServices = "1.10.2"
+wearCompose = "1.5.0"
+wearTiles = "1.4.1"
+wearProtolayout = "1.2.1"
+wearComplications = "1.2.1"
+wearInput = "1.1.0"
+guava = "33.4.0-android"
 [libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
 #AndroidX
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidx-constraintlayout" }
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "androidx-lifecycleprocess" }
@@ -69,6 +82,19 @@ mmslib = { module = "org.fossify:mmslib", version.ref = "mmslib" }
 eventbus = { module = "org.greenrobot:eventbus", version.ref = "eventbus" }
 #Helpers
 ez-vcard = { module = "com.googlecode.ez-vcard:ez-vcard", version.ref = "ez-vcard" }
+#Watch app and the phone-to-watch link
+sherpa-onnx = { module = "com.github.k2-fsa.sherpa-onnx:sherpa-onnx", version.ref = "sherpaOnnx" }
+piper-phonemize = { module = "com.github.csukuangfj.piper-phonemize:piper-phonemize", version.ref = "piperPhonemize" }
+play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playServicesWearable" }
+coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
+wear-compose-material = { module = "androidx.wear.compose:compose-material", version.ref = "wearCompose" }
+wear-compose-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wearCompose" }
+wear-compose-navigation = { module = "androidx.wear.compose:compose-navigation", version.ref = "wearCompose" }
+wear-tiles = { module = "androidx.wear.tiles:tiles", version.ref = "wearTiles" }
+wear-protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = "wearProtolayout" }
+wear-complications = { module = "androidx.wear.watchface:watchface-complications-data-source-ktx", version.ref = "wearComplications" }
+wear-input = { module = "androidx.wear:wear-input", version.ref = "wearInput" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
 #Kotlin
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 #Commons library dependencies

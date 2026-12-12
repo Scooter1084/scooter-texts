@@ -19,6 +19,8 @@ import org.fossify.commons.helpers.PERMISSION_CALL_PHONE
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.SimpleContact
+import com.scooter1084.texts.activities.ChatGalleryActivity
+import com.scooter1084.texts.activities.ChatLookActivity
 import com.scooter1084.texts.activities.ConversationDetailsActivity
 import com.scooter1084.texts.helpers.THREAD_ID
 import java.util.Locale
@@ -107,6 +109,22 @@ fun Activity.startContactDetailsIntent(contact: SimpleContact) {
                 launchViewContactIntent(publicUri)
             }
         }
+    }
+}
+
+/** Opens the photos, videos and links of one chat. */
+fun Activity.launchChatGallery(threadId: Long) {
+    Intent(this, ChatGalleryActivity::class.java).apply {
+        putExtra(THREAD_ID, threadId)
+        startActivity(this)
+    }
+}
+
+/** Opens the Chat look screen. A [threadId] of 0 edits the look for all chats. */
+fun Activity.launchChatLook(threadId: Long) {
+    Intent(this, ChatLookActivity::class.java).apply {
+        putExtra(THREAD_ID, threadId)
+        startActivity(this)
     }
 }
 

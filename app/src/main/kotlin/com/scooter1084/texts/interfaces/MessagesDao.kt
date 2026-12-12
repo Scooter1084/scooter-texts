@@ -51,10 +51,13 @@ interface MessagesDao {
     fun getScheduledMessageWithId(threadId: Long, messageId: Long): Message
 
     @Query("SELECT COUNT(*) FROM recycle_bin_messages")
-    fun getArchivedCount(): Int
+    fun getRecycleBinCount(): Int
 
     @Query("SELECT * FROM messages WHERE body LIKE :text")
     fun getMessagesWithText(text: String): List<Message>
+
+    @Query("SELECT * FROM messages WHERE attachment IS NOT NULL")
+    fun getMessagesWithAttachments(): List<Message>
 
     @Query("UPDATE messages SET read = 1 WHERE id = :id")
     fun markRead(id: Long)

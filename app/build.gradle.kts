@@ -40,6 +40,17 @@ android {
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
+        // The built-in Read it voice has machine code. Phones need arm64; the simulated phone
+        // used for testing needs x86_64, which is only added when asked for (-PemulatorAbi).
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
+        }
+    }
+
+    packaging {
+        // parts of the voice library that this app never loads
+        jniLibs.excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
     }
 
     signingConfigs {
@@ -70,6 +81,11 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // With the permanent key, every build is signed the same way: updates install over the
+            // old app, and the phone and watch apps can talk to each other.
+            if (keystorePropertiesFile.exists() || hasSigningVars()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = true
@@ -107,6 +123,8 @@ android {
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
+        // the voice files are read straight out of the app, so they must not be squeezed
+        noCompress += listOf("onnx", "bin")
     }
 
     tasks.withType<KotlinCompile> {
@@ -132,6 +150,16 @@ android {
     }
 }
 
+// The built-in Read it voice is downloaded, not kept in the code repo. Say so clearly if it is missing.
+tasks.named("preBuild") {
+    doFirst {
+        val voice = file("src/main/assets/tts/model.onnx")
+        if (!voice.exists()) {
+            throw GradleException("The Read it voice is missing. Run scripts/fetch-voice.sh once, then build again.")
+        }
+    }
+}
+
 detekt {
     baseline = file("detekt-baseline.xml")
     config.setFrom("$rootDir/detekt.yml")
@@ -141,12 +169,18 @@ detekt {
 
 dependencies {
     implementation(project(":commons"))
+    implementation(libs.androidx.biometric.ktx)
+    implementation(libs.play.services.wearable)
+    implementation(libs.sherpa.onnx)
+    implementation(libs.piper.phonemize)
+    testImplementation(libs.junit)
     implementation(libs.eventbus)
     implementation(libs.indicator.fast.scroll)
     implementation(libs.mmslib)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.ez.vcard)
     implementation(libs.kotlinx.serialization.json)

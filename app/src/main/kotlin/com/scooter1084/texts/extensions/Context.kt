@@ -1,9 +1,12 @@
 package com.scooter1084.texts.extensions
 
 import android.annotation.SuppressLint
+import com.scooter1084.texts.watch.WatchLink
 import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteException
@@ -52,7 +55,14 @@ import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databases.MessagesDatabase
 import com.scooter1084.texts.helpers.AttachmentUtils.parseAttachmentNames
+import com.scooter1084.texts.helpers.ChatFlags
+import com.scooter1084.texts.helpers.Nicknames
+import com.scooter1084.texts.helpers.ChatLooks
+import com.scooter1084.texts.helpers.SpamFilter
 import com.scooter1084.texts.helpers.Config
+import com.scooter1084.texts.helpers.NotificationLooks
+import com.scooter1084.texts.helpers.Stars
+import com.scooter1084.texts.helpers.VerificationCodes
 import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.MAX_MESSAGE_LENGTH
 import com.scooter1084.texts.helpers.MESSAGES_LIMIT
@@ -82,6 +92,35 @@ import kotlin.time.Duration.Companion.minutes
 
 val Context.config: Config
     get() = Config.newInstance(applicationContext)
+
+val Context.chatLooks: ChatLooks
+    get() = ChatLooks(applicationContext)
+
+val Context.stars: Stars
+    get() = Stars(applicationContext)
+
+val Context.chatFlags: ChatFlags
+    get() = ChatFlags(applicationContext)
+
+/**
+ * True when a text that just arrived belongs in the Spam folder: its chat is already there,
+ * or the spam setting is on and the text looks like junk from a stranger (the chat is then moved there).
+ */
+fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: String, body: String): Boolean {
+    val flags = chatFlags
+    if (flags.isSpam(threadId)) return true
+    if (!config.filterSpam) return false
+    val userHasTextedThem = try {
+        val selection = "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} = ?"
+        val args = arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_SENT.toString())
+        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms._ID), selection, args, null)?.use { it.count > 0 } ?: false
+    } catch (_: Exception) {
+        true
+    }
+    val isSpam = SpamFilter.looksLikeSpam(body, senderIsContact = senderName != address, userHasTextedThem = userHasTextedThem)
+    if (isSpam) flags.setSpam(threadId, true)
+    return isSpam
+}
 
 fun Context.getMessagesDB() = MessagesDatabase.getInstance(this)
 
@@ -625,7 +664,7 @@ fun Context.getThreadParticipants(
     val recipientIds = getThreadRecipientIds(threadId)
     val phoneNumbers = getThreadPhoneNumbers(recipientIds)
     MessagingCache.participantsCache.get(threadId, phoneNumbers)?.let {
-        return it
+        return withNicknames(it)
     }
 
     val participants = ArrayList<SimpleContact>()
@@ -662,6 +701,16 @@ fun Context.getThreadParticipants(
     }
 
     MessagingCache.participantsCache.put(threadId, phoneNumbers, participants)
+    return withNicknames(participants)
+}
+
+/** Shows the user's own nickname for a number instead of its contact name or the bare number. */
+private fun Context.withNicknames(participants: ArrayList<SimpleContact>): ArrayList<SimpleContact> {
+    val nicknames = Nicknames(this)
+    participants.forEach { contact ->
+        val number = contact.phoneNumbers.firstOrNull()?.normalizedNumber ?: return@forEach
+        nicknames.get(number)?.let { contact.name = it }
+    }
     return participants
 }
 
@@ -696,7 +745,12 @@ fun Context.getThreadContactNames(
     privateContacts: ArrayList<SimpleContact>,
 ): ArrayList<String> {
     val names = ArrayList<String>()
+    val nicknames = Nicknames(this)
     phoneNumbers.forEach { number ->
+        nicknames.get(number)?.let {
+            names.add(it)
+            return@forEach
+        }
         val name = SimpleContactsHelper(this).getNameFromPhoneNumber(number)
         if (name != number) {
             names.add(name)
@@ -863,6 +917,10 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 }
 
 fun Context.deleteConversation(threadId: Long) {
+    chatLooks.forgetThread(threadId)
+    stars.forgetThread(threadId)
+    chatFlags.forgetThread(threadId)
+    NotificationLooks(applicationContext).forgetThread(threadId)
     var uri = Sms.CONTENT_URI
     val selection = "${Sms.THREAD_ID} = ?"
     val selectionArgs = arrayOf(threadId.toString())
@@ -882,6 +940,7 @@ fun Context.deleteConversation(threadId: Long) {
     conversationsDB.deleteThreadId(threadId)
     messagesDB.deleteThreadMessages(threadId)
     MessagingCache.participantsCache.remove(threadId)
+    com.scooter1084.texts.helpers.PersonSounds(this).clear(threadId)
 
     if (config.customNotifications.contains(threadId.toString())) {
         config.removeCustomNotificationsByThreadId(threadId)
@@ -1026,6 +1085,7 @@ fun Context.markThreadMessagesRead(threadId: Long) {
 
     messagesDB.markThreadRead(threadId)
     conversationsDB.markRead(threadId)
+    WatchLink.unreadChanged(this)
 }
 
 fun Context.markThreadMessagesUnread(threadId: Long) {
@@ -1039,6 +1099,7 @@ fun Context.markThreadMessagesUnread(threadId: Long) {
         contentResolver.update(uri, contentValues, selection, selectionArgs)
     }
     conversationsDB.markUnread(threadId)
+    WatchLink.unreadChanged(this)
 } 
 
 @SuppressLint("NewApi")
@@ -1069,6 +1130,7 @@ fun Context.showReceivedMessageNotification(
     bitmap: Bitmap?,
 ) {
     Handler(Looper.getMainLooper()).post {
+        if (!chatFlags.isLocked(threadId)) copySignInCodeIfWanted(body)
         notificationHelper.showMessageNotification(
             messageId = messageId,
             isMms = isMms,
@@ -1078,6 +1140,17 @@ fun Context.showReceivedMessageNotification(
             bitmap = bitmap,
             sender = senderName
         )
+    }
+}
+
+/** Puts the sign-in code from a text that just arrived on the clipboard, when that setting is on. */
+fun Context.copySignInCodeIfWanted(body: String) {
+    if (!config.autoCopyCodes) return
+    val code = VerificationCodes.find(body) ?: return
+    try {
+        com.scooter1084.texts.helpers.CodeClipboard.copy(this, code)
+    } catch (_: Exception) {
+        // some phones refuse copying while the app is in the background; the Copy button is still there
     }
 }
 
@@ -1327,13 +1400,11 @@ fun Context.updateScheduledMessagesThreadId(messages: List<Message>, newThreadId
 
 fun Context.clearExpiredScheduledMessages(threadId: Long, messagesToDelete: List<Message>? = null) {
     val messages = messagesToDelete ?: messagesDB.getScheduledThreadMessages(threadId)
-    val cutoff = System.currentTimeMillis() - 1.minutes.inWholeMilliseconds
 
     try {
-        messages.filter { it.isScheduled && it.millis() < cutoff }.forEach { msg ->
-            messagesDB.delete(msg.id)
-        }
-        if (messages.filterNot { it.isScheduled && it.millis() < cutoff }.isEmpty()) {
+        // An overdue scheduled text is never deleted here any more: it was either sent (and removed
+        // then) or it is being held because it was too late, and the user decides what happens to it.
+        if (messages.isEmpty()) {
             // delete empty temporary thread
             val conversation = conversationsDB.getConversationWithThreadId(threadId)
             if (conversation != null && conversation.isScheduled) {

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_launcher_name" translatable="false">Scooter Texts</string>
-    <string name="type_a_message">Type a message…</string>
-    <string name="message_not_sent_short">Message not sent</string>
+    <string name="type_a_message">Write a text…</string>
+    <string name="message_not_sent_short">Text not sent</string>
     <string name="message_not_sent_touch_retry">Not sent. Touch to retry.</string>
-    <string name="message_sending_error">Your message to \'%s\' has not been sent</string>
-    <string name="add_person">Add Person</string>
+    <string name="message_sending_error">Your text to \'%s\' has not been sent</string>
+    <string name="add_person">Add person</string>
     <string name="attachment">Attachment</string>
-    <string name="no_conversations_found">No stored conversations have been found</string>
-    <string name="start_conversation">Start a conversation</string>
+    <string name="no_conversations_found">No chats yet</string>
+    <string name="start_conversation">Start a chat</string>
     <string name="reply">Reply</string>
-    <string name="show_character_counter">Show a character counter at writing messages</string>
-    <string name="loading_messages">Loading messages…</string>
+    <string name="show_character_counter">Show a character counter at writing texts</string>
+    <string name="loading_messages">Loading texts…</string>
     <string name="no_reply_support">Sender doesn\'t support replies</string>
     <string name="draft">Draft</string>
     <string name="sending">Sending…</string>
@@ -27,95 +27,95 @@
         <item quantity="other">and %d others</item>
     </plurals>
     <!-- New conversation -->
-    <string name="new_conversation">New conversation</string>
+    <string name="new_conversation">New chat</string>
     <string name="add_contact_or_number">Add Contact or Number…</string>
     <string name="suggestions">Suggestions</string>
     <!-- Group conversation -->
     <string name="members">Members</string>
-    <string name="conversation_name">Conversation name</string>
-    <string name="conversation_details">Conversation details</string>
-    <string name="rename_conversation">Rename conversation</string>
-    <string name="rename_conversation_warning">Only you can see this conversation name</string>
+    <string name="conversation_name">Chat name</string>
+    <string name="conversation_details">Chat details</string>
+    <string name="rename_conversation">Rename chat</string>
+    <string name="rename_conversation_warning">Only you can see this chat name</string>
     <!-- Schedule send -->
-    <string name="scheduled_message">Scheduled message</string>
-    <string name="schedule_message">Schedule message</string>
+    <string name="scheduled_message">Scheduled text</string>
+    <string name="schedule_message">Schedule text</string>
     <string name="schedule_send">Schedule send</string>
     <string name="cancel_schedule_send">Cancel schedule send</string>
     <string name="must_pick_time_in_the_future">You must pick a time in the future</string>
     <string name="schedule_send_warning">Keep the phone on and make sure there is nothing killing the app while in background.</string>
-    <string name="update_message">Update message</string>
+    <string name="update_message">Update text</string>
     <string name="send_now">Send now</string>
     <!-- Message details -->
-    <string name="message_details">Message details</string>
-    <string name="message_details_sender">Sender</string>
-    <string name="message_details_receiver">Receiver</string>
+    <string name="message_details">Text details</string>
+    <string name="message_details_sender">From</string>
+    <string name="message_details_receiver">To</string>
     <string name="message_details_sent_at">Sent at</string>
     <string name="message_details_received_at">Received at</string>
     <!-- Notifications -->
     <string name="channel_received_sms">Received SMS</string>
     <string name="new_message">New message</string>
-    <string name="mark_as_read">Mark as Read</string>
-    <string name="mark_as_unread">Mark as Unread</string>
+    <string name="mark_as_read">Mark as read</string>
+    <string name="mark_as_unread">Mark as unread</string>
     <string name="me">Me</string>
     <string name="enable_custom_notifications">Enable custom notifications</string>
     <!-- Archive -->
     <string name="unarchive">Unarchive</string>
-    <string name="empty_archive">Delete all archived conversations</string>
-    <string name="archived_conversations">Archive</string>
-    <string name="show_archived_conversations">Show archived conversations</string>
+    <string name="empty_archive">Delete all archived chats</string>
+    <string name="archived_conversations">Archived chats</string>
+    <string name="show_archived_conversations">Archived chats</string>
     <string name="archive">Archive</string>
-    <string name="no_archived_conversations">No archived conversations have been found</string>
+    <string name="no_archived_conversations">No archived chats have been found</string>
     <string name="archive_emptied_successfully">The archive has been emptied successfully</string>
-    <string name="empty_archive_confirmation">Are you sure you want to empty the archive? All archived conversations will be permanently lost.</string>
-    <string name="keep_conversations_archived">Keep conversations archived</string>
+    <string name="empty_archive_confirmation">Delete every archived chat for good? This can\'t be undone.</string>
+    <string name="keep_conversations_archived">Keep chats archived</string>
     <!-- Recycle bin -->
     <string name="restore">Restore</string>
-    <string name="restore_all_messages">Restore all messages</string>
-    <string name="empty_recycle_bin_messages_confirmation">Are you sure you want to empty the Recycle Bin? The messages will be permanently lost.</string>
-    <string name="skip_the_recycle_bin_messages">Skip the Recycle Bin, delete messages directly</string>
+    <string name="restore_all_messages">Restore all texts</string>
+    <string name="empty_recycle_bin_messages_confirmation">Empty the recycle bin? Those texts will be gone for good.</string>
+    <string name="skip_the_recycle_bin_messages">Skip the Recycle Bin, delete texts directly</string>
     <!-- Confirmation dialog -->
-    <string name="delete_whole_conversation_confirmation">Are you sure you want to delete all messages of this conversation?</string>
+    <string name="delete_whole_conversation_confirmation">Delete every text in this chat?</string>
     <string name="archive_confirmation">Are you sure you want to archive %s?</string>
-    <string name="restore_whole_conversation_confirmation">Are you sure you want to restore all messages of this conversation?</string>
+    <string name="restore_whole_conversation_confirmation">Bring back every text in this chat?</string>
     <string name="restore_confirmation">Are you sure you want to restore %s?</string>
     <!-- Are you sure you want to delete 5 conversations? -->
     <plurals name="delete_conversations">
-        <item quantity="one">%d conversation</item>
-        <item quantity="other">%d conversations</item>
+        <item quantity="one">%d chat</item>
+        <item quantity="other">%d chats</item>
     </plurals>
     <!-- Are you sure you want to delete 5 messages? -->
     <plurals name="delete_messages">
-        <item quantity="one">%d message</item>
-        <item quantity="other">%d messages</item>
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts</item>
     </plurals>
     <!-- Settings -->
     <string name="keyword">Keyword</string>
     <string name="blocked_keywords">Blocked keywords</string>
-    <string name="manage_blocked_keywords">Manage blocked keywords</string>
-    <string name="not_blocking_keywords">You are not blocking any keywords. You may add keywords here to block all messages containing them.</string>
+    <string name="manage_blocked_keywords">Blocked words</string>
+    <string name="not_blocking_keywords">No blocked words yet. Texts containing a word you add here are hidden.</string>
     <string name="add_a_blocked_keyword">Add a blocked keyword</string>
     <string name="lock_screen_visibility">Lock screen notification visibility</string>
-    <string name="sender_and_message">Sender and message</string>
-    <string name="sender_only">Sender only</string>
+    <string name="sender_and_message">Name and text</string>
+    <string name="sender_only">Name only</string>
     <string name="enable_delivery_reports">Enable delivery reports</string>
-    <string name="use_simple_characters">Remove accents and diacritics at sending messages</string>
-    <string name="send_on_enter">Send message on pressing Enter</string>
+    <string name="use_simple_characters">Remove accents and diacritics at sending texts</string>
+    <string name="send_on_enter">Send text on pressing Enter</string>
     <string name="mms_file_size_limit">Resize sent MMS images</string>
     <string name="mms_file_size_limit_none">No limit</string>
-    <string name="outgoing_messages">Outgoing messages</string>
-    <string name="group_message_mms">Send group messages as MMS</string>
-    <string name="send_group_message">Group message format</string>
-    <string name="group_message_send_description">Group MMS keeps replies in one conversation, but carrier charges may apply. Sending separately sends one message to each person. You can change this later in app settings.</string>
+    <string name="outgoing_messages">Outgoing texts</string>
+    <string name="group_message_mms">Send group texts as MMS</string>
+    <string name="send_group_message">Group text format</string>
+    <string name="group_message_send_description">Group MMS keeps replies in one chat, but carrier charges may apply. Sending separately sends one text to each person. You can change this later in app settings.</string>
     <string name="group_mms">Group MMS</string>
     <string name="separate_messages">Send separately</string>
-    <string name="send_long_message_mms">Send long messages as MMS</string>
+    <string name="send_long_message_mms">Send long texts as MMS</string>
     <!-- Export / Import -->
     <string name="messages">Messages</string>
     <string name="keywords">Keywords</string>
-    <string name="export_messages">Export messages</string>
+    <string name="export_messages">Export texts</string>
     <string name="export_sms">Export SMS</string>
     <string name="export_mms">Export MMS</string>
-    <string name="import_messages">Import messages</string>
+    <string name="import_messages">Import texts</string>
     <string name="import_sms">Import SMS</string>
     <string name="import_mms">Import MMS</string>
     <string name="no_option_selected">You have to select at least one item</string>
@@ -123,48 +123,48 @@
     <string name="import_blocked_keywords">Import blocked keywords</string>
     <!-- Errors -->
     <string name="empty_destination_address">Add a recipient first</string>
-    <string name="unable_to_save_message">Couldn\'t save the message</string>
-    <string name="error_service_is_unavailable">Message not sent: no service</string>
-    <string name="error_radio_turned_off">Message not sent. Check airplane mode</string>
-    <string name="sms_error_radio_unavailable">Message not sent: mobile connection unavailable</string>
-    <string name="sms_error_encoding">Message not sent: couldn\'t process the text</string>
-    <string name="sms_error_limit_exceeded">Message not sent: sending limit reached</string>
-    <string name="sms_error_fixed_dialing">Message not sent: blocked by Fixed Dialing Numbers</string>
-    <string name="sms_error_short_code_not_allowed">Message not sent. Check Premium SMS access</string>
-    <string name="sms_error_network_rejected">Message not sent: the network rejected it</string>
-    <string name="sms_error_invalid_arguments">Message not sent: invalid sending details</string>
-    <string name="sms_error_invalid_state">Message not sent: phone isn\'t ready</string>
-    <string name="sms_error_no_memory">Message not sent: not enough memory</string>
-    <string name="sms_error_invalid_format">Message not sent: message format error</string>
-    <string name="sms_error_system">Message not sent: phone service error</string>
-    <string name="sms_error_modem">Message not sent: phone connection error</string>
-    <string name="sms_error_network">Message not sent: network error</string>
-    <string name="sms_error_service_center">Message not sent. Check SMS center number</string>
-    <string name="sms_error_not_allowed">Message not sent: sending isn\'t allowed</string>
-    <string name="message_send_retry_later">Message not sent. Try again later</string>
+    <string name="unable_to_save_message">Couldn\'t save the text</string>
+    <string name="error_service_is_unavailable">Text not sent: no service</string>
+    <string name="error_radio_turned_off">Text not sent. Check airplane mode</string>
+    <string name="sms_error_radio_unavailable">Text not sent: mobile connection unavailable</string>
+    <string name="sms_error_encoding">Text not sent: couldn\'t process the text</string>
+    <string name="sms_error_limit_exceeded">Text not sent: sending limit reached</string>
+    <string name="sms_error_fixed_dialing">Text not sent: blocked by Fixed Dialing Numbers</string>
+    <string name="sms_error_short_code_not_allowed">Text not sent. Check Premium SMS access</string>
+    <string name="sms_error_network_rejected">Text not sent: the network rejected it</string>
+    <string name="sms_error_invalid_arguments">Text not sent: invalid sending details</string>
+    <string name="sms_error_invalid_state">Text not sent: phone isn\'t ready</string>
+    <string name="sms_error_no_memory">Text not sent: not enough memory</string>
+    <string name="sms_error_invalid_format">Text not sent: text format error</string>
+    <string name="sms_error_system">Text not sent: phone service error</string>
+    <string name="sms_error_modem">Text not sent: phone connection error</string>
+    <string name="sms_error_network">Text not sent: network error</string>
+    <string name="sms_error_service_center">Text not sent. Check SMS center number</string>
+    <string name="sms_error_not_allowed">Text not sent: sending isn\'t allowed</string>
+    <string name="message_send_retry_later">Text not sent. Try again later</string>
     <string name="sms_error_cancelled">Sending cancelled</string>
-    <string name="sms_error_not_supported">Message not sent: sending method unsupported</string>
-    <string name="sms_error_bluetooth">Message not sent: Bluetooth error</string>
-    <string name="sms_error_emergency">Message not sent: emergency mode is active</string>
-    <string name="sms_error_no_sim_selected">Message not sent: choose a SIM for messages</string>
-    <string name="sms_error_user_not_allowed">Message not sent: this user can\'t send messages</string>
-    <string name="sms_error_network_not_ready">Message not sent: network not ready</string>
-    <string name="sms_error_sim_missing">Message not sent: no SIM found</string>
-    <string name="sms_error_call_in_progress">Message not sent. Try again after your call</string>
-    <string name="sms_error_access_barred">Message not sent: network access blocked</string>
+    <string name="sms_error_not_supported">Text not sent: sending method unsupported</string>
+    <string name="sms_error_bluetooth">Text not sent: Bluetooth error</string>
+    <string name="sms_error_emergency">Text not sent: emergency mode is active</string>
+    <string name="sms_error_no_sim_selected">Text not sent: choose a SIM for texts</string>
+    <string name="sms_error_user_not_allowed">Text not sent: this user can\'t send texts</string>
+    <string name="sms_error_network_not_ready">Text not sent: network not ready</string>
+    <string name="sms_error_sim_missing">Text not sent: no SIM found</string>
+    <string name="sms_error_call_in_progress">Text not sent. Try again after your call</string>
+    <string name="sms_error_access_barred">Text not sent: network access blocked</string>
     <string name="sms_sending_error_details">%1$s (S%2$d)</string>
     <string name="sms_sending_error_radio_details">%1$s (S%2$d/%3$d)</string>
     <string name="sms_preparation_error_details">%1$s (A%2$d)</string>
-    <string name="mms_error_invalid_apn">Message not sent. Check APN settings</string>
-    <string name="mms_error_connection">Message not sent: couldn\'t reach carrier</string>
-    <string name="mms_error_http">Message not sent: carrier request failed</string>
-    <string name="mms_error_io">Message not sent: couldn\'t access its content</string>
-    <string name="mms_error_configuration">Message not sent: carrier settings unavailable</string>
-    <string name="mms_error_no_network">Message not sent: no data connection</string>
-    <string name="message_send_sim_unavailable">Message not sent: SIM unavailable</string>
-    <string name="mms_error_sim_inactive">Message not sent: SIM is inactive</string>
-    <string name="mms_error_data_disabled">Message not sent. Check mobile data settings</string>
-    <string name="mms_error_carrier_disabled">Message not sent: carrier doesn\'t allow MMS</string>
+    <string name="mms_error_invalid_apn">Text not sent. Check APN settings</string>
+    <string name="mms_error_connection">Text not sent: couldn\'t reach carrier</string>
+    <string name="mms_error_http">Text not sent: carrier request failed</string>
+    <string name="mms_error_io">Text not sent: couldn\'t access its content</string>
+    <string name="mms_error_configuration">Text not sent: carrier settings unavailable</string>
+    <string name="mms_error_no_network">Text not sent: no data connection</string>
+    <string name="message_send_sim_unavailable">Text not sent: SIM unavailable</string>
+    <string name="mms_error_sim_inactive">Text not sent: SIM is inactive</string>
+    <string name="mms_error_data_disabled">Text not sent. Check mobile data settings</string>
+    <string name="mms_error_carrier_disabled">Text not sent: carrier doesn\'t allow MMS</string>
     <string name="mms_sending_error_details">%1$s (M%2$d)</string>
     <string name="mms_sending_error_http_details">%1$s (M%2$d/%3$d)</string>
     <string name="invalid_short_code">Can\'t reply to short codes like this</string>
@@ -183,8 +183,615 @@
     <string name="faq_4_text">You need to enable \"Send group messages as MMS\" in the app settings. This will ensure that group messages are sent as proper MMS, allowing all participants to see each other\'s replies.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <!-- Everyday tools -->
+    <string name="react">React</string>
+    <string name="star_text">Star</string>
+    <string name="unstar_text">Remove star</string>
+    <string name="starred_texts">Starred texts</string>
+    <string name="no_starred_texts">No starred texts yet. Hold a text, open the menu and choose Star.</string>
+    <string name="copy_code">Copy code</string>
+    <string name="copy_code_with_number">Copy %s</string>
+    <string name="code_copied">Code copied</string>
+    <string name="auto_copy_codes">Copy sign-in codes automatically</string>
+    <string name="verification_code">Verification code</string>
+    <string name="remind_me_later">Remind me later</string>
+    <string name="remind_in_30_minutes">In 30 minutes</string>
+    <string name="remind_in_1_hour">In 1 hour</string>
+    <string name="remind_in_3_hours">In 3 hours</string>
+    <string name="remind_tomorrow_morning">Tomorrow at 8 AM</string>
+    <string name="reminder_set">Reminder set</string>
+    <string name="reminders">Reminders</string>
+    <string name="reminder_open_chat">Open the chat to see it</string>
+    <string name="wait_for_sending">One moment: a text is still waiting to send</string>
+    <string name="reminder_title">Reminder: text from %s</string>
+    <string name="late_scheduled_channel">Scheduled texts that didn\'t go out</string>
+    <string name="late_scheduled_title">Scheduled text to %s was not sent</string>
+    <string name="late_scheduled_body">It was due while your phone was off, so it was kept instead of sent late. Open the chat to send it now, change it, or delete it.</string>
+    <plurals name="sending_in_seconds">
+        <item quantity="one">Sending in %d second</item>
+        <item quantity="other">Sending in %d seconds</item>
+    </plurals>
+    <string name="undo">Undo</string>
+    <string name="waiting_to_send">Sending…</string>
+    <plurals name="waiting_attachments">
+        <item quantity="one">📎 %d attachment</item>
+        <item quantity="other">📎 %d attachments</item>
+    </plurals>
+    <string name="undo_send">Undo send: %s</string>
+    <string name="undo_send_off">Off</string>
+    <string name="undo_send_seconds">%d seconds</string>
+    <string name="quick_reactions">Quick reactions: %s</string>
+    <string name="quick_reactions_hint">Emoji with a space between each</string>
+    <string name="photos_and_links">Photos and links</string>
+    <string name="photos_and_videos">Photos and videos</string>
+    <string name="links">Links</string>
+    <string name="nothing_shared_yet">No photos, videos or links in this chat yet.</string>
+    <string name="scooter_tools">Tools</string>
+    <!-- Spam, locks and backups -->
+    <string name="spam_folder">Spam</string>
+    <string name="move_to_spam">Move to Spam</string>
+    <string name="not_spam">Not spam</string>
+    <string name="moved_to_spam">Moved to Spam</string>
+    <string name="no_spam">Nothing in Spam. Texts moved here stay quiet: no notifications.</string>
+    <string name="filter_spam">Move likely spam to the Spam folder</string>
+    <string name="lock_chat">Lock this chat</string>
+    <string name="unlock_chat">Unlock this chat</string>
+    <string name="chat_locked">Chat locked</string>
+    <string name="locked_chat">Locked chat</string>
+    <string name="unlock_chat_title">Unlock this chat</string>
+    <string name="set_screen_lock_first">Set up a fingerprint or screen lock on the phone first</string>
+    <string name="hide_on_lock_screen">Hide text on lock screen: %s</string>
+    <string name="backup_password">Password (leave empty for none)</string>
+    <string name="backup_password_needed">This backup has a password</string>
+    <string name="wrong_backup_password">Wrong password</string>
+    <!-- Read it and voice note words -->
+    <string name="read_it">Read it</string>
+    <string name="read_it_hint">Hear this text out loud</string>
+    <string name="reading_text">Reading this text…</string>
+    <string name="stop_reading">Stop</string>
+    <string name="read_it_voice">Read it voice</string>
+    <string name="read_it_voice_pick">Voice</string>
+    <string name="read_it_phone_voice">Phone\'s voice</string>
+    <string name="read_it_speed">Speed</string>
+    <string name="read_it_slower">Slower</string>
+    <string name="read_it_normal">Normal</string>
+    <string name="read_it_faster">Faster</string>
+    <string name="read_it_try">Try it</string>
+    <string name="read_it_sample">Hi! This is how I sound when I read your texts.</string>
+    <string name="read_it_voice_note">These voices are built into the app and run on your phone, with no internet. A text is only ever read when you tap Read it.</string>
+    <string-array name="read_it_voice_names" translatable="false">
+        <item>Jasper</item>
+        <item>Bella</item>
+        <item>Hugo</item>
+        <item>Luna</item>
+        <item>Bruno</item>
+        <item>Rosie</item>
+        <item>Leo</item>
+        <item>Kiki</item>
+    </string-array>
+    <string name="no_reading_voice">This phone has no reading voice set up</string>
+    <string name="show_words">Show words</string>
+    <string name="making_words">Listening to the voice note…</string>
+    <string name="no_words">No words heard</string>
+    <string name="words_not_available">This phone can\'t turn voice notes into words</string>
+    <string name="words_failed">Could not turn this voice note into words</string>
+    <!-- Voice notes -->
+    <string name="record_voice_note">Hold to record a voice note</string>
+    <string name="recording_voice_note">Recording %s. Let go to finish, slide away to cancel.</string>
+    <string name="voice_note_too_short">Hold the microphone to record, let go when done</string>
+    <string name="voice_note_cancelled">Voice note thrown away</string>
+    <string name="voice_note_failed">Could not use the microphone</string>
+    <!-- Auto-reply -->
+    <string name="auto_reply">Auto-reply</string>
+    <string name="watch">Watch</string>
+    <string name="watch_quick_replies">Quick replies on your watch</string>
+    <string name="watch_quick_reply">Quick reply</string>
+    <string name="watch_add_quick_reply">Add a quick reply</string>
+    <string name="watch_quick_reply_empty">Nothing was typed, so nothing changed</string>
+    <string name="watch_quick_replies_note">These show up on your watch when you reply. Tapping one there still shows it to you first, with a Send button.</string>
+    <string name="watch_privacy_note">Your watch talks to this phone over its own connection, not the internet. Locked chats and the Spam folder never go to the watch.</string>
+    <string name="watch_photo">Photo</string>
+    <string name="watch_video">Video</string>
+    <string name="watch_voice_note">Voice note</string>
+    <string name="watch_attachment">Attachment</string>
+    <string-array name="watch_default_phrases">
+        <item>Yes</item>
+        <item>No</item>
+        <item>OK</item>
+        <item>On my way</item>
+        <item>Call you later</item>
+        <item>Thanks!</item>
+    </string-array>
+    <string name="swipes">Swipes on the chat list</string>
+    <string name="swipe_left_to_right">Swipe a chat left to right</string>
+    <string name="swipe_right_to_left">Swipe a chat right to left</string>
+    <string name="swipe_action_read">Read / unread</string>
+    <string name="swipe_action_call">Call</string>
+    <string name="swipe_action_pin">Pin / unpin</string>
+    <string name="swipe_action_nothing">Nothing</string>
+    <string name="swipes_note">Call always asks first, so a stray swipe never dials anyone. A swipe never deletes or sends anything.</string>
+    <string name="swipe_mark_read">Read</string>
+    <string name="swipe_mark_unread">Unread</string>
+    <string name="swipe_pin">Pin</string>
+    <string name="call_now">Call</string>
+    <string name="call_question">Call %s?</string>
+    <string name="auto_reply_switch">Reply for me</string>
+    <string name="auto_reply_status_off">Off. Nobody gets an automatic reply.</string>
+    <string name="auto_reply_status_on_now">On now. People who text you get your reply.</string>
+    <string name="auto_reply_status_waiting">On, but outside its hours or dates right now.</string>
+    <string name="auto_reply_default_message">I can\'t answer right now. I\'ll get back to you as soon as I can.</string>
+    <string name="auto_reply_message">What it says</string>
+    <string name="tap_to_change">Tap to change</string>
+    <string name="auto_reply_when">When it runs</string>
+    <string name="auto_reply_always">Whenever it\'s on</string>
+    <string name="auto_reply_hours">Certain hours</string>
+    <string name="auto_reply_dates">Certain dates</string>
+    <string name="auto_reply_from">From</string>
+    <string name="auto_reply_until">Until</string>
+    <string name="auto_reply_first_day">First day</string>
+    <string name="auto_reply_last_day">Last day</string>
+    <string name="auto_reply_pick_day">Pick a day</string>
+    <string name="auto_reply_who">Who gets it</string>
+    <string name="auto_reply_contacts_only">Only my contacts</string>
+    <string name="auto_reply_contacts_only_detail">Strangers, banks and shops get no reply</string>
+    <string name="spam_notice_channel">Spam folder notes</string>
+    <string name="spam_notice_title">A text went to Spam</string>
+    <string name="spam_notice_body">Tap to check the Spam folder, in case it is a real one.</string>
+    <string name="send_text">Send</string>
+    <!-- About and the Spam menu -->
+    <string name="about_title">About Scooter Texts</string>
+    <string name="about_version">Version</string>
+    <string name="about_private">This app has no internet permission. Your texts, voice notes, looks and backups stay on this phone.</string>
+    <string name="about_made_with">Made with these open-source parts</string>
+    <string name="about_source">Scooter Texts is built on Fossify Messages and shares its GPL-3.0 license. Its source code is at github.com/Scooter1084/scooter-texts.</string>
+    <string name="spam_folder_count">Spam (%d)</string>
+    <string name="show_the_recycle_bin">Recycle bin</string>
+    <string name="text_pills_title">What would you like to do with this text?</string>
+    <string name="remove_person_confirm">Take %s off the list? They will get the away message again.</string>
+    <string name="open_in_popup">Open texts in a pop-up window</string>
+    <string name="open_in_popup_detail">Tapping a notification shows the chat over what you\'re doing. It closes after you send, or swipe its title away.</string>
+    <!-- Chat look, as pill cards -->
+    <string name="more_colors">More…</string>
+    <string name="chat_look_themes">🎨  One-tap themes</string>
+    <string name="theme_plain">Plain</string>
+    <string name="theme_scooter">Scooter</string>
+    <string name="theme_ocean">Ocean</string>
+    <string name="theme_mint">Mint</string>
+    <string name="theme_grape">Grape</string>
+    <string name="theme_sunset">Sunset</string>
+    <string name="theme_night">Night</string>
+    <string name="chat_background_photo_detail">Pick a photo from your phone</string>
+    <string name="chat_font_title">Font</string>
+    <string name="chat_nickname_title">Nickname</string>
+    <string name="chat_picture_detail">Shown instead of the contact photo</string>
+    <string name="saved_looks_tap">Tap a saved look to use it here.</string>
+    <string name="look_used">Using “%s”</string>
+    <string name="chat_look_more">More</string>
+    <string name="copy_look_to_chat">Copy this look to another chat</string>
+    <string name="copy_look_to_chat_detail">Colors, shape and text. Their picture stays.</string>
+    <string name="look_copied">Look copied to %s</string>
+    <string name="no_other_chats">There are no other chats yet</string>
+    <string name="reset_look_all_confirm">Go back to the app\'s own look for every chat?</string>
+    <string name="reset_look_this_confirm">Drop this chat\'s own look and use the look for all chats?</string>
+    <string name="reset_notifications_confirm">Go back to the usual notification settings?</string>
+    <string name="delete_saved_look_confirm">Delete the saved look “%s”?</string>
+    <string name="empty_look_name">Please give the look a name</string>
+    <string name="empty_letter">Please type one letter or number</string>
+    <string name="empty_emoji">Please type one emoji</string>
+    <string name="status_bar_icon_title">Status bar icon</string>
+    <string name="status_bar_icon_detail">The small icon at the top of the screen</string>
+    <string name="notification_picture_title">Notification picture</string>
+    <string name="photos_in_notifications_title">Show photos in notifications</string>
+    <string name="hide_on_lock_screen_title">Hide text on lock screen</string>
+    <string name="hide_on_lock_screen_detail">Only the name shows while the phone is locked</string>
+    <string name="shape_square">Square</string>
+    <string name="shape_soft">Soft</string>
+    <string name="shape_round">Round</string>
+    <string name="shape_bubbly">Bubbly</string>
+    <string name="size_snug">Snug</string>
+    <string name="size_normal">Normal</string>
+    <string name="size_roomy">Roomy</string>
+    <string name="text_small">Small</string>
+    <string name="text_big">Big</string>
+    <string name="text_huge">Huge</string>
+    <string name="dim_light">Light</string>
+    <string name="dim_medium">Medium</string>
+    <string name="dim_dark">Dark</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_red">Red</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_indigo">Indigo</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_green">Green</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_brown">Brown</string>
+    <string name="color_gray">Gray</string>
+    <string name="color_black">Black</string>
+    <string name="color_light_gray">Light gray</string>
+    <string name="color_white">White</string>
+    <string name="color_cream">Cream</string>
+    <string name="color_sky">Sky</string>
+    <string name="color_mint">Mint</string>
+    <string name="color_lilac">Lilac</string>
+    <string name="color_peach">Peach</string>
+    <string name="color_night">Night</string>
+    <!-- Settings, as pill cards -->
+    <string name="settings_title">Settings</string>
+    <string name="pill_chosen">%s, chosen</string>
+    <string name="settings_card_look">🎨  Look</string>
+    <string name="settings_card_sending">✉️  Sending</string>
+    <string name="settings_card_notifications">🔔  Notifications</string>
+    <string name="settings_card_helpers">✨  Handy extras</string>
+    <string name="settings_card_privacy">🔒  Privacy and spam</string>
+    <string name="settings_card_old_chats">🗂️  Archive and bin</string>
+    <string name="settings_card_backup">💾  Backup</string>
+    <string name="settings_card_about">ℹ️  About</string>
+    <string name="chat_look_all_chats_detail">Bubbles, colors, background and fonts</string>
+    <string name="app_colors">App colors</string>
+    <string name="app_colors_detail">Pick a fun look for the whole app</string>
+    <string name="pick_a_look">🎨  Pick a look</string>
+    <string name="pick_a_look_detail">Each look sets the background, the words and the buttons together, so they always match.</string>
+    <string name="app_theme_scooter">🧡 Scooter</string>
+    <string name="app_theme_blueberry">💙 Blueberry</string>
+    <string name="app_theme_grape">💜 Grape</string>
+    <string name="app_theme_bubblegum">🩷 Bubblegum</string>
+    <string name="app_theme_lime">💚 Lime fizz</string>
+    <string name="app_theme_night">🌙 Night</string>
+    <string name="own_colors">🖌️  Your own colors</string>
+    <string name="own_colors_row">Pick each color yourself</string>
+    <string name="own_colors_detail">For fine-tuning: words, background and buttons one by one</string>
+    <string name="app_text_size">Text size in the app</string>
+    <string name="date_time_format">Date and time format</string>
+    <string name="undo_send_title">Time to undo a text</string>
+    <string name="undo_send_detail">Each text waits this long, so you can stop it</string>
+    <string name="quick_reactions_title">Quick reactions</string>
+    <string name="quick_reactions_detail">The emoji you see first when you react</string>
+    <string name="send_on_enter_short">The Enter key sends the text</string>
+    <string name="show_counter_short">Show a letter counter while writing</string>
+    <string name="simple_letters_short">Take accents off before sending</string>
+    <string name="simple_letters_detail">é becomes e. Longer texts fit in one message.</string>
+    <string name="delivery_reports_short">Tell me when a text is delivered</string>
+    <string name="long_as_mms_short">Send long texts in one piece</string>
+    <string name="long_as_mms_detail">Instead of several pieces (MMS)</string>
+    <string name="group_as_mms_short">Group texts go to one shared chat</string>
+    <string name="group_as_mms_detail">Everyone sees the replies (MMS)</string>
+    <string name="picture_size_short">Shrink photos I send</string>
+    <string name="notification_sound_short">Sound, vibration and pop-ups</string>
+    <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
+    <string name="lock_screen_show">On the lock screen, show</string>
+    <string name="lock_name_and_text">Name and text</string>
+    <string name="lock_name_only">Name only</string>
+    <string name="lock_nothing">Nothing</string>
+    <string name="auto_copy_codes_detail">Ready to paste. Never from locked chats.</string>
+    <string name="auto_reply_detail">An away message while you\'re busy</string>
+    <string name="read_it_voice_detail">The voice that reads texts out loud</string>
+    <string name="swipes_detail">What swiping a chat left or right does</string>
+    <string name="watch_detail">Quick replies and what your watch shows</string>
+    <string name="lock_whole_app">Lock the whole app</string>
+    <string name="lock_whole_app_detail">Fingerprint, PIN or pattern to open it</string>
+    <string name="filter_spam_detail">Only strangers\' texts with a link and a junk phrase</string>
+    <string name="blocked_numbers_short">Blocked numbers</string>
+    <string name="blocked_words_short">Blocked words</string>
+    <string name="blocked_words_detail">Texts with these words are hidden</string>
+    <string name="keep_archived_short">Keep archived chats archived</string>
+    <string name="keep_archived_detail">Even when a new text comes in</string>
+    <string name="recycle_bin_short">Deleted texts go to the bin first</string>
+    <string name="recycle_bin_detail">So you can bring them back</string>
+    <string name="empty_bin">Empty the bin</string>
+    <string name="save_backup">Save a backup</string>
+    <string name="save_backup_detail">All your texts in one file, with a password if you like</string>
+    <string name="restore_backup">Bring back a backup</string>
+    <string name="restore_backup_detail">From a file saved before</string>
+    <string name="auto_reply_exceptions">People who don\'t get it</string>
+    <string name="auto_reply_add_contacts">Add from contacts</string>
+    <string name="auto_reply_add_number">Add a phone number</string>
+    <string name="auto_reply_no_contacts">No contacts with phone numbers found</string>
+    <string name="remove_person">Remove</string>
+    <string name="auto_reply_note">Each person gets the reply once a day. Group chats, short codes and blocked numbers never get it.</string>
+    <!-- Notification look -->
+    <string name="chat_look_notifications">Notifications</string>
+    <string name="status_bar_icon">Status bar icon: %s</string>
+    <string name="notification_picture">Notification picture: %s</string>
+    <string name="photos_in_notifications">Photos in notifications: %s</string>
+    <string name="setting_on">On</string>
+    <string name="setting_off">Off</string>
+    <string name="icon_app">App icon</string>
+    <string name="icon_heart">Heart</string>
+    <string name="icon_star">Star</string>
+    <string name="icon_bell">Bell</string>
+    <string name="icon_pin">Pin</string>
+    <string name="icon_person">Person</string>
+    <string name="icon_people">People</string>
+    <string name="icon_phone">Phone</string>
+    <string name="icon_tag">Tag</string>
+    <string name="icon_letter">A letter</string>
+    <string name="icon_drawn">✏️ Draw my own</string>
+    <string name="draw_icon_title">Draw your icon</string>
+    <string name="draw_icon_card">✏️  Draw with your finger</string>
+    <string name="draw_icon_hint">Bold, simple shapes work best: a heart, a star, a letter. Android shows it small and in one colour.</string>
+    <string name="draw_icon_pad">Drawing area</string>
+    <string name="draw_icon_clear">Clear</string>
+    <string name="draw_icon_preview">👀  How it will look</string>
+    <string name="draw_icon_save">Use this icon</string>
+    <string name="draw_icon_empty">Draw something first</string>
+    <string name="icon_from_picture">Shape from this chat\'s picture</string>
+    <string name="icon_letter_hint">One letter or number</string>
+    <string name="picture_contact">Contact photo</string>
+    <string name="picture_chat">Picture for this chat</string>
+    <string name="picture_emoji">Emoji on a color</string>
+    <string name="picture_emoji_hint">One emoji</string>
+    <string name="reset_notifications_this">Use the notification settings for all chats</string>
+    <string name="reset_notifications_all">Back to the app\'s own notifications</string>
+    <!-- Chat look -->
+    <string name="chat_look">Chat look</string>
+    <string name="chat_look_all_chats">Look for all chats</string>
+    <string name="chat_look_scope_this">Changes here are for this chat only.</string>
+    <string name="chat_look_scope_all">Changes here are for every chat that doesn\'t have its own look.</string>
+    <string name="chat_look_sample_received">Are we still on for Saturday?</string>
+    <string name="chat_look_sample_sent">Yes! See you at 6.</string>
+    <string name="chat_look_bubbles">Bubbles</string>
+    <string name="chat_look_background">Background</string>
+    <string name="chat_look_text">Text</string>
+    <string name="chat_look_this_chat">This chat</string>
+    <string name="chat_look_saved_looks">Saved looks</string>
+    <string name="sent_bubble_color">Color of my bubbles</string>
+    <string name="received_bubble_color">Color of their bubbles</string>
+    <string name="bubble_roundness">Bubble roundness</string>
+    <string name="bubble_size">Bubble size</string>
+    <string name="chat_background_color">Background color</string>
+    <string name="chat_background_photo">Background photo</string>
+    <string name="remove_background_photo">Remove background photo</string>
+    <string name="remove_background_color">Remove background color</string>
+    <string name="photo_darkness">Photo darkness</string>
+    <string name="chat_text_size">Text size</string>
+    <string name="chat_font">Font: %s</string>
+    <string name="chat_font_app">App font</string>
+    <string name="chat_font_plain">Plain</string>
+    <string name="chat_font_serif">Book</string>
+    <string name="chat_font_typewriter">Typewriter</string>
+    <string name="chat_nickname">Nickname: %s</string>
+    <string name="chat_picture">Picture for this chat</string>
+    <string name="remove_chat_picture">Remove picture for this chat</string>
+    <string name="save_this_look">Save this look</string>
+    <string name="use_saved_look">Use a saved look</string>
+    <string name="delete_saved_look">Delete a saved look</string>
+    <string name="look_name">Name for this look</string>
+    <string name="look_saved">Look saved</string>
+    <string name="reset_chat_look_this">Use the look for all chats</string>
+    <string name="reset_chat_look_all">Back to the app\'s own look</string>
+    <string name="change_look_for_all_chats">Change the look for all chats</string>
+    <string name="could_not_use_picture">That picture couldn\'t be used</string>
+    <!-- notification buttons -->
+    <string name="remind_in_1_hour_short">Remind in 1 hr</string>
+    <string name="hidden_chat_sender">Someone</string>
+
+    <!-- mute a chat -->
+    <string name="mute_chat">Mute this chat</string>
+    <string name="unmute_chat">Unmute this chat</string>
+    <string name="mute_title">No notifications from this chat for…</string>
+    <string name="mute_1_hour">1 hour</string>
+    <string name="mute_8_hours">8 hours</string>
+    <string name="mute_until_tomorrow">Until tomorrow morning</string>
+    <string name="mute_for_good">Until I turn them back on</string>
+    <string name="chat_muted">Muted. Texts still arrive, just quietly.</string>
+    <string name="chat_unmuted">Notifications are back on for this chat</string>
+
+    <!-- remind me if no reply -->
+    <string name="remind_no_reply">Remind me if no reply</string>
+    <string name="cancel_remind_no_reply">Cancel the no-reply reminder</string>
+    <string name="no_reply_question">If there\'s no reply, remind me…</string>
+    <string name="no_reply_set">You\'ll get a reminder if they don\'t reply</string>
+    <string name="no_reply_cancelled">No-reply reminder cancelled</string>
+    <string name="no_reply_title">No reply yet from %s</string>
+    <string name="no_reply_body">You sent: %s</string>
+
+    <!-- hidden chats -->
+    <string name="hide_chat">Hide this chat</string>
+    <string name="unhide_chat">Show in my chat list again</string>
+    <string name="hide_chat_confirm">This chat will leave your chat list, search, the widget and the watch. Its notifications won\'t show the name or the text. You can find it under Hidden chats in the menu, after your fingerprint or screen lock.</string>
+    <string name="chat_hidden">Chat hidden</string>
+    <string name="chat_unhidden">The chat is back in your chat list. It stays locked.</string>
+    <string name="hidden_chats">Hidden chats</string>
+    <string name="hidden_chats_empty">No hidden chats. To hide one, open it and pick Hide this chat in its menu.</string>
+    <string name="hidden_chat_unread">New texts</string>
+    <string name="hidden_chats_note">To bring a chat back, open it and pick Show in my chat list again.</string>
+
+    <!-- home-screen widget -->
+    <string name="widget_name">Unread texts</string>
+    <string name="widget_description">Who has sent you texts you haven\'t read yet. Names only.</string>
+    <string name="widget_all_read">All caught up</string>
+    <string name="widget_unread_count">Unread (%d)</string>
+    <string name="widget_more">+%d more</string>
+
+    <!-- search filters -->
+    <string name="search_everything">Everything</string>
+    <string name="search_texts">Texts</string>
+    <string name="search_names">Names</string>
+    <string name="search_starred">Starred</string>
+    <string name="search_photos">Photos</string>
+
+    <!-- weekly backup -->
+    <string name="weekly_backup">Weekly backup</string>
+    <string name="weekly_backup_detail">Saves all your texts to a folder once a week, locked with a password</string>
+    <string name="weekly_backup_needs_setup">Pick a folder and a password first</string>
+    <string name="weekly_backup_folder">Folder</string>
+    <string name="weekly_backup_folder_lost">The app can\'t reach this folder any more. Pick it again.</string>
+    <string name="weekly_backup_pick">Pick</string>
+    <string name="weekly_backup_password_detail">Needed to open a backup. Keep it somewhere safe: without it the backup can\'t be opened.</string>
+    <string name="weekly_backup_password_set">Set</string>
+    <string name="weekly_backup_password">Backup password</string>
+    <string name="backup_password_again">Type the password again</string>
+    <string name="weekly_backup_password_short">Use at least %d letters or numbers</string>
+    <string name="weekly_backup_password_mismatch">The two passwords don\'t match</string>
+    <string name="weekly_backup_password_saved">Password saved</string>
+    <string name="weekly_backup_now">Back up now</string>
+    <string name="weekly_backup_running">Backing up…</string>
+    <string name="weekly_backup_never">Never</string>
+    <string name="weekly_backup_saved">Backup saved</string>
+    <string name="weekly_backup_failed">The last backup didn\'t work. Check the folder and try Back up now.</string>
+    <string name="weekly_backup_note">The newest 4 weekly backups are kept and older ones are removed. Backups you save yourself are never touched. To bring texts back, use Bring back a backup.</string>
+
+    <!-- crop or turn a photo -->
+    <string name="photo_edit">Crop or turn photo</string>
+    <string name="photo_edit_hint">Tip: tap the photo to crop or turn it before sending</string>
+    <string name="photo_turn_left">Turn left</string>
+    <string name="photo_turn_right">Turn right</string>
+    <string name="photo_reset">Undo crop</string>
+    <string name="photo_use">Use photo</string>
+    <string name="photo_crop_area">Photo with a crop frame. Drag the corners to crop.</string>
+
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
+    <!-- Scam warning -->
+    <string name="scam_pill">⚠️ Looks like a scam · Why?</string>
+    <string name="scam_pill_description">Warning: this text looks like a scam. Tap to see why.</string>
+    <string name="scam_title">This text looks like a scam because:</string>
+    <string name="scam_advice">Don\'t tap its links or reply. If it says it\'s from a company, contact the company yourself using its app or the number on your card.</string>
+    <string name="scam_got_it">Got it</string>
+    <string name="scam_not_a_scam">It\'s fine</string>
+    <string name="scam_reason_short_link">It has a shortened link, so you can\'t see where it really goes</string>
+    <string name="scam_reason_number_link">Its link is a string of numbers instead of a web address</string>
+    <string name="scam_reason_look_alike_letters">Its link uses look-alike letters to imitate a real site</string>
+    <string name="scam_reason_fake_company">Its link uses a company\'s name but isn\'t that company\'s website</string>
+    <string name="scam_reason_odd_ending">Its link ends in an unusual way that scams often use</string>
+    <string name="scam_reason_not_secure">Its link is not a secure (https) link</string>
+    <string name="scam_reason_package">It\'s about a package problem, a common trick</string>
+    <string name="scam_reason_account">It says your account or card has a problem</string>
+    <string name="scam_reason_toll">It\'s about an unpaid toll, a common trick</string>
+    <string name="scam_reason_prize">It offers a prize, reward or gift card</string>
+    <string name="scam_reason_urgent">It rushes you to act fast</string>
+    <string name="scam_reason_money">It\'s about crypto, investments or sending money</string>
+    <string name="scam_reason_reply_to_activate">It asks you to reply so its link starts working, which switches off your phone\'s protection</string>
+
+    <!-- Show the real link first -->
+    <string name="link_check_title">This link goes to:</string>
+    <string name="link_check_email_title">Write an email to:</string>
+    <string name="link_check_goes_to">This link goes to %s</string>
+    <string name="link_check_careful">Be careful:</string>
+    <string name="link_check_open">Open</string>
+
+    <!-- Private typing -->
+    <string name="private_typing">Private typing</string>
+    <string name="private_typing_detail">Asks the keyboard not to remember what you type</string>
+    <string name="private_typing_locked_only">Locked and hidden chats</string>
+    <string name="private_typing_everywhere">Every chat</string>
+
+    <!-- Nicknames -->
+    <string name="give_nickname">Give a nickname</string>
+    <string name="nickname_hint">Like Plumber or Pharmacy</string>
+    <string name="nickname_save">Save</string>
+    <string name="nickname_remove">Remove nickname</string>
+    <string name="nickname_saved">Nickname saved. Only you see it.</string>
+    <string name="nickname_removed">Nickname removed</string>
+
+    <!-- Own sound per person -->
+    <string name="chat_sound">Sound for this chat</string>
+    <string name="chat_sound_title">Know it\'s %s without looking</string>
+    <string name="chat_sound_sound">Sound</string>
+    <string name="chat_sound_buzz">Buzz</string>
+    <string name="chat_sound_back_to_normal">Back to the normal sound and buzz</string>
+    <string name="chat_sound_normal_again">This chat uses the normal sound again</string>
+    <string name="sound_normal">Normal</string>
+    <string name="sound_silent">Silent</string>
+    <string name="sound_own">Own sound</string>
+    <string name="sound_set">Sound set: %s</string>
+    <string name="buzz_set">Buzz set: %s</string>
+    <string name="sound_channel_name">Texts from %s</string>
+    <string name="buzz_normal">Normal</string>
+    <string name="buzz_short">Short</string>
+    <string name="buzz_long">Long</string>
+    <string name="buzz_heartbeat">Heartbeat</string>
+    <string name="buzz_none">No buzz</string>
+
+    <!-- Clean up -->
+    <string name="clean_up_title">Clean up texts</string>
+    <string name="clean_up_row_detail">Delete old texts and used sign-in codes</string>
+    <string name="clean_up_old_card">Old texts</string>
+    <string name="clean_up_old">Clean up old texts</string>
+    <string name="clean_up_old_detail">Every so often you\'ll be asked whether to delete texts older than the age below. Nothing is deleted until you say yes.</string>
+    <string name="clean_up_older_than">Older than</string>
+    <string name="clean_up_6_months">6 months</string>
+    <string name="clean_up_1_year">1 year</string>
+    <string name="clean_up_2_years">2 years</string>
+    <string name="clean_up_now">Clean up now</string>
+    <string name="clean_up_counting">Counting…</string>
+    <string name="clean_up_working">Deleting…</string>
+    <string name="clean_up_nothing">No texts are that old</string>
+    <string name="clean_up_delete">Delete them</string>
+    <string name="clean_up_old_note">Starred texts and locked or hidden chats are always kept. With the weekly backup on, you\'re only asked right after a backup has saved your texts.</string>
+    <string name="clean_up_codes_card">Sign-in codes</string>
+    <string name="clean_up_codes">Sign-in codes clean themselves up</string>
+    <string name="clean_up_codes_detail">Texts with a sign-in code delete themselves a day after they arrive (unless starred), and a copied code is cleared from the clipboard after a minute</string>
+    <string name="clean_up_channel">Clean up old texts</string>
+    <string name="clean_up_offer_title">Clean up old texts?</string>
+    <plurals name="clean_up_offer_body">
+        <item quantity="one">%d text is older than you chose to keep. Tap to look. Nothing is deleted until you say yes.</item>
+        <item quantity="other">%d texts are older than you chose to keep. Tap to look. Nothing is deleted until you say yes.</item>
+    </plurals>
+    <plurals name="clean_up_count">
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts</item>
+    </plurals>
+    <plurals name="clean_up_confirm">
+        <item quantity="one">%1$d text older than %2$s will be deleted for good. Starred texts and locked or hidden chats are kept. This can\'t be undone.</item>
+        <item quantity="other">About %1$d texts older than %2$s will be deleted for good. Starred texts and locked or hidden chats are kept. This can\'t be undone.</item>
+    </plurals>
+    <plurals name="clean_up_done">
+        <item quantity="one">%d text deleted</item>
+        <item quantity="other">%d texts deleted</item>
+    </plurals>
+
+    <!-- Security check-up -->
+    <string name="security_checkup">Security check-up</string>
+    <string name="security_checkup_detail">See at a glance how private your texts are</string>
+    <string name="checkup_all_good">🎉 All good! Your texts are well protected.</string>
+    <plurals name="checkup_problems">
+        <item quantity="one">%d thing to look at</item>
+        <item quantity="other">%d things to look at</item>
+    </plurals>
+    <string name="checkup_look_at">Worth a look</string>
+    <string name="checkup_fine">Looking good</string>
+    <string name="checkup_note">Tap a line to change it. Lines with ℹ️ are up to you.</string>
+    <string name="checkup_yes">Yes</string>
+    <string name="checkup_no">No</string>
+    <string name="checkup_default_app">Scooter Texts is your texting app</string>
+    <string name="checkup_default_app_detail">Only your texting app can read and send texts</string>
+    <string name="checkup_phone_lock">Your phone has a screen lock</string>
+    <string name="checkup_phone_lock_detail">Locked chats and the app lock use it</string>
+    <string name="checkup_no_internet">Stays offline</string>
+    <string name="checkup_no_internet_detail">This app can\'t go online, so your texts can\'t be sent anywhere by it</string>
+    <string name="checkup_lock_screen">Lock screen</string>
+    <string name="checkup_lock_screen_shows">Texts show on the lock screen. You can hide them in Settings.</string>
+    <string name="checkup_lock_screen_hides">Texts don\'t show on the lock screen</string>
+    <string name="checkup_shows_texts">Shows texts</string>
+    <string name="checkup_hidden">Hidden</string>
+    <string name="checkup_backup_off">Off. Turn it on so you never lose your texts.</string>
+    <string name="checkup_backup_last">Last backup %s</string>
+    <string name="checkup_scam">Scam warnings</string>
+    <string name="checkup_scam_detail">Texts that look like scams get a warning</string>
+    <string name="checkup_links">Links show where they go</string>
+    <string name="checkup_links_detail">Tapping a link shows the real address before anything opens</string>
+    <string name="checkup_private_chats">Locked and hidden chats</string>
+    <string name="checkup_private_chats_detail">%1$d locked, %2$d hidden</string>
+    <!-- settings home page -->
+    <string name="settings_home_look">Colors, chat style, text size, language</string>
+    <string name="settings_home_sending">Undo, quick reactions, picture size</string>
+    <string name="settings_home_notifications">Sound, lock screen, pop-up window</string>
+    <string name="settings_home_privacy">App lock, spam, sign-in codes, blocked numbers</string>
+    <string name="settings_home_helpers">Auto-reply, Read it, swipes, watch</string>
+    <string name="settings_home_old">Archive, recycle bin, clean up texts</string>
+    <string name="settings_home_backup">Save, bring back, weekly backup</string>
+    <string name="settings_home_about">What\'s new</string>
+    <string name="sending_more">More sending options</string>
+    <string name="sending_more_detail">Accents, delivery reports, picture texts</string>
+    <!-- chat menu: the More… sheet -->
+    <string name="chat_more">More…</string>
+    <string name="chat_more_person">👤  This chat</string>
+    <string name="chat_more_reminders">⏰  Reminders</string>
+    <string name="chat_more_privacy">🔒  Privacy</string>
+    <string name="delete_scheduled_confirm">Delete this scheduled text? It won\'t be sent.</string>
 </resources>

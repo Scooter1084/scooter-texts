@@ -109,6 +109,16 @@
 
         </RelativeLayout>
 
+        <ImageView
+            android:id="@+id/thread_background_image"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            app:layout_constraintBottom_toTopOf="@id/short_code_holder"
+            app:layout_constraintTop_toBottomOf="@id/thread_add_contacts" />
+
         <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
             android:id="@+id/thread_messages_fastscroller"
             android:layout_width="match_parent"
