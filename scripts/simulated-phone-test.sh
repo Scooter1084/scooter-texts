@@ -160,12 +160,16 @@ wait_for_notification() {
 
 # Opens the app and backs out of whatever screen was left open until the chat list shows.
 go_to_chat_list() {
-    local i
-    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-    for i in 1 2 3 4 5 6; do
-        sleep 2
-        if dump_ui "$OUT/current.xml" && screen_has "$PKG:id/conversations_list"; then return 0; fi
-        adb shell input keyevent KEYCODE_BACK
+    local i attempt
+    # the simulator's home screen sometimes freezes ("isn't responding"): then clear that and launch again
+    for attempt in 1 2; do
+        adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+        for i in 1 2 3 4 5 6; do
+            sleep 2
+            if dump_ui "$OUT/current.xml" && screen_has "$PKG:id/conversations_list"; then return 0; fi
+            clear_system_popups || true
+            adb shell input keyevent KEYCODE_BACK
+        done
     done
     return 1
 }
