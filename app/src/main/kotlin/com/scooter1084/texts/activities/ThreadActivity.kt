@@ -14,7 +14,9 @@ import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
+import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.NoReplyReminders
@@ -74,7 +76,6 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.PermissionRequiredDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.addBlockedNumber
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
@@ -125,7 +126,6 @@ import org.fossify.commons.helpers.VcfExporter
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isSPlus
 import org.fossify.commons.models.PhoneNumber
-import org.fossify.commons.models.RadioItem
 import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.BuildConfig
 import com.scooter1084.texts.R
@@ -422,7 +422,7 @@ open class ThreadActivity : SimpleActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
-        if (hasFocus) com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
+        if (hasFocus) CodeClipboard.clearIfDue(this)
     }
 
     override fun onResume() {
@@ -559,18 +559,43 @@ open class ThreadActivity : SimpleActivity() {
                 participants.size == 1 && participants.first().name == firstPhoneNumber && !isRecycleBin
             findItem(R.id.copy_number).isVisible =
                 participants.size == 1 && !firstPhoneNumber.isNullOrEmpty() && !isRecycleBin
+
+            // the menu keeps only the everyday things; the rest go in the More… sheet, in groups
+            moreChoices = MORE_GROUPS.map { (title, ids) ->
+                title to ids.filter { findItem(it).isVisible }.map { it to findItem(it).title.toString() }
+            }.filter { it.second.isNotEmpty() }
+            MORE_GROUPS.forEach { (_, ids) -> ids.forEach { findItem(it).isVisible = false } }
+            findItem(R.id.more_options).isVisible = moreChoices.isNotEmpty()
+        }
+    }
+
+    /** What the More… sheet offers right now: group title, then (menu id, label) pairs. */
+    private var moreChoices: List<Pair<Int, List<Pair<Int, String>>>> = emptyList()
+
+    private fun showMoreSheet() {
+        PillSheet.show(this) { box, ui, close ->
+            moreChoices.forEach { (title, items) ->
+                val card = ui.card(box, getString(title))
+                items.forEach { (id, label) ->
+                    ui.row(card, label, arrow = false) {
+                        close()
+                        handleMenuId(id)
+                    }
+                }
+            }
         }
     }
 
     private fun setupOptionsMenu() {
         binding.threadToolbar.setOnMenuItemClickListener { menuItem ->
             if (participants.isEmpty()) return@setOnMenuItemClickListener true
-            return@setOnMenuItemClickListener handleMenuItemAction(menuItem)
+            return@setOnMenuItemClickListener handleMenuId(menuItem.itemId)
         }
     }
 
-    private fun handleMenuItemAction(menuItem: MenuItem): Boolean {
-        when (menuItem.itemId) {
+    private fun handleMenuId(id: Int): Boolean {
+        when (id) {
+            R.id.more_options -> showMoreSheet()
             R.id.block_number -> blockNumber()
             R.id.delete -> askConfirmDelete()
             R.id.restore -> askConfirmRestoreAll()
@@ -583,8 +608,8 @@ open class ThreadActivity : SimpleActivity() {
             R.id.hide_chat -> hideChat()
             R.id.unhide_chat -> unhideChat()
             R.id.mute_chat -> pickMuteTime()
-            R.id.give_nickname -> askNickname()
-            R.id.chat_sound -> pickChatSound()
+            R.id.give_nickname -> chatNumber()?.let { personSheets.askNickname(it) }
+            R.id.chat_sound -> personSheets.pickSound()
             R.id.unmute_chat -> {
                 chatFlags.setMuted(threadId, null)
                 toast(R.string.chat_unmuted)
@@ -614,13 +639,8 @@ open class ThreadActivity : SimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (resultCode != Activity.RESULT_OK) return
-        if (requestCode == PICK_SOUND_REQUEST) {
-            // no sound picked means the user chose "Silent"
-            val picked = resultData?.let {
-                androidx.core.content.IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-            }
-            personSounds.setSound(threadId, picked ?: Uri.EMPTY, chatTitle())
-            toast(getString(R.string.sound_set, personSounds.soundName(threadId)))
+        if (requestCode == ChatPersonSheets.PICK_SOUND_REQUEST) {
+            personSheets.onSoundPicked(resultData)
             return
         }
         val data = resultData?.data
@@ -2001,21 +2021,6 @@ open class ThreadActivity : SimpleActivity() {
         if (pendingSend != null) return
         readItBar?.dismiss()
         textPills?.dismiss()
-        val ui = PillUi(this)
-        val sheet = BottomSheetDialog(this)
-        val density = resources.displayMetrics.density
-        val radius = SHEET_RADIUS_DP * density
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (SHEET_PADDING_DP * density).toInt()
-            setPadding(pad, pad, pad, pad)
-            background = GradientDrawable().apply {
-                setColor(getProperBackgroundColor())
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }
-        }
-        ui.note(box, getString(R.string.text_pills_title))
-
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun add(label: Int, action: () -> Unit) {
             actions += getString(label) to action
@@ -2036,16 +2041,13 @@ open class ThreadActivity : SimpleActivity() {
                 add(R.string.copy_code) { copyCode(code) }
             }
         }
-        ui.choices(box, actions.map { it.first }, -1) { index ->
-            sheet.dismiss()
-            if (pendingSend == null || index == 0) actions[index].second()
+        textPills = PillSheet.show(this) { box, ui, close ->
+            ui.note(box, getString(R.string.text_pills_title))
+            ui.choices(box, actions.map { it.first }, -1) { index ->
+                close()
+                if (pendingSend == null || index == 0) actions[index].second()
+            }
         }
-        sheet.setContentView(box)
-        sheet.setOnShowListener {
-            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
-        }
-        textPills = sheet
-        sheet.show()
     }
 
     private fun readOut(message: Message) {
@@ -2214,47 +2216,17 @@ open class ThreadActivity : SimpleActivity() {
 
     private val noReplyReminders by lazy { NoReplyReminders(applicationContext) }
 
-    /** A pill sheet that slides up from the bottom: a short title and big pills to pick from. */
-    private val personSounds by lazy { com.scooter1084.texts.helpers.PersonSounds(applicationContext) }
+    /** Nickname and own sound for this chat's person, from the More… sheet. */
+    private val personSheets by lazy {
+        ChatPersonSheets(this, threadId = { threadId }, chatTitle = ::chatTitle) { number, name -> saveNickname(number, name) }
+    }
 
     private fun chatTitle(): String = participants.firstOrNull()?.name ?: conversation?.title.orEmpty()
 
     private fun chatNumber(): String? = participants.singleOrNull()?.phoneNumbers?.firstOrNull()?.normalizedNumber
 
-    /** A nickname for this number, shown only in Scooter Texts and never sent to anyone. */
-    private fun askNickname() {
-        val number = chatNumber() ?: return
-        val nicknames = com.scooter1084.texts.helpers.Nicknames(applicationContext)
-        val current = nicknames.get(number)
-        val density = resources.displayMetrics.density
-        val field = android.widget.EditText(this).apply {
-            setText(current.orEmpty())
-            setSelection(text.length)
-            hint = getString(R.string.nickname_hint)
-            // typed letters in the normal text colour, the hint lighter, so it's clear what was typed
-            val textColor = this@ThreadActivity.getProperTextColor()
-            setTextColor(textColor)
-            setHintTextColor(android.graphics.Color.argb(HINT_ALPHA, android.graphics.Color.red(textColor), android.graphics.Color.green(textColor), android.graphics.Color.blue(textColor)))
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            isSingleLine = true
-        }
-        val holder = android.widget.FrameLayout(this).apply {
-            val pad = (NICKNAME_PADDING_DP * density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-            addView(field)
-        }
-        val builder = getAlertDialogBuilder()
-            .setPositiveButton(R.string.nickname_save) { _, _ -> saveNickname(number, field.text.toString()) }
-            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-        if (current != null) builder.setNeutralButton(R.string.nickname_remove) { _, _ -> saveNickname(number, null) }
-        setupDialogStuff(holder, builder, R.string.give_nickname) {
-            field.requestFocus()
-            showKeyboard(field)
-        }
-    }
-
     private fun saveNickname(number: String, name: String?) {
-        com.scooter1084.texts.helpers.Nicknames(applicationContext).set(number, name)
+        Nicknames(applicationContext).set(number, name)
         ensureBackgroundThread {
             getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
             val newConversation = conversationsDB.getConversationWithThreadId(threadId)
@@ -2270,49 +2242,10 @@ open class ThreadActivity : SimpleActivity() {
         toast(if (name.isNullOrBlank()) R.string.nickname_removed else R.string.nickname_saved)
     }
 
-    /** This chat's own notification sound and buzz. */
-    private fun pickChatSound() {
-        val hasOwn = personSounds.hasOwn(threadId)
-        PillSheet.show(this) { box, ui, close ->
-            ui.note(box, getString(R.string.chat_sound_title, chatTitle()))
-            ui.row(box, getString(R.string.chat_sound_sound), value = personSounds.soundName(threadId)) {
-                close()
-                val picker = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, getString(R.string.chat_sound_sound))
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, personSounds.soundFor(threadId)?.takeIf { it != Uri.EMPTY })
-                }
-                try {
-                    startActivityForResult(picker, PICK_SOUND_REQUEST)
-                } catch (_: Exception) {
-                    toast(org.fossify.commons.R.string.no_app_found)
-                }
-            }
-            ui.row(box, getString(R.string.chat_sound_buzz))
-            val buzzes = com.scooter1084.texts.helpers.PersonSounds.BUZZES
-            val names = com.scooter1084.texts.helpers.PersonSounds.BUZZ_NAMES.map { getString(it) }
-            val current = if (hasOwn) buzzes.indexOf(personSounds.buzzFor(threadId)) else 0
-            ui.choices(box, names, current) { index ->
-                close()
-                personSounds.setBuzz(threadId, buzzes[index], chatTitle())
-                toast(getString(R.string.buzz_set, names[index]))
-            }
-            if (hasOwn) {
-                ui.row(box, getString(R.string.chat_sound_back_to_normal)) {
-                    close()
-                    personSounds.clear(threadId)
-                    toast(R.string.chat_sound_normal_again)
-                }
-            }
-        }
-    }
-
     /** Copies a sign-in code, marked private and cleared again a minute later. */
     private fun copyCode(code: String) {
         try {
-            com.scooter1084.texts.helpers.CodeClipboard.copy(this, code)
+            CodeClipboard.copy(this, code)
             if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) toast(R.string.code_copied)
         } catch (_: Exception) {
             copyToClipboard(code)
@@ -2335,29 +2268,13 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun pillSheet(title: String, labels: List<String>, onPick: (Int) -> Unit) {
-        val ui = PillUi(this)
-        val sheet = BottomSheetDialog(this)
-        val density = resources.displayMetrics.density
-        val radius = SHEET_RADIUS_DP * density
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (SHEET_PADDING_DP * density).toInt()
-            setPadding(pad, pad, pad, pad)
-            background = GradientDrawable().apply {
-                setColor(getProperBackgroundColor())
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        PillSheet.show(this) { box, ui, close ->
+            ui.note(box, title)
+            ui.choices(box, labels, -1) { index ->
+                close()
+                onPick(index)
             }
         }
-        ui.note(box, title)
-        ui.choices(box, labels, -1) { index ->
-            sheet.dismiss()
-            onPick(index)
-        }
-        sheet.setContentView(box)
-        sheet.setOnShowListener {
-            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
-        }
-        sheet.show()
     }
 
     private fun tomorrowMorning() = Calendar.getInstance().apply {
@@ -2469,12 +2386,11 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun pickReaction(message: Message) {
         val emoji = Reactions.quickSet(config.quickReactions)
-        val items = ArrayList(emoji.mapIndexed { index, value -> RadioItem(index, value) })
-        RadioGroupDialog(this, items, titleId = R.string.react) { choice ->
-            val picked = emoji[choice as Int]
+        pillSheet(getString(R.string.react), emoji) { choice ->
+            val picked = emoji[choice]
             if (pendingSend != null) {
                 toast(R.string.wait_for_sending)
-                return@RadioGroupDialog
+                return@pillSheet
             }
             startSendCountdown(lockMessageBox = false) { sendReaction(message, picked) }
         }
@@ -2502,24 +2418,17 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun pickReminderTime(message: Message) {
-        val tomorrowMorning = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, REMINDER_MORNING_HOUR)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-        }.timeInMillis
         val now = System.currentTimeMillis()
         val times = listOf(
             R.string.remind_in_30_minutes to now + 30 * MILLIS_IN_MINUTE,
             R.string.remind_in_1_hour to now + 60 * MILLIS_IN_MINUTE,
             R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
-            R.string.remind_tomorrow_morning to tomorrowMorning,
+            R.string.remind_tomorrow_morning to tomorrowMorning(),
         )
-        val items = ArrayList(times.mapIndexed { index, time -> RadioItem(index, getString(time.first)) })
-        RadioGroupDialog(this, items, titleId = R.string.remind_me_later) {
+        pillSheet(getString(R.string.remind_me_later), times.map { getString(it.first) }) {
             val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
             val body = message.body.ifEmpty { message.attachment?.text.orEmpty() }
-            Reminders(applicationContext).add(threadId, who, body, times[it as Int].second)
+            Reminders(applicationContext).add(threadId, who, body, times[it].second)
             toast(R.string.reminder_set)
         }
     }
@@ -2864,18 +2773,14 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun showScheduledMessageInfo(message: Message) {
-        val items = arrayListOf(
-            RadioItem(TYPE_EDIT, getString(R.string.update_message)),
-            RadioItem(TYPE_SEND, getString(R.string.send_now)),
-            RadioItem(TYPE_DELETE, getString(org.fossify.commons.R.string.delete))
-        )
-        RadioGroupDialog(
-            activity = this,
-            items = items,
-            titleId = R.string.scheduled_message
-        ) { any ->
-            when (any as Int) {
-                TYPE_DELETE -> cancelScheduledMessageAndRefresh(message.id)
+        val types = listOf(TYPE_EDIT, TYPE_SEND, TYPE_DELETE)
+        val labels = listOf(getString(R.string.update_message), getString(R.string.send_now), getString(org.fossify.commons.R.string.delete))
+        pillSheet(getString(R.string.scheduled_message), labels) { index ->
+            when (types[index]) {
+                // deleting a scheduled text asks first, like deleting anything else
+                TYPE_DELETE -> ConfirmationDialog(this, getString(R.string.delete_scheduled_confirm)) {
+                    cancelScheduledMessageAndRefresh(message.id)
+                }
                 TYPE_EDIT -> editScheduledMessage(message)
                 TYPE_SEND -> sendScheduledMessageNow(message)
             }
@@ -3161,12 +3066,20 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
-        private const val SHEET_RADIUS_DP = 28
+        /** The More… sheet's groups, in order. Items that don't apply to a chat are left out. */
+        private val MORE_GROUPS = listOf(
+            R.string.chat_more_person to listOf(
+                R.id.give_nickname, R.id.chat_sound, R.id.add_number_to_contact, R.id.copy_number,
+                R.id.manage_people, R.id.rename_conversation, R.id.block_number,
+            ),
+            R.string.chat_more_reminders to listOf(R.id.remind_no_reply, R.id.cancel_remind_no_reply, R.id.mark_as_unread),
+            R.string.chat_more_privacy to listOf(
+                R.id.lock_chat, R.id.unlock_chat, R.id.hide_chat, R.id.unhide_chat, R.id.move_to_spam, R.id.not_spam,
+            ),
+        )
+
         private const val POPUP_CLOSE_DELAY_MILLIS = 900L
         private const val EDIT_PHOTO_REQUEST = 8401
-        private const val PICK_SOUND_REQUEST = 8402
-        private const val NICKNAME_PADDING_DP = 24
-        private const val HINT_ALPHA = 128
         private const val POPUP_KEYBOARD_DELAY_MILLIS = 250L
         private const val POPUP_RADIUS_DP = 28
         private const val POPUP_SIDE = 0.03f
@@ -3174,7 +3087,6 @@ open class ThreadActivity : SimpleActivity() {
         private const val POPUP_GAP_DP = 12
         private const val POPUP_DIM = 0.45f
         private const val POPUP_FLING_DP = 600
-        private const val SHEET_PADDING_DP = 16
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val LOCKED_BUTTON_ALPHA = 0.4f
         private const val VOICE_TICK_MILLIS = 500L

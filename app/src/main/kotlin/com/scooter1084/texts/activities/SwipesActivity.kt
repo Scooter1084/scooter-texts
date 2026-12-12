@@ -1,29 +1,17 @@
 package com.scooter1084.texts.activities
 
-import android.os.Bundle
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.helpers.ChatSwipes
 import com.scooter1084.texts.helpers.PillUi
 
 /** Picks what swiping a chat left or right does on the main list. */
-class SwipesActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class SwipesActivity : PillScreenActivity() {
+    override val screenTitle = R.string.swipes
     private val swipes by lazy { ChatSwipes(applicationContext) }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.swipes)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
     }
 

@@ -1,34 +1,22 @@
 package com.scooter1084.texts.activities
 
-import android.os.Bundle
 import android.text.InputType
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatEditText
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.watch.WatchSettings
 
 /** Settings for the watch app, kept on the phone: the quick replies you can tap on the watch. */
-class WatchActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class WatchActivity : PillScreenActivity() {
+    override val screenTitle = R.string.watch
     private val settings by lazy { WatchSettings(applicationContext) }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.watch)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
     }
 

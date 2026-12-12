@@ -106,13 +106,50 @@ long_press() {
     adb shell input swipe $pos $pos 900
 }
 
+# Settings opens on a home page of big pills; each setting lives on one of their pages.
+settings_page_of() {
+    case "$1" in
+        "Clean up texts"|"Weekly backup") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
+        "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
+        "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
+        *) echo "" ;;
+    esac
+}
+open_setting() {
+    local i page
+    go_to_chat_list || return 1
+    tap 'content-desc="More options"' || return 1
+    wait_for 'text="Settings"' 8 || return 1
+    tap 'text="Settings"' || return 1
+    page=$(settings_page_of "$1")
+    if [ -n "$page" ]; then
+        wait_for "$page" 10 || return 1
+        tap "$page" || return 1
+    fi
+    for i in 1 2 3 4 5 6 7 8; do
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        if screen_has "text=\"$1\""; then tap "text=\"$1\""; return $?; fi
+        adb shell input swipe 540 1700 540 900 300
+    done
+    return 1
+}
 chat_menu() {
     # opens the open chat's three-dot menu and taps the named entry, scrolling the menu if it is long
-    local i
+    local i j
     dump_ui "$OUT/current.xml" || true
     tap 'content-desc="More options"' || { snap "no-menu-button"; return 1; }
     for i in 1 2 3; do
         if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
+        # less-used things live in the More… sheet
+        if screen_has 'text="More…"'; then
+            tap 'text="More…"' || true
+            for j in 1 2 3; do
+                if wait_for "text=\"$1\"" 4; then tap "text=\"$1\""; return $?; fi
+                adb shell input swipe 540 1900 540 1200 300
+            done
+            break
+        fi
         # scroll inside the menu (it ends above the keyboard), never below it, which would close the menu
         adb shell input swipe 800 1250 800 450 300
     done
@@ -445,7 +482,8 @@ fi
 snap "starred-text"
 
 if hold_text_and_choose "$INCOMING" "React"; then
-    if wait_for 'class="android.widget.RadioButton"' 8 && tap 'class="android.widget.RadioButton"'; then
+    # reactions are big pills; the first one is the heart
+    if wait_for 'text="React"' 8 && { tap 'text="❤' || tap 'text="&#10084;'; }; then
         sleep 8
         adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-reaction.txt" 2>&1 || true
         if grep -F "Loved" "$OUT/sms-after-reaction.txt" | grep -F "$INCOMING" | grep -q "type=2"; then
@@ -670,8 +708,7 @@ sleep 2
 dump_ui "$OUT/current.xml" || true
 LOCKED=0
 if tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
-    tap 'content-desc="More options"' || true
-    if wait_for 'text="Lock this chat"' 8 && tap 'text="Lock this chat"'; then
+    if chat_menu "Lock this chat"; then
         sleep 2
         go_to_chat_list || true
         if wait_for 'text="Locked chat"' 15; then
@@ -745,15 +782,8 @@ fi
 
 AUTO_ON=0
 if go_to_chat_list; then
-    tap 'content-desc="More options"' || true
-    if wait_for 'text="Settings"' 8 && tap 'text="Settings"'; then
-        for i in 1 2 3 4 5 6; do
-            sleep 1
-            dump_ui "$OUT/current.xml" || true
-            if screen_has 'text="Auto-reply"'; then break; fi
-            adb shell input swipe 540 1700 540 900 300
-        done
-        if tap 'text="Auto-reply"' && wait_for "Reply for me" 15; then
+    if true; then
+        if open_setting "Auto-reply" && wait_for "Reply for me" 15; then
             snap "auto-reply-screen"
             if tap "Reply for me" && wait_for "On now" 10; then
                 AUTO_ON=1
@@ -1038,20 +1068,6 @@ fi
 # ---------------------------------------------------------------- 15. call pill, swipe settings, watch settings
 log "Checking the Call pill, the Swipes screen and the Watch screen"
 # Opens Settings and taps the row with this label: open_setting <label>
-open_setting() {
-    local i
-    go_to_chat_list || return 1
-    tap 'content-desc="More options"' || return 1
-    wait_for 'text="Settings"' 8 || return 1
-    tap 'text="Settings"' || return 1
-    for i in 1 2 3 4 5 6 7 8; do
-        sleep 1
-        dump_ui "$OUT/current.xml" || true
-        if screen_has "text=\"$1\""; then tap "text=\"$1\""; return $?; fi
-        adb shell input swipe 540 1700 540 900 300
-    done
-    return 1
-}
 pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
 
 # the Call pill is the "yes": tapping it calls the number through the phone's own Phone app

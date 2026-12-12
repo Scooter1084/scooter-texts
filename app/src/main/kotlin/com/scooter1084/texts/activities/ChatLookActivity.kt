@@ -15,7 +15,6 @@ import androidx.core.graphics.drawable.IconCompat
 import com.bumptech.glide.Glide
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.ConfirmationDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -28,7 +27,6 @@ import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
-import org.fossify.commons.models.RadioItem
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivityChatLookBinding
 import com.scooter1084.texts.dialogs.RenameConversationDialog
@@ -40,6 +38,7 @@ import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.helpers.ChatLook
 import com.scooter1084.texts.helpers.NotificationLook
 import com.scooter1084.texts.helpers.NotificationLooks
+import com.scooter1084.texts.helpers.PillSheet
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.SavedChatLook
 import com.scooter1084.texts.helpers.THREAD_ID
@@ -501,9 +500,8 @@ class ChatLookActivity : SimpleActivity() {
     }
 
     private fun deleteSavedLook(saved: List<SavedChatLook>) {
-        val items = ArrayList(saved.mapIndexed { index, look -> RadioItem(index, look.name) })
-        RadioGroupDialog(this, items) { picked ->
-            val removed = saved[picked as Int]
+        PillSheet.pickRow(this, getString(R.string.delete_saved_look), saved.map { it.name }) { picked ->
+            val removed = saved[picked]
             ConfirmationDialog(
                 activity = this,
                 message = getString(R.string.delete_saved_look_confirm, removed.name),
@@ -530,9 +528,8 @@ class ChatLookActivity : SimpleActivity() {
                     toast(R.string.no_other_chats)
                     return@runOnUiThread
                 }
-                val items = ArrayList(chats.mapIndexed { index, chat -> RadioItem(index, chat.title) })
-                RadioGroupDialog(this, items, titleId = R.string.copy_look_to_chat) { picked ->
-                    val target = chats[picked as Int]
+                PillSheet.pickRow(this, getString(R.string.copy_look_to_chat), chats.map { it.title }) { picked ->
+                    val target = chats[picked]
                     val look = shownLook.copy(chatPhoto = chatLooks.lookFor(target.threadId).chatPhoto)
                     chatLooks.setLookFor(target.threadId, look)
                     toast(getString(R.string.look_copied, target.title))

@@ -1,28 +1,16 @@
 package com.scooter1084.texts.activities
 
-import android.os.Bundle
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import com.scooter1084.texts.BuildConfig
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.helpers.PillUi
 
 /** About Scooter Texts: the version, how it keeps texts private, and the open-source parts it is built from. */
-class AboutScooterActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class AboutScooterActivity : PillScreenActivity() {
+    override val screenTitle = R.string.about_title
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.about_title)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
     }
 

@@ -1,13 +1,9 @@
 package com.scooter1084.texts.activities
 
-import android.os.Bundle
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.TextCleanup
@@ -16,22 +12,14 @@ import com.scooter1084.texts.helpers.TextCleanup
  * "Clean up old texts" and "Sign-in codes clean themselves up". Old texts are never deleted without the user
  * first seeing how many will go and saying yes. Starred texts and locked or hidden chats are always kept.
  */
-class CleanUpActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class CleanUpActivity : PillScreenActivity() {
+    override val screenTitle = R.string.clean_up_title
     private var oldCount: Int? = null
     private var isWorking = false
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.clean_up_title)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
         countOld()
     }

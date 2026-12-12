@@ -3,11 +3,8 @@ package com.scooter1084.texts.activities
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.helpers.ChatLock
@@ -20,18 +17,14 @@ import com.scooter1084.texts.models.Conversation
  * The hidden chats. Opens only after the fingerprint or screen lock, and closes again as soon as
  * the user leaves it (other than to open one of the chats). Kept out of screenshots.
  */
-class HiddenChatsActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class HiddenChatsActivity : PillScreenActivity() {
+    override val screenTitle = R.string.hidden_chats
     private var unlocked = false
     private var openingChat = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.hidden_chats)
         binding.scooterCardsHolder.alpha = 0f
         if (!ChatLock.canLock(this)) {
             unlocked = true
@@ -51,7 +44,6 @@ class HiddenChatsActivity : SimpleActivity() {
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         openingChat = false
         if (unlocked) load()
     }

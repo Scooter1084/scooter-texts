@@ -4,16 +4,12 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.helpers.ChatFlags
@@ -22,23 +18,15 @@ import com.scooter1084.texts.helpers.PillUi
 import java.util.concurrent.TimeUnit
 
 /** One friendly page that shows, at a glance, how well the app and the phone are keeping texts private. */
-class SecurityCheckupActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class SecurityCheckupActivity : PillScreenActivity() {
+    override val screenTitle = R.string.security_checkup
 
     /** One line of the check-up. [good] null means it's a matter of taste, not a problem. */
     private class Check(val label: Int, val detail: String, val good: Boolean?, val value: String, val open: (() -> Unit)?)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.security_checkup)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
     }
 
@@ -102,7 +90,7 @@ class SecurityCheckupActivity : SimpleActivity() {
             getString(if (lockScreenShowsText) R.string.checkup_lock_screen_shows else R.string.checkup_lock_screen_hides),
             if (lockScreenShowsText) null else true,
             getString(if (lockScreenShowsText) R.string.checkup_shows_texts else R.string.checkup_hidden),
-        ) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        ) { openSettings(SettingsActivity.SECTION_NOTIFICATIONS) }
 
         val backup = AutoBackup(applicationContext)
         val backupFresh = backup.isOn && !backup.lastFailed && System.currentTimeMillis() - backup.lastBackupAt < TimeUnit.DAYS.toMillis(BACKUP_FRESH_DAYS)
@@ -119,7 +107,7 @@ class SecurityCheckupActivity : SimpleActivity() {
         checks += Check(R.string.checkup_scam, getString(R.string.checkup_scam_detail), true, on, null)
         checks += Check(R.string.checkup_links, getString(R.string.checkup_links_detail), true, on, null)
         checks += Check(R.string.filter_spam, getString(R.string.filter_spam_detail), if (config.filterSpam) true else null, if (config.filterSpam) on else off) {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            openSettings(SettingsActivity.SECTION_PRIVACY)
         }
         checks += Check(R.string.clean_up_codes, getString(R.string.clean_up_codes_detail), if (config.cleanUpCodes) true else null, if (config.cleanUpCodes) on else off) {
             startActivity(Intent(this, CleanUpActivity::class.java))
@@ -127,7 +115,7 @@ class SecurityCheckupActivity : SimpleActivity() {
 
         val appLock = config.isAppPasswordProtectionOn
         checks += Check(R.string.lock_whole_app, getString(R.string.lock_whole_app_detail), if (appLock) true else null, if (appLock) on else off) {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            openSettings(SettingsActivity.SECTION_PRIVACY)
         }
 
         val flags = ChatFlags(applicationContext)
@@ -137,7 +125,7 @@ class SecurityCheckupActivity : SimpleActivity() {
 
         val typing = config.privateTypingEverywhere
         checks += Check(R.string.private_typing, getString(R.string.private_typing_detail), null, getString(if (typing) R.string.private_typing_everywhere else R.string.private_typing_locked_only)) {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            openSettings(SettingsActivity.SECTION_PRIVACY)
         }
         return checks
     }
@@ -162,5 +150,10 @@ class SecurityCheckupActivity : SimpleActivity() {
         private const val SUMMARY_SP = 22f
         private const val SUMMARY_PADDING_DP = 16
         private const val BACKUP_FRESH_DAYS = 8L
+    }
+
+    /** Opens the Settings page that holds the setting, not the Settings start page. */
+    private fun openSettings(section: String) {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_SECTION, section))
     }
 }

@@ -58,7 +58,14 @@ class PillUi(private val context: Context) {
     }
 
     /** A row with a label, an optional smaller line under it, and an optional value pill at the end. */
-    fun row(parent: ViewGroup, label: String, detail: String? = null, value: String? = null, onClick: (() -> Unit)? = null): View {
+    fun row(
+        parent: ViewGroup,
+        label: String,
+        detail: String? = null,
+        value: String? = null,
+        arrow: Boolean = true,
+        onClick: (() -> Unit)? = null,
+    ): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -83,14 +90,49 @@ class PillUi(private val context: Context) {
             })
         }
         row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (value != null) row.addView(pill(value, selected = true), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
+        if (value != null) {
+            // a value is shown softly; only "On" is filled in, so an "Off" never looks switched on
+            val isOn = value == context.getString(R.string.setting_on)
+            row.addView(pill(value, selected = isOn, readAsChosen = false), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
+        } else if (onClick != null && arrow) {
+            // rows that open another page get an arrow, so they don't look like plain labels
+            row.addView(TextView(context).apply {
+                text = ARROW
+                textSize = ARROW_SP
+                setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
+        }
         parent.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
         return row
     }
 
+    /** A heading for the pills under it, so it doesn't look like a row that can be tapped. */
+    fun caption(parent: ViewGroup, label: String, detail: String? = null): View {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP + SMALL_GAP_DP), dp(ROW_PADDING_DP), 0)
+        }
+        box.addView(TextView(context).apply {
+            text = label
+            setTextColor(this@PillUi.text)
+            textSize = LABEL_SP
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        if (!detail.isNullOrEmpty()) {
+            box.addView(TextView(context).apply {
+                text = detail
+                setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
+                textSize = DETAIL_SP
+            })
+        }
+        parent.addView(box, LinearLayout.LayoutParams(MATCH, WRAP))
+        return box
+    }
+
     /** A big on/off pill: filled when on, outlined when off. */
     fun toggle(parent: ViewGroup, label: String, detail: String?, isOn: Boolean, onText: String, offText: String, onChange: (Boolean) -> Unit): View =
-        row(parent, label, detail, onClick = { onChange(!isOn) }).also { row ->
+        row(parent, label, detail, arrow = false, onClick = { onChange(!isOn) }).also { row ->
             // read out (and findable) as "Label: On" or "Label: Off"
             row.contentDescription = "$label: ${if (isOn) onText else offText}"
             (row as LinearLayout).addView(
@@ -132,7 +174,7 @@ class PillUi(private val context: Context) {
     }
 
     /** One pill. Filled with the app's colour when [selected], outlined otherwise. */
-    fun pill(label: String, selected: Boolean): TextView = TextView(context).apply {
+    fun pill(label: String, selected: Boolean, readAsChosen: Boolean = true): TextView = TextView(context).apply {
         text = label
         textSize = PILL_SP
         typeface = Typeface.DEFAULT_BOLD
@@ -142,7 +184,7 @@ class PillUi(private val context: Context) {
         setPadding(dp(PILL_PADDING_DP), 0, dp(PILL_PADDING_DP), 0)
         isSelected = selected
         if (selected) {
-            contentDescription = context.getString(R.string.pill_chosen, label)
+            if (readAsChosen) contentDescription = context.getString(R.string.pill_chosen, label)
             setTextColor(primary.getContrastColor())
             background = pressable(rounded(primary, PILL_RADIUS_DP))
         } else {
@@ -242,5 +284,7 @@ class PillUi(private val context: Context) {
         private const val SWATCH_DP = 48
         private const val SWATCH_RING_DP = 4
         private const val OPAQUE = 0xFF000000.toInt()
+        private const val ARROW = "›"
+        private const val ARROW_SP = 24f
     }
 }

@@ -418,7 +418,7 @@
     <string name="settings_card_look">🎨  Look</string>
     <string name="settings_card_sending">✉️  Sending</string>
     <string name="settings_card_notifications">🔔  Notifications</string>
-    <string name="settings_card_helpers">✨  Helpers</string>
+    <string name="settings_card_helpers">✨  Handy extras</string>
     <string name="settings_card_privacy">🔒  Privacy and spam</string>
     <string name="settings_card_old_chats">🗂️  Archive and bin</string>
     <string name="settings_card_backup">💾  Backup</string>
@@ -752,4 +752,21 @@
     <string name="checkup_links_detail">Tapping a link shows the real address before anything opens</string>
     <string name="checkup_private_chats">Locked and hidden chats</string>
     <string name="checkup_private_chats_detail">%1$d locked, %2$d hidden</string>
+    <!-- settings home page -->
+    <string name="settings_home_look">Colors, chat style, text size, language</string>
+    <string name="settings_home_sending">Undo, quick reactions, picture size</string>
+    <string name="settings_home_notifications">Sound, lock screen, pop-up window</string>
+    <string name="settings_home_privacy">App lock, spam, sign-in codes, blocked numbers</string>
+    <string name="settings_home_helpers">Auto-reply, Read it, swipes, watch</string>
+    <string name="settings_home_old">Archive, recycle bin, clean up texts</string>
+    <string name="settings_home_backup">Save, bring back, weekly backup</string>
+    <string name="settings_home_about">What\'s new</string>
+    <string name="sending_more">More sending options</string>
+    <string name="sending_more_detail">Accents, delivery reports, picture texts</string>
+    <!-- chat menu: the More… sheet -->
+    <string name="chat_more">More…</string>
+    <string name="chat_more_person">👤  This person</string>
+    <string name="chat_more_reminders">⏰  Reminders</string>
+    <string name="chat_more_privacy">🔒  Privacy</string>
+    <string name="delete_scheduled_confirm">Delete this scheduled text? It won\'t be sent.</string>
 </resources>

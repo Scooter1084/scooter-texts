@@ -1,24 +1,20 @@
 package com.scooter1084.texts.activities
 
-import android.os.Bundle
 import android.text.format.DateUtils
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
-import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.databinding.DialogAutoBackupPasswordBinding
 import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.helpers.PillUi
 
 /** Settings for the weekly automatic backup: on/off, folder, password, and "back up now". */
-class AutoBackupActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityScooterCardsBinding::inflate)
+class AutoBackupActivity : PillScreenActivity() {
+    override val screenTitle = R.string.weekly_backup
     private val backup by lazy { AutoBackup(applicationContext) }
     private var isBackingUp = false
 
@@ -29,17 +25,9 @@ class AutoBackupActivity : SimpleActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.scooterCardsScrollview))
-        setupMaterialScrollListener(scrollingView = binding.scooterCardsScrollview, topAppBar = binding.scooterCardsAppbar)
-        binding.scooterCardsToolbar.title = getString(R.string.weekly_backup)
-    }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.scooterCardsAppbar, NavigationIcon.Arrow)
         build()
     }
 

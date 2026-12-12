@@ -26,13 +26,34 @@ object PillSheet {
             }
         }
         build(box, ui) { sheet.dismiss() }
-        sheet.setContentView(box)
+        // a long sheet scrolls instead of running off the screen
+        val scroller = androidx.core.widget.NestedScrollView(activity).apply {
+            addView(box)
+            background = box.background
+            box.background = null
+        }
+        sheet.setContentView(scroller)
         sheet.setOnShowListener {
             sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         }
         sheet.show()
         return sheet
     }
+
+    /** A sheet with a title and a list of rows to pick one from. The [selected] row is marked with a tick. */
+    fun pickRow(activity: Activity, title: String?, labels: List<String>, selected: Int = -1, onPick: (Int) -> Unit) {
+        show(activity) { box, ui, close ->
+            val card = ui.card(box, title)
+            labels.forEachIndexed { index, label ->
+                ui.row(card, label, value = if (index == selected) TICK else null, arrow = false) {
+                    close()
+                    onPick(index)
+                }
+            }
+        }
+    }
+
+    private const val TICK = "✓"
 
     /** Two big pills side by side, the main one filled in. */
     fun twoButtons(box: LinearLayout, ui: PillUi, main: String, other: String, onMain: () -> Unit, onOther: () -> Unit) {

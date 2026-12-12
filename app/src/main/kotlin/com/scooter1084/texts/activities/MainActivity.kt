@@ -2,6 +2,8 @@ package com.scooter1084.texts.activities
 
 import android.annotation.SuppressLint
 import androidx.recyclerview.widget.ItemTouchHelper
+import com.scooter1084.texts.helpers.CodeClipboard
+import com.scooter1084.texts.helpers.TextCleanup
 import com.scooter1084.texts.dialogs.CallPromptDialog
 import com.scooter1084.texts.extensions.dialNumber
 import com.scooter1084.texts.extensions.markThreadMessagesRead
@@ -121,7 +123,7 @@ class MainActivity : SimpleActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android only lets the app read the clipboard while it has focus: the moment to clear an old sign-in code
-        if (hasFocus) com.scooter1084.texts.helpers.CodeClipboard.clearIfDue(this)
+        if (hasFocus) CodeClipboard.clearIfDue(this)
     }
 
     override fun onResume() {
@@ -153,8 +155,8 @@ class MainActivity : SimpleActivity() {
         showSearchFilters()
 
         // sign-in codes clean themselves up; a copied code is cleared from the clipboard after a minute
-        com.scooter1084.texts.helpers.TextCleanup.schedule(applicationContext)
-        com.scooter1084.texts.helpers.TextCleanup.cleanUpCodesIfDue(applicationContext)
+        TextCleanup.schedule(applicationContext)
+        TextCleanup.cleanUpCodesIfDue(applicationContext)
 
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)

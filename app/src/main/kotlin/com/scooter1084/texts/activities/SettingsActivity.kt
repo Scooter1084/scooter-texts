@@ -9,7 +9,6 @@ import androidx.appcompat.widget.AppCompatEditText
 import org.fossify.commons.activities.ManageBlockedNumbersActivity
 import org.fossify.commons.dialogs.ChangeDateTimeFormatDialog
 import org.fossify.commons.dialogs.ConfirmationDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.dialogs.SecurityDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getBlockedNumbers
@@ -27,7 +26,7 @@ import org.fossify.commons.helpers.SHOW_ALL_TABS
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.helpers.isTiramisuPlus
-import org.fossify.commons.models.RadioItem
+import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivityScooterCardsBinding
 import com.scooter1084.texts.dialogs.ExportMessagesDialog
@@ -47,6 +46,7 @@ import com.scooter1084.texts.helpers.LOCK_SCREEN_NOTHING
 import com.scooter1084.texts.helpers.LOCK_SCREEN_SENDER
 import com.scooter1084.texts.helpers.LOCK_SCREEN_SENDER_MESSAGE
 import com.scooter1084.texts.helpers.MessagesImporter
+import com.scooter1084.texts.helpers.PillSheet
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.refreshConversations
@@ -112,10 +112,37 @@ class SettingsActivity : SimpleActivity() {
         blockedNumbersAtPause = getBlockedNumbers().hashCode()
     }
 
+    /** Which settings page this is: null for the home page of big pills, or one of the SECTION_ names. */
+    private val section by lazy { intent.getStringExtra(EXTRA_SECTION) }
+
+    private fun openSection(name: String) {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_SECTION, name))
+    }
+
     private fun build() {
         val ui = PillUi(this)
         val holder = binding.scooterCardsHolder
         holder.removeAllViews()
+        val name = section
+        if (name == null) buildHome(ui, holder) else buildSection(ui, holder, name)
+    }
+
+    /** The home page: one big pill per part of the settings, each opening its own short page. */
+    private fun buildHome(ui: PillUi, holder: LinearLayout) {
+        binding.scooterCardsToolbar.title = getString(R.string.settings_title)
+        val top = ui.card(holder)
+        ui.row(top, getString(R.string.security_checkup), getString(R.string.security_checkup_detail)) {
+            startActivity(Intent(this, SecurityCheckupActivity::class.java))
+        }
+        val parts = ui.card(holder)
+        SECTIONS.forEach { part ->
+            ui.row(parts, getString(part.title), getString(part.detail)) { openSection(part.name) }
+        }
+    }
+
+    private fun buildSection(ui: PillUi, holder: LinearLayout, name: String) {
+        val title = SECTIONS.firstOrNull { it.name == name }?.title ?: R.string.sending_more
+        binding.scooterCardsToolbar.title = getString(title)
 
         fun onOff(card: LinearLayout, label: Int, detail: Int?, isOn: Boolean, change: (Boolean) -> Unit) =
             ui.toggle(
@@ -130,142 +157,149 @@ class SettingsActivity : SimpleActivity() {
                 build()
             }
 
-        // ---------------------------------------------------------------- look
-        val look = ui.card(holder, getString(R.string.settings_card_look))
-        ui.row(look, getString(R.string.chat_look_all_chats), getString(R.string.chat_look_all_chats_detail)) { launchChatLook(0L) }
-        ui.row(look, getString(R.string.app_colors), getString(R.string.app_colors_detail)) { startCustomizationActivity() }
-        ui.row(look, getString(R.string.app_text_size))
-        val sizes = listOf(FONT_SIZE_SMALL, FONT_SIZE_MEDIUM, FONT_SIZE_LARGE, FONT_SIZE_EXTRA_LARGE)
-        val sizeNames = listOf(
-            org.fossify.commons.R.string.small,
-            org.fossify.commons.R.string.medium,
-            org.fossify.commons.R.string.large,
-            org.fossify.commons.R.string.extra_large,
-        ).map { getString(it) }
-        ui.choices(look, sizeNames, sizes.indexOf(config.fontSize)) {
-            config.fontSize = sizes[it]
-            build()
-        }
-        ui.row(look, getString(R.string.date_time_format)) {
-            ChangeDateTimeFormatDialog(this) { refreshConversations() }
-        }
-
-        // ---------------------------------------------------------------- sending
-        val sending = ui.card(holder, getString(R.string.settings_card_sending))
-        ui.row(sending, getString(R.string.undo_send_title), getString(R.string.undo_send_detail))
-        fun undoLabel(seconds: Int) = if (seconds <= 0) getString(R.string.undo_send_off) else getString(R.string.undo_send_seconds, seconds)
-        ui.choices(sending, UNDO_SEND_CHOICES.map { undoLabel(it) }, UNDO_SEND_CHOICES.indexOf(config.undoSendSeconds)) {
-            config.undoSendSeconds = UNDO_SEND_CHOICES[it]
-            build()
-        }
-        ui.row(sending, getString(R.string.quick_reactions_title), getString(R.string.quick_reactions_detail), value = config.quickReactions) {
-            askQuickReactions()
-        }
-        onOff(sending, R.string.send_on_enter_short, null, config.sendOnEnter) { config.sendOnEnter = it }
-        onOff(sending, R.string.show_counter_short, null, config.showCharacterCounter) { config.showCharacterCounter = it }
-        onOff(sending, R.string.simple_letters_short, R.string.simple_letters_detail, config.useSimpleCharacters) { config.useSimpleCharacters = it }
-        onOff(sending, R.string.delivery_reports_short, null, config.enableDeliveryReports) { config.enableDeliveryReports = it }
-        onOff(sending, R.string.long_as_mms_short, R.string.long_as_mms_detail, config.sendLongMessageMMS) { config.sendLongMessageMMS = it }
-        onOff(sending, R.string.group_as_mms_short, R.string.group_as_mms_detail, config.sendGroupMessageMMS) { config.sendGroupMessageMMS = it }
-        ui.row(sending, getString(R.string.picture_size_short), value = getMMSFileLimitText()) { pickMmsLimit() }
-
-        // ---------------------------------------------------------------- notifications
-        val notifications = ui.card(holder, getString(R.string.settings_card_notifications))
-        ui.row(notifications, getString(R.string.notification_sound_short), getString(R.string.notification_sound_detail)) {
-            launchCustomizeNotificationsIntent()
-        }
-        ui.row(notifications, getString(R.string.lock_screen_show))
-        val lockChoices = listOf(LOCK_SCREEN_SENDER_MESSAGE, LOCK_SCREEN_SENDER, LOCK_SCREEN_NOTHING)
-        val lockNames = listOf(R.string.lock_name_and_text, R.string.lock_name_only, R.string.lock_nothing).map { getString(it) }
-        ui.choices(notifications, lockNames, lockChoices.indexOf(config.lockScreenVisibilitySetting)) {
-            config.lockScreenVisibilitySetting = lockChoices[it]
-            build()
-        }
-        onOff(notifications, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
-        onOff(notifications, R.string.auto_copy_codes, R.string.auto_copy_codes_detail, config.autoCopyCodes) { config.autoCopyCodes = it }
-
-        // ---------------------------------------------------------------- helpers
-        val helpers = ui.card(holder, getString(R.string.settings_card_helpers))
-        val autoReply = AutoReply(applicationContext)
-        val autoReplyState = getString(if (autoReply.isOn) R.string.setting_on else R.string.setting_off)
-        ui.row(helpers, getString(R.string.auto_reply), getString(R.string.auto_reply_detail), value = autoReplyState) {
-            startActivity(Intent(this, AutoReplyActivity::class.java))
-        }
-        ui.row(helpers, getString(R.string.read_it_voice), getString(R.string.read_it_voice_detail)) {
-            startActivity(Intent(this, ReadItVoiceActivity::class.java))
-        }
-        ui.row(helpers, getString(R.string.swipes), getString(R.string.swipes_detail)) {
-            startActivity(Intent(this, SwipesActivity::class.java))
-        }
-        ui.row(helpers, getString(R.string.watch), getString(R.string.watch_detail)) {
-            startActivity(Intent(this, WatchActivity::class.java))
-        }
-
-        // ---------------------------------------------------------------- privacy
-        val privacy = ui.card(holder, getString(R.string.settings_card_privacy))
-        ui.row(privacy, getString(R.string.security_checkup), getString(R.string.security_checkup_detail)) {
-            startActivity(Intent(this, SecurityCheckupActivity::class.java))
-        }
-        ui.toggle(
-            parent = privacy,
-            label = getString(R.string.lock_whole_app),
-            detail = getString(R.string.lock_whole_app_detail),
-            isOn = config.isAppPasswordProtectionOn,
-            onText = getString(R.string.setting_on),
-            offText = getString(R.string.setting_off),
-        ) { changeAppLock() }
-        onOff(privacy, R.string.filter_spam, R.string.filter_spam_detail, config.filterSpam) { config.filterSpam = it }
-        ui.row(privacy, getString(R.string.private_typing), getString(R.string.private_typing_detail))
-        val typingNames = listOf(R.string.private_typing_locked_only, R.string.private_typing_everywhere).map { getString(it) }
-        ui.choices(privacy, typingNames, if (config.privateTypingEverywhere) 1 else 0) {
-            config.privateTypingEverywhere = it == 1
-            build()
-        }
-        ui.row(privacy, getString(R.string.blocked_numbers_short)) {
-            startActivity(Intent(this, ManageBlockedNumbersActivity::class.java))
-        }
-        ui.row(privacy, getString(R.string.blocked_words_short), getString(R.string.blocked_words_detail)) {
-            startActivity(Intent(this, ManageBlockedKeywordsActivity::class.java))
-        }
-
-        // ---------------------------------------------------------------- archive and bin
-        val old = ui.card(holder, getString(R.string.settings_card_old_chats))
-        onOff(old, R.string.keep_archived_short, R.string.keep_archived_detail, config.keepConversationsArchived) {
-            config.keepConversationsArchived = it
-        }
-        onOff(old, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
-        ui.row(old, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
-            startActivity(Intent(this, CleanUpActivity::class.java))
-        }
-        if (config.useRecycleBin) {
-            val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
-            ui.row(old, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }
-        }
-
-        // ---------------------------------------------------------------- backup
-        val backup = ui.card(holder, getString(R.string.settings_card_backup))
-        ui.row(backup, getString(R.string.save_backup), getString(R.string.save_backup_detail)) {
-            exportMessagesDialog = ExportMessagesDialog(this) { fileName ->
-                saveDocument.launch("$fileName.json")
+        val card = ui.card(holder)
+        when (name) {
+            SECTION_LOOK -> {
+                ui.row(card, getString(R.string.chat_look_all_chats), getString(R.string.chat_look_all_chats_detail)) { launchChatLook(0L) }
+                ui.row(card, getString(R.string.app_colors), getString(R.string.app_colors_detail)) { startCustomizationActivity() }
+                ui.caption(card, getString(R.string.app_text_size))
+                val sizes = listOf(FONT_SIZE_SMALL, FONT_SIZE_MEDIUM, FONT_SIZE_LARGE, FONT_SIZE_EXTRA_LARGE)
+                val sizeNames = listOf(
+                    org.fossify.commons.R.string.small,
+                    org.fossify.commons.R.string.medium,
+                    org.fossify.commons.R.string.large,
+                    org.fossify.commons.R.string.extra_large,
+                ).map { getString(it) }
+                ui.choices(card, sizeNames, sizes.indexOf(config.fontSize)) {
+                    config.fontSize = sizes[it]
+                    build()
+                }
+                ui.row(card, getString(R.string.date_time_format)) {
+                    ChangeDateTimeFormatDialog(this) { refreshConversations() }
+                }
+                if (isTiramisuPlus()) {
+                    ui.row(card, getString(org.fossify.commons.R.string.language), value = Locale.getDefault().displayLanguage) {
+                        launchChangeAppLanguageIntent()
+                    }
+                }
             }
-        }
-        ui.row(backup, getString(R.string.restore_backup), getString(R.string.restore_backup_detail)) {
-            getContent.launch(messageImportFileTypes.toTypedArray())
-        }
-        val weekly = com.scooter1084.texts.helpers.AutoBackup(applicationContext).isOn
-        ui.row(
-            backup,
-            getString(R.string.weekly_backup),
-            getString(R.string.weekly_backup_detail),
-            getString(if (weekly) R.string.setting_on else R.string.setting_off),
-        ) { startActivity(android.content.Intent(this, AutoBackupActivity::class.java)) }
 
-        // ---------------------------------------------------------------- about
-        val about = ui.card(holder, getString(R.string.settings_card_about))
-        ui.row(about, getString(R.string.scooter_whats_new)) { showScooterWhatsNew(all = true) }
-        if (isTiramisuPlus()) {
-            ui.row(about, getString(org.fossify.commons.R.string.language), value = Locale.getDefault().displayLanguage) {
-                launchChangeAppLanguageIntent()
+            SECTION_SENDING -> {
+                ui.caption(card, getString(R.string.undo_send_title), getString(R.string.undo_send_detail))
+                fun undoLabel(seconds: Int) = if (seconds <= 0) getString(R.string.undo_send_off) else getString(R.string.undo_send_seconds, seconds)
+                ui.choices(card, UNDO_SEND_CHOICES.map { undoLabel(it) }, UNDO_SEND_CHOICES.indexOf(config.undoSendSeconds)) {
+                    config.undoSendSeconds = UNDO_SEND_CHOICES[it]
+                    build()
+                }
+                ui.row(card, getString(R.string.quick_reactions_title), getString(R.string.quick_reactions_detail), value = config.quickReactions) {
+                    askQuickReactions()
+                }
+                onOff(card, R.string.send_on_enter_short, null, config.sendOnEnter) { config.sendOnEnter = it }
+                onOff(card, R.string.show_counter_short, null, config.showCharacterCounter) { config.showCharacterCounter = it }
+                ui.row(card, getString(R.string.picture_size_short), value = getMMSFileLimitText()) { pickMmsLimit() }
+                ui.row(card, getString(R.string.sending_more), getString(R.string.sending_more_detail)) { openSection(SECTION_SENDING_MORE) }
+            }
+
+            SECTION_SENDING_MORE -> {
+                onOff(card, R.string.simple_letters_short, R.string.simple_letters_detail, config.useSimpleCharacters) { config.useSimpleCharacters = it }
+                onOff(card, R.string.delivery_reports_short, null, config.enableDeliveryReports) { config.enableDeliveryReports = it }
+                onOff(card, R.string.long_as_mms_short, R.string.long_as_mms_detail, config.sendLongMessageMMS) { config.sendLongMessageMMS = it }
+                onOff(card, R.string.group_as_mms_short, R.string.group_as_mms_detail, config.sendGroupMessageMMS) { config.sendGroupMessageMMS = it }
+            }
+
+            SECTION_NOTIFICATIONS -> {
+                ui.row(card, getString(R.string.notification_sound_short), getString(R.string.notification_sound_detail)) {
+                    launchCustomizeNotificationsIntent()
+                }
+                ui.caption(card, getString(R.string.lock_screen_show))
+                val lockChoices = listOf(LOCK_SCREEN_SENDER_MESSAGE, LOCK_SCREEN_SENDER, LOCK_SCREEN_NOTHING)
+                val lockNames = listOf(R.string.lock_name_and_text, R.string.lock_name_only, R.string.lock_nothing).map { getString(it) }
+                ui.choices(card, lockNames, lockChoices.indexOf(config.lockScreenVisibilitySetting)) {
+                    config.lockScreenVisibilitySetting = lockChoices[it]
+                    build()
+                }
+                onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
+            }
+
+            SECTION_HELPERS -> {
+                val autoReply = AutoReply(applicationContext)
+                val autoReplyState = getString(if (autoReply.isOn) R.string.setting_on else R.string.setting_off)
+                ui.row(card, getString(R.string.auto_reply), getString(R.string.auto_reply_detail), value = autoReplyState) {
+                    startActivity(Intent(this, AutoReplyActivity::class.java))
+                }
+                ui.row(card, getString(R.string.read_it_voice), getString(R.string.read_it_voice_detail)) {
+                    startActivity(Intent(this, ReadItVoiceActivity::class.java))
+                }
+                ui.row(card, getString(R.string.swipes), getString(R.string.swipes_detail)) {
+                    startActivity(Intent(this, SwipesActivity::class.java))
+                }
+                ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
+                    startActivity(Intent(this, WatchActivity::class.java))
+                }
+            }
+
+            SECTION_PRIVACY -> {
+                ui.row(card, getString(R.string.security_checkup), getString(R.string.security_checkup_detail)) {
+                    startActivity(Intent(this, SecurityCheckupActivity::class.java))
+                }
+                ui.toggle(
+                    parent = card,
+                    label = getString(R.string.lock_whole_app),
+                    detail = getString(R.string.lock_whole_app_detail),
+                    isOn = config.isAppPasswordProtectionOn,
+                    onText = getString(R.string.setting_on),
+                    offText = getString(R.string.setting_off),
+                ) { changeAppLock() }
+                onOff(card, R.string.filter_spam, R.string.filter_spam_detail, config.filterSpam) { config.filterSpam = it }
+                onOff(card, R.string.auto_copy_codes, R.string.auto_copy_codes_detail, config.autoCopyCodes) { config.autoCopyCodes = it }
+                ui.caption(card, getString(R.string.private_typing), getString(R.string.private_typing_detail))
+                val typingNames = listOf(R.string.private_typing_locked_only, R.string.private_typing_everywhere).map { getString(it) }
+                ui.choices(card, typingNames, if (config.privateTypingEverywhere) 1 else 0) {
+                    config.privateTypingEverywhere = it == 1
+                    build()
+                }
+                ui.row(card, getString(R.string.blocked_numbers_short)) {
+                    startActivity(Intent(this, ManageBlockedNumbersActivity::class.java))
+                }
+                ui.row(card, getString(R.string.blocked_words_short), getString(R.string.blocked_words_detail)) {
+                    startActivity(Intent(this, ManageBlockedKeywordsActivity::class.java))
+                }
+            }
+
+            SECTION_OLD -> {
+                onOff(card, R.string.keep_archived_short, R.string.keep_archived_detail, config.keepConversationsArchived) {
+                    config.keepConversationsArchived = it
+                }
+                onOff(card, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
+                ui.row(card, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
+                    startActivity(Intent(this, CleanUpActivity::class.java))
+                }
+                if (config.useRecycleBin) {
+                    val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
+                    ui.row(card, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }
+                }
+            }
+
+            SECTION_BACKUP -> {
+                ui.row(card, getString(R.string.save_backup), getString(R.string.save_backup_detail)) {
+                    exportMessagesDialog = ExportMessagesDialog(this) { fileName ->
+                        saveDocument.launch("$fileName.json")
+                    }
+                }
+                ui.row(card, getString(R.string.restore_backup), getString(R.string.restore_backup_detail)) {
+                    getContent.launch(messageImportFileTypes.toTypedArray())
+                }
+                val weekly = AutoBackup(applicationContext).isOn
+                ui.row(
+                    card,
+                    getString(R.string.weekly_backup),
+                    getString(R.string.weekly_backup_detail),
+                    getString(if (weekly) R.string.setting_on else R.string.setting_off),
+                ) { startActivity(Intent(this, AutoBackupActivity::class.java)) }
+            }
+
+            SECTION_ABOUT -> {
+                ui.row(card, getString(R.string.scooter_whats_new)) { showScooterWhatsNew(all = true) }
             }
         }
     }
@@ -273,7 +307,7 @@ class SettingsActivity : SimpleActivity() {
     private fun countRecycleBin() {
         if (!config.useRecycleBin) return
         ensureBackgroundThread {
-            val count = messagesDB.getArchivedCount()
+            val count = messagesDB.getRecycleBinCount()
             runOnUiThread {
                 if (isDestroyed || count == recycleBinMessages) return@runOnUiThread
                 recycleBinMessages = count
@@ -324,18 +358,18 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun pickMmsLimit() {
-        val items = arrayListOf(
-            RadioItem(7, getString(R.string.mms_file_size_limit_none), FILE_SIZE_NONE),
-            RadioItem(6, getString(R.string.mms_file_size_limit_2mb), FILE_SIZE_2_MB),
-            RadioItem(5, getString(R.string.mms_file_size_limit_1mb), FILE_SIZE_1_MB),
-            RadioItem(4, getString(R.string.mms_file_size_limit_600kb), FILE_SIZE_600_KB),
-            RadioItem(3, getString(R.string.mms_file_size_limit_300kb), FILE_SIZE_300_KB),
-            RadioItem(2, getString(R.string.mms_file_size_limit_200kb), FILE_SIZE_200_KB),
-            RadioItem(1, getString(R.string.mms_file_size_limit_100kb), FILE_SIZE_100_KB),
+        val sizes = listOf(
+            R.string.mms_file_size_limit_none to FILE_SIZE_NONE,
+            R.string.mms_file_size_limit_2mb to FILE_SIZE_2_MB,
+            R.string.mms_file_size_limit_1mb to FILE_SIZE_1_MB,
+            R.string.mms_file_size_limit_600kb to FILE_SIZE_600_KB,
+            R.string.mms_file_size_limit_300kb to FILE_SIZE_300_KB,
+            R.string.mms_file_size_limit_200kb to FILE_SIZE_200_KB,
+            R.string.mms_file_size_limit_100kb to FILE_SIZE_100_KB,
         )
-        val checkedItemId = items.find { it.value == config.mmsFileSizeLimit }?.id ?: 7
-        RadioGroupDialog(this, items, checkedItemId) {
-            config.mmsFileSizeLimit = it as Long
+        val chosen = sizes.indexOfFirst { it.second == config.mmsFileSizeLimit }
+        PillSheet.pickRow(this, getString(R.string.picture_size_short), sizes.map { getString(it.first) }, chosen) {
+            config.mmsFileSizeLimit = sizes[it].second
             build()
         }
     }
@@ -382,6 +416,33 @@ class SettingsActivity : SimpleActivity() {
             else -> R.string.mms_file_size_limit_none
         }
     )
+
+    /** One part of the settings on the home page. */
+    private data class Section(val name: String, val title: Int, val detail: Int)
+
+    companion object {
+        const val EXTRA_SECTION = "settings_section"
+        const val SECTION_LOOK = "look"
+        const val SECTION_SENDING = "sending"
+        const val SECTION_SENDING_MORE = "sending_more"
+        const val SECTION_NOTIFICATIONS = "notifications"
+        const val SECTION_HELPERS = "helpers"
+        const val SECTION_PRIVACY = "privacy"
+        const val SECTION_OLD = "old"
+        const val SECTION_BACKUP = "backup"
+        const val SECTION_ABOUT = "about"
+
+        private val SECTIONS = listOf(
+            Section(SECTION_LOOK, R.string.settings_card_look, R.string.settings_home_look),
+            Section(SECTION_SENDING, R.string.settings_card_sending, R.string.settings_home_sending),
+            Section(SECTION_NOTIFICATIONS, R.string.settings_card_notifications, R.string.settings_home_notifications),
+            Section(SECTION_PRIVACY, R.string.settings_card_privacy, R.string.settings_home_privacy),
+            Section(SECTION_HELPERS, R.string.settings_card_helpers, R.string.settings_home_helpers),
+            Section(SECTION_OLD, R.string.settings_card_old_chats, R.string.settings_home_old),
+            Section(SECTION_BACKUP, R.string.settings_card_backup, R.string.settings_home_backup),
+            Section(SECTION_ABOUT, R.string.settings_card_about, R.string.settings_home_about),
+        )
+    }
 }
 
 private val UNDO_SEND_CHOICES = listOf(0, 3, 5, 10)
