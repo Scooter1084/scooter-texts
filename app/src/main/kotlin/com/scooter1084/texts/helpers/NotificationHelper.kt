@@ -192,8 +192,6 @@ class NotificationHelper(private val context: Context) {
             setDefaults(Notification.DEFAULT_LIGHTS)
             setCategory(Notification.CATEGORY_MESSAGE)
             setAutoCancel(true)
-            // swiping the notification away marks the text read, unless that is switched off
-            if (context.config.swipeMarksRead) setDeleteIntent(markAsReadPendingIntent)
             setOnlyAlertOnce(alertOnlyOnce)
             setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
         }

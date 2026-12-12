@@ -307,14 +307,30 @@ open class ThreadActivity : SimpleActivity() {
             override fun onDown(e: MotionEvent) = true
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
                 if (kotlin.math.abs(velocityX) < minFling && kotlin.math.abs(velocityY) < minFling) return false
-                finish()
+                swipePopupAway()
                 return true
             }
         })
+        // swipe the top of the card, or the dimmed space above it
         binding.threadToolbar.setOnTouchListener { _, event ->
             swipe.onTouchEvent(event)
             false
         }
+        content.setOnTouchListener { _, event -> swipe.onTouchEvent(event) }
+    }
+
+    /** Swiping the pop-up away means "seen it, no reply": the chat is marked read and its notification goes. */
+    private fun swipePopupAway() {
+        if (isFinishing) return
+        val thread = threadId
+        val app = applicationContext
+        app.notificationManager.cancel(thread.hashCode())
+        ensureBackgroundThread {
+            app.markThreadMessagesRead(thread)
+            app.conversationsDB.markRead(thread)
+            refreshConversations()
+        }
+        finish()
     }
 
     private var threadId = 0L

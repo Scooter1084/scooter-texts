@@ -559,7 +559,7 @@ adb emu sms send "$FRIEND" "Notify one" || true
 if wait_for_notification "Notify one" 45; then pass "a new text raises a notification"; else fail "no notification for a new text"; fi
 ICON_BEFORE=$(notification_icon)
 
-# Swiping a notification away marks the text read (the switch for it starts on).
+# Swiping a notification away must leave the text unread.
 open_shade
 if wait_for "Notify one" 10; then
     POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""
@@ -577,10 +577,10 @@ if wait_for "Notify one" 10; then
     adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
     if notifications_show "Notify one"; then
         fail "could not swipe the notification away"
-    elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=1"; then
-        pass "swiping a notification away marks the text read"
+    elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
+        pass "swiping a notification away leaves the text unread"
     else
-        fail "the text stayed unread after swiping its notification away (see sms-after-swipe.txt)"
+        fail "the text was marked read after swiping its notification away (see sms-after-swipe.txt)"
     fi
 else
     close_shade
@@ -1275,6 +1275,40 @@ if wait_for "Popup test" 10 && tap "Popup test"; then
 else
     snap "popup-notification-missing"
     fail "could not tap the notification to open the pop-up (notification posted: $POPUP_NOTIFIED; see notifications-popup.txt)"
+fi
+close_shade || true
+
+# Swiping the pop-up away (no reply) closes it and marks the text read.
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+adb emu sms send "$VISITOR" "Popup swipe" || true
+wait_for_notification "Popup swipe" 45 || true
+open_shade
+if wait_for "Popup swipe" 10 && tap "Popup swipe" && wait_for "$PKG:id/thread_toolbar" 15; then
+    sleep 3
+    dump_ui "$OUT/current.xml" || true
+    BAR=$(center_of "$OUT/current.xml" "$PKG:id/thread_toolbar") || BAR=""
+    if [ -n "$BAR" ]; then
+        BX=${BAR% *}; BY=${BAR#* }
+        adb shell input swipe "$BX" "$BY" "$BX" "$((BY + 500))" 120
+        sleep 4
+    fi
+    resumed_screen > "$OUT/popup-after-swipe.txt"
+    adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-popup-swipe.txt" 2>&1 || true
+    if grep -q "PopupChatActivity" "$OUT/popup-after-swipe.txt"; then
+        snap "popup-after-swipe"
+        fail "the pop-up stayed open after swiping it away"
+    else
+        pass "swiping the pop-up away closes it"
+    fi
+    if grep -F "body=Popup swipe" "$OUT/sms-after-popup-swipe.txt" | grep -q "read=1"; then
+        pass "swiping the pop-up away marks the text read"
+    else
+        fail "the text stayed unread after swiping the pop-up away (see sms-after-popup-swipe.txt)"
+    fi
+else
+    snap "popup-swipe-missing"
+    fail "could not open the pop-up to swipe it away"
 fi
 close_shade || true
 

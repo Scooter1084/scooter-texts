@@ -230,7 +230,6 @@ class SettingsActivity : SimpleActivity() {
                     config.lockScreenVisibilitySetting = lockChoices[it]
                     build()
                 }
-                onOff(card, R.string.swipe_marks_read, R.string.swipe_marks_read_detail, config.swipeMarksRead) { config.swipeMarksRead = it }
                 onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
             }
 
