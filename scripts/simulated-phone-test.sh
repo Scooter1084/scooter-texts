@@ -543,8 +543,8 @@ open_shade
 if wait_for 'text="Reply"' 10 && tap 'text="Reply"'; then
     sleep 2
     adb shell input text "$LONG_REPLY"
-    sleep 2
-    dump_ui "$OUT/current.xml" || true
+    # the simulator types slowly: wait until the whole reply is in the box before pressing Send
+    wait_for "six seven" 20 || true
     snap "reply-in-pull-down"
     tap 'content-desc="Send"' || adb shell input keyevent KEYCODE_ENTER
     sleep 8
