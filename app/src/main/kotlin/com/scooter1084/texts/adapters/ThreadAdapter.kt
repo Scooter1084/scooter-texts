@@ -64,6 +64,7 @@ import com.scooter1084.texts.databinding.ItemMessageBinding
 import com.scooter1084.texts.databinding.ItemThreadDateTimeBinding
 import com.scooter1084.texts.databinding.ItemThreadErrorBinding
 import com.scooter1084.texts.databinding.ItemThreadSendingBinding
+import com.scooter1084.texts.databinding.ItemThreadWaitingBinding
 import com.scooter1084.texts.databinding.ItemThreadSuccessBinding
 import com.scooter1084.texts.dialogs.DeleteConfirmationDialog
 import com.scooter1084.texts.dialogs.MessageDetailsDialog
@@ -93,6 +94,7 @@ import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_ERROR
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_SENDING
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_SENT
+import com.scooter1084.texts.helpers.THREAD_WAITING_TO_SEND
 import com.scooter1084.texts.helpers.generateStableId
 import com.scooter1084.texts.helpers.setupAudio
 import com.scooter1084.texts.helpers.setupDocumentPreview
@@ -104,6 +106,7 @@ import com.scooter1084.texts.models.ThreadItem.ThreadDateTime
 import com.scooter1084.texts.models.ThreadItem.ThreadError
 import com.scooter1084.texts.models.ThreadItem.ThreadSending
 import com.scooter1084.texts.models.ThreadItem.ThreadSent
+import com.scooter1084.texts.models.ThreadItem.ThreadWaiting
 import org.joda.time.DateTime
 
 class ThreadAdapter(
@@ -125,6 +128,19 @@ class ThreadAdapter(
 
     /** The small line under a bubble: its reactions and a star. */
     var badgeFor: (Message) -> String = { "" }
+
+    /** Undo under a text that is still waiting to go out. */
+    var onUndoSend: (() -> Unit)? = null
+
+    /** The small line under a waiting text, such as "Sending in 3 seconds". */
+    private var waitingLabel = ""
+
+    fun showWaitingLabel(label: String) {
+        if (label == waitingLabel) return
+        waitingLabel = label
+        val index = currentList.indexOfFirst { it is ThreadWaiting }
+        if (index >= 0) notifyItemChanged(index)
+    }
     var badgeVersion: () -> Int = { 0 }
     private var shownBadgeVersion = 0
     private var fontSize = look.textSizePx
@@ -240,6 +256,7 @@ class ThreadAdapter(
             THREAD_SENT_MESSAGE_ERROR -> ItemThreadErrorBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENT -> ItemThreadSuccessBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENDING -> ItemThreadSendingBinding.inflate(layoutInflater, parent, false)
+            THREAD_WAITING_TO_SEND -> ItemThreadWaitingBinding.inflate(layoutInflater, parent, false)
             else -> ItemMessageBinding.inflate(layoutInflater, parent, false)
         }
 
@@ -256,6 +273,7 @@ class ThreadAdapter(
                 is ThreadError -> setupThreadError(itemView)
                 is ThreadSent -> setupThreadSuccess(itemView, item.delivered)
                 is ThreadSending -> setupThreadSending(itemView)
+                is ThreadWaiting -> setupThreadWaiting(itemView, item)
                 is Message -> setupView(holder, itemView, item)
             }
         }
@@ -272,6 +290,7 @@ class ThreadAdapter(
             }
             is ThreadError -> generateStableId(THREAD_SENT_MESSAGE_ERROR, item.messageId)
             is ThreadSending -> generateStableId(THREAD_SENT_MESSAGE_SENDING, item.messageId)
+            is ThreadWaiting -> generateStableId(THREAD_WAITING_TO_SEND, 0L)
             is ThreadSent -> generateStableId(THREAD_SENT_MESSAGE_SENT, item.messageId)
         }
     }
@@ -282,6 +301,7 @@ class ThreadAdapter(
             is ThreadError -> THREAD_SENT_MESSAGE_ERROR
             is ThreadSent -> THREAD_SENT_MESSAGE_SENT
             is ThreadSending -> THREAD_SENT_MESSAGE_SENDING
+            is ThreadWaiting -> THREAD_WAITING_TO_SEND
             is Message -> if (item.isReceivedMessage()) THREAD_RECEIVED_MESSAGE else THREAD_SENT_MESSAGE
         }
     }
@@ -793,6 +813,24 @@ class ThreadAdapter(
         }
     }
 
+    private fun setupThreadWaiting(view: View, item: ThreadWaiting) {
+        ItemThreadWaitingBinding.bind(view).apply {
+            threadWaitingBody.apply {
+                text = item.text
+                maxWidth = maxChatBubbleWidth
+                background = look.bubble(isReceived = false, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
+                setTextColor(look.sentTextColor)
+                typeface = look.typeface
+            }
+            threadWaitingLabel.text = waitingLabel
+            threadWaitingLabel.setTextColor(look.onBackgroundTextColor(textColor))
+            threadWaitingUndo.setTextColor(activity.getProperPrimaryColor())
+            threadWaitingUndo.setOnClickListener { onUndoSend?.invoke() }
+        }
+    }
+
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
         if (!activity.isDestroyed && !activity.isFinishing) {
@@ -814,6 +852,7 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
             is ThreadError -> oldItem.messageId == (newItem as ThreadError).messageId
             is ThreadSent -> oldItem.messageId == (newItem as ThreadSent).messageId
             is ThreadSending -> oldItem.messageId == (newItem as ThreadSending).messageId
+            is ThreadWaiting -> true
             is Message -> Message.areItemsTheSame(oldItem, newItem as Message)
             is ThreadDateTime -> {
                 val new = newItem as ThreadDateTime
@@ -826,6 +865,7 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
         if (oldItem::class.java != newItem::class.java) return false
         return when (oldItem) {
             is ThreadSending -> true
+            is ThreadWaiting -> oldItem.text == (newItem as ThreadWaiting).text
             is ThreadDateTime -> oldItem.simID == (newItem as ThreadDateTime).simID
             is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
             is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered

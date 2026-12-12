@@ -346,9 +346,18 @@ done
 snap "typed-before-send"
 if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
 
-# Undo send: the text waits a few seconds with an Undo button. Undo must stop it from going out.
+# Undo send: the text moves into the chat and waits a few seconds with a small Undo under it.
+# The message box is free straight away. Undo must stop it from going out and put it back in the box.
 tap "$PKG:id/thread_send_message" || true
-if wait_for "Sending in" 5 && tap 'text="Undo"'; then
+if wait_for "Sending in" 5; then
+    dump_ui "$OUT/current.xml" || true
+    if [ "$(message_box_text)" != "$OUTGOING" ] && screen_has "$OUTGOING"; then
+        pass "the text waits in the chat and the message box is free"
+    else
+        fail "the waiting text is not shown in the chat, or the box was not cleared"
+    fi
+fi
+if tap "$PKG:id/thread_waiting_undo"; then
     sleep 8
     dump_ui "$OUT/current.xml" || true
     adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true
@@ -358,13 +367,13 @@ if wait_for "Sending in" 5 && tap 'text="Undo"'; then
         fail "Undo did not stop the text (see sms-after-undo.txt)"
     fi
 else
-    fail "the Undo bar did not show after tapping send"
+    fail "no Undo showed under the waiting text after tapping send"
 fi
 snap "after-undo"
 
 dump_ui "$OUT/current.xml" || true
 if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
-# typing while the text waits must not change what goes out
+# typing while the text waits must not change what goes out (the box is free for the next text)
 adb shell input text "Extra"
 # the text goes out once the Undo time (5 seconds) has passed
 sleep 7
@@ -406,11 +415,16 @@ if grep -F "body=$OUTGOING" "$OUT/sms-store.txt" | grep -q "type=2"; then
     if grep -q -F "Extra" "$OUT/sms-store.txt"; then
         fail "words typed while the text waited went out with it (see sms-store.txt)"
     else
-        pass "the message box is locked while the text waits, so nothing extra can slip in"
+        pass "words typed while a text waits stay in the box and do not go out with it"
     fi
 else
     fail "Android's message store does not show the text as sent (see sms-store.txt)"
 fi
+
+# clear the "Extra" typed above so it does not stay behind as a draft
+tap "$PKG:id/thread_type_message" || true
+adb shell input keyevent KEYCODE_MOVE_END
+for _ in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
 
 # ---------------------------------------------------------------- 5. keeps working
 log "Checking the app still works after sending"

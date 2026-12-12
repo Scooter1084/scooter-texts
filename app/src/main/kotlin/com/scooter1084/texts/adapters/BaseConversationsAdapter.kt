@@ -1,7 +1,13 @@
 package com.scooter1084.texts.adapters
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import androidx.core.graphics.ColorUtils
 import android.os.Parcelable
 import android.util.TypedValue
 import android.view.View
@@ -17,7 +23,6 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.formatDateOrTime
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getTextSize
-import org.fossify.commons.extensions.setupViewBackground
 import org.fossify.commons.helpers.FontHelper
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -145,7 +150,7 @@ abstract class BaseConversationsAdapter(
 
     private fun setupView(view: View, conversation: Conversation) {
         ItemConversationBinding.bind(view).apply {
-            root.setupViewBackground(activity)
+            root.background = cardBackground(conversation.threadId, !conversation.read)
             val smsDraft = drafts[conversation.threadId]
             draftIndicator.beVisibleIf(!smsDraft.isNullOrEmpty())
             draftIndicator.setTextColor(properPrimaryColor)
@@ -219,6 +224,31 @@ abstract class BaseConversationsAdapter(
         }
     }
 
+    /**
+     * Each chat is a soft rounded card with a little space around it. Every chat gets its own light
+     * colour wash (the same one each time), and chats with new texts glow a little orange.
+     */
+    private fun cardBackground(threadId: Long, isUnread: Boolean): RippleDrawable {
+        val density = resources.displayMetrics.density
+        val wash = CARD_WASHES[Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt()]
+        val fill = if (isUnread) {
+            ColorUtils.blendARGB(backgroundColor, properPrimaryColor, UNREAD_TINT)
+        } else {
+            ColorUtils.blendARGB(backgroundColor, wash, CARD_TINT)
+        }
+        fun card(color: Int) = GradientDrawable().apply {
+            cornerRadius = CARD_CORNER_DP * density
+            setColor(color)
+            if (isUnread) setStroke((UNREAD_STROKE_DP * density).toInt(), ColorUtils.setAlphaComponent(properPrimaryColor, UNREAD_STROKE_ALPHA))
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), card(ColorUtils.blendARGB(backgroundColor, properPrimaryColor, SELECTED_TINT)))
+            addState(intArrayOf(), card(fill))
+        }
+        val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(properPrimaryColor, RIPPLE_ALPHA))
+        return RippleDrawable(ripple, states, card(Color.BLACK))
+    }
+
     private fun setupBadgeCount(view: TextView, isUnread: Boolean, count: Int) {
         view.apply {
             beVisibleIf(isUnread)
@@ -256,5 +286,18 @@ abstract class BaseConversationsAdapter(
 
     companion object {
         private const val MAX_UNREAD_BADGE_COUNT = 99
+        private const val CARD_CORNER_DP = 22f
+        private const val CARD_TINT = 0.13f
+        private const val UNREAD_TINT = 0.16f
+        private const val SELECTED_TINT = 0.35f
+        private const val UNREAD_STROKE_DP = 1.5f
+        private const val UNREAD_STROKE_ALPHA = 0x99
+        private const val RIPPLE_ALPHA = 0x40
+
+        // soft, cheerful washes: peach, mint, sky, lilac, butter, rose, seafoam
+        private val CARD_WASHES = intArrayOf(
+            0xFFFF9E66.toInt(), 0xFF5ED6A0.toInt(), 0xFF5FB4FF.toInt(), 0xFFB48CFF.toInt(),
+            0xFFFFD24D.toInt(), 0xFFFF7FA8.toInt(), 0xFF4DD0C8.toInt(),
+        )
     }
 }
