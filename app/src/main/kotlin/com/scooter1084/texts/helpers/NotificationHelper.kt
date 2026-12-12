@@ -255,7 +255,9 @@ class NotificationHelper(private val context: Context) {
             return
         }
 
+        // a shortcut made before the chat was loaded may be named with the chat's inner number: make it again
         var shortcut = context.shortcutHelper.getShortcut(threadId)
+            ?.takeUnless { it.shortLabel.toString() == threadId.toString() }
         if (shortcut == null) {
             ensureBackgroundThread {
                 shortcut = context.shortcutHelper.createOrUpdateShortcut(threadId)

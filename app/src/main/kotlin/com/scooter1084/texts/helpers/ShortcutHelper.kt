@@ -15,6 +15,7 @@ import org.fossify.commons.helpers.isOnMainThread
 import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.toPerson
 import com.scooter1084.texts.models.Conversation
@@ -105,12 +106,18 @@ class ShortcutHelper(private val context: Context) {
         }
 
         if (conv == null) {
+            // a chat not loaded yet is named after the people in it, never after its inner number
+            val names = try {
+                if (isOnMainThread()) "" else context.getThreadParticipants(threadId, null).joinToString(", ") { it.name }
+            } catch (_: Exception) {
+                ""
+            }
             val conv = Conversation(
                 threadId = threadId,
                 snippet = "",
                 date = 0,
                 read = false,
-                title = threadId.toString(),
+                title = names.ifBlank { context.getString(R.string.app_launcher_name) },
                 photoUri = "",
                 isGroupConversation = false,
                 phoneNumber = "",
