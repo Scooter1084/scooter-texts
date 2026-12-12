@@ -255,6 +255,13 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.AppColorsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/app_colors"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.AboutScooterActivity"
             android:configChanges="orientation"
             android:exported="false"

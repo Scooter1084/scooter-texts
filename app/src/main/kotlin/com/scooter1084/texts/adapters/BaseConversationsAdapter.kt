@@ -126,7 +126,7 @@ abstract class BaseConversationsAdapter(
             allowSingleClick = true,
             allowLongClick = true
         ) { itemView, _ ->
-            setupView(itemView, conversation)
+            setupView(itemView, conversation, position)
         }
         bindViewHolder(holder)
     }
@@ -148,9 +148,9 @@ abstract class BaseConversationsAdapter(
         }
     }
 
-    private fun setupView(view: View, conversation: Conversation) {
+    private fun setupView(view: View, conversation: Conversation, position: Int) {
         ItemConversationBinding.bind(view).apply {
-            root.background = cardBackground(conversation.threadId, !conversation.read)
+            root.background = cardBackground(washFor(conversation.threadId, position), !conversation.read)
             val smsDraft = drafts[conversation.threadId]
             draftIndicator.beVisibleIf(!smsDraft.isNullOrEmpty())
             draftIndicator.setTextColor(properPrimaryColor)
@@ -224,18 +224,37 @@ abstract class BaseConversationsAdapter(
         }
     }
 
-    /**
-     * Each chat is a soft rounded card with a little space around it. Every chat gets its own light
-     * colour wash (the same one each time), and chats with new texts glow a little orange.
-     */
-    private fun cardBackground(threadId: Long, isUnread: Boolean): RippleDrawable {
-        val density = resources.displayMetrics.density
-        val wash = CARD_WASHES[Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt()]
-        val fill = if (isUnread) {
-            ColorUtils.blendARGB(backgroundColor, properPrimaryColor, UNREAD_TINT)
-        } else {
-            ColorUtils.blendARGB(backgroundColor, wash, CARD_TINT)
+    // Each chat's colour, worked out once per list so two chats next to each other never match.
+    private var washes = IntArray(0)
+
+    override fun onCurrentListChanged(previousList: MutableList<Conversation>, currentList: MutableList<Conversation>) {
+        super.onCurrentListChanged(previousList, currentList)
+        val old = HashMap<Long, Int>(washes.size)
+        previousList.forEachIndexed { i, c -> washes.getOrNull(i)?.let { old[c.threadId] = it } }
+        val fresh = IntArray(currentList.size)
+        currentList.forEachIndexed { i, conversation ->
+            var wash = Math.floorMod(conversation.threadId, CARD_WASHES.size.toLong()).toInt()
+            if (i > 0 && wash == fresh[i - 1]) wash = (wash + 1) % CARD_WASHES.size
+            fresh[i] = wash
         }
+        washes = fresh
+        // a chat that kept its place in the list but changed colour is redrawn
+        currentList.forEachIndexed { i, conversation ->
+            val before = old[conversation.threadId]
+            if (before != null && before != fresh[i]) notifyItemChanged(i)
+        }
+    }
+
+    private fun washFor(threadId: Long, position: Int): Int =
+        CARD_WASHES[washes.getOrElse(position) { Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt() }]
+
+    /**
+     * Each chat is a rounded card with a little space around it, in its own cheerful colour:
+     * orange, blue, purple, pink or lime. Chats with new texts are a little brighter, with an outline.
+     */
+    private fun cardBackground(wash: Int, isUnread: Boolean): RippleDrawable {
+        val density = resources.displayMetrics.density
+        val fill = ColorUtils.blendARGB(backgroundColor, wash, if (isUnread) UNREAD_TINT else CARD_TINT)
         fun card(color: Int) = GradientDrawable().apply {
             cornerRadius = CARD_CORNER_DP * density
             setColor(color)
@@ -287,17 +306,16 @@ abstract class BaseConversationsAdapter(
     companion object {
         private const val MAX_UNREAD_BADGE_COUNT = 99
         private const val CARD_CORNER_DP = 22f
-        private const val CARD_TINT = 0.13f
-        private const val UNREAD_TINT = 0.16f
-        private const val SELECTED_TINT = 0.35f
-        private const val UNREAD_STROKE_DP = 1.5f
-        private const val UNREAD_STROKE_ALPHA = 0x99
+        private const val CARD_TINT = 0.22f
+        private const val UNREAD_TINT = 0.34f
+        private const val SELECTED_TINT = 0.45f
+        private const val UNREAD_STROKE_DP = 2f
+        private const val UNREAD_STROKE_ALPHA = 0xCC
         private const val RIPPLE_ALPHA = 0x40
 
-        // soft, cheerful washes: peach, mint, sky, lilac, butter, rose, seafoam
+        // Scooter orange, blue, purple, pink and lime green
         private val CARD_WASHES = intArrayOf(
-            0xFFFF9E66.toInt(), 0xFF5ED6A0.toInt(), 0xFF5FB4FF.toInt(), 0xFFB48CFF.toInt(),
-            0xFFFFD24D.toInt(), 0xFFFF7FA8.toInt(), 0xFF4DD0C8.toInt(),
+            0xFFFF7A1A.toInt(), 0xFF2F7BFF.toInt(), 0xFF8B5CF6.toInt(), 0xFFFF4F9A.toInt(), 0xFF7ED321.toInt(),
         )
     }
 }

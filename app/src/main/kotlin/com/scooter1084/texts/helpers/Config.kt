@@ -154,6 +154,11 @@ class Config(context: Context) : BaseConfig(context) {
             .putBoolean(KEEP_CONVERSATIONS_ARCHIVED, keepConversationsArchived).apply()
 
     // Scooter look (see ScooterLook.kt)
+    /** Which version of the starting colours has been put on (see ColorThemes.applyDefaultOnce). */
+    var colorLookVersion: Int
+        get() = prefs.getInt("scooter_color_look_version", 0)
+        set(value) = prefs.edit().putInt("scooter_color_look_version", value).apply()
+
     var scooterLookApplied: Boolean
         get() = prefs.getBoolean("scooter_look_applied", false)
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()

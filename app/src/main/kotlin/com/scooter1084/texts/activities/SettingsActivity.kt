@@ -162,7 +162,9 @@ class SettingsActivity : SimpleActivity() {
         when (name) {
             SECTION_LOOK -> {
                 ui.row(card, getString(R.string.chat_look_all_chats), getString(R.string.chat_look_all_chats_detail)) { launchChatLook(0L) }
-                ui.row(card, getString(R.string.app_colors), getString(R.string.app_colors_detail)) { startCustomizationActivity() }
+                ui.row(card, getString(R.string.app_colors), getString(R.string.app_colors_detail)) {
+                    startActivity(Intent(this, AppColorsActivity::class.java))
+                }
                 ui.caption(card, getString(R.string.app_text_size))
                 val sizes = listOf(FONT_SIZE_SMALL, FONT_SIZE_MEDIUM, FONT_SIZE_LARGE, FONT_SIZE_EXTRA_LARGE)
                 val sizeNames = listOf(
