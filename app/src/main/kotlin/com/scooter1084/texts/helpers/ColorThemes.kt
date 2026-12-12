@@ -18,12 +18,12 @@ data class ColorTheme(
 
 object ColorThemes {
     val ALL = listOf(
-        ColorTheme(R.string.theme_scooter, 0xFFFFF6EC.toInt(), 0xFF14213D.toInt(), 0xFFFF7A1A.toInt()),
-        ColorTheme(R.string.theme_blueberry, 0xFFEEF4FF.toInt(), 0xFF10224A.toInt(), 0xFF2F7BFF.toInt()),
-        ColorTheme(R.string.theme_grape, 0xFFF6F0FF.toInt(), 0xFF2A1748.toInt(), 0xFF8B5CF6.toInt()),
-        ColorTheme(R.string.theme_bubblegum, 0xFFFFF0F6.toInt(), 0xFF3D1230.toInt(), 0xFFFF4F9A.toInt()),
-        ColorTheme(R.string.theme_lime, 0xFFF5FFE6.toInt(), 0xFF1E2B10.toInt(), 0xFF5DB816.toInt()),
-        ColorTheme(R.string.theme_night, 0xFF17171F.toInt(), 0xFFF2F2F7.toInt(), 0xFFFF7A1A.toInt()),
+        ColorTheme(R.string.app_theme_scooter, 0xFFFFF6EC.toInt(), 0xFF14213D.toInt(), 0xFFFF7A1A.toInt()),
+        ColorTheme(R.string.app_theme_blueberry, 0xFFEEF4FF.toInt(), 0xFF10224A.toInt(), 0xFF2F7BFF.toInt()),
+        ColorTheme(R.string.app_theme_grape, 0xFFF6F0FF.toInt(), 0xFF2A1748.toInt(), 0xFF8B5CF6.toInt()),
+        ColorTheme(R.string.app_theme_bubblegum, 0xFFFFF0F6.toInt(), 0xFF3D1230.toInt(), 0xFFFF4F9A.toInt()),
+        ColorTheme(R.string.app_theme_lime, 0xFFF5FFE6.toInt(), 0xFF1E2B10.toInt(), 0xFF5DB816.toInt()),
+        ColorTheme(R.string.app_theme_night, 0xFF17171F.toInt(), 0xFFF2F2F7.toInt(), 0xFFFF7A1A.toInt()),
     )
 
     /** The look that matches the app's colours right now, or null if colours were picked one by one. */
