@@ -659,7 +659,12 @@ if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_t
         fi
         snap "status-bar-icon-chosen"
         # Drawing an own icon: draw a cross on the pad, then use it.
-        dump_ui "$OUT/current.xml" || true
+        for i in 1 2 3 4 5; do
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'Draw my own"'; then break; fi
+            adb shell input swipe 540 1800 540 1300 300
+            sleep 1
+        done
         if tap 'Draw my own"' && wait_for 'content-desc="Drawing area"' 15; then
             PAD=$(center_of "$OUT/current.xml" 'content-desc="Drawing area"')
             if [ -n "$PAD" ]; then
