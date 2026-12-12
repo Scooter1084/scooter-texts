@@ -12,7 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /**
- * A square to draw on with a finger, for a home-made status bar icon. Lines are thick and round,
+ * A square to draw on with a finger, for a home-made status bar icon. Lines are fairly bold and round,
  * because Android shows status bar icons tiny and in one colour: bold shapes read best.
  */
 class DrawPadView(context: Context) : View(context) {
@@ -134,7 +134,7 @@ class DrawPadView(context: Context) : View(context) {
     }
 
     companion object {
-        private const val STROKE = 0.11f
+        private const val STROKE = 0.075f
         private const val CORNER = 0.08f
         private const val GUIDE_ALPHA = 0x30
         private const val GUIDE_WIDTH = 0.006f
