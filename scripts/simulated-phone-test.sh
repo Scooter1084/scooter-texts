@@ -1574,21 +1574,21 @@ else
     fail "could not give a nickname"
 fi
 
-if open_visitor_chat && chat_menu "Sound for this chat" && wait_for 'text="Heartbeat"' 8; then
+if open_visitor_chat && chat_menu "Sound and buzz for this chat" && wait_for 'text="Heartbeat"' 8; then
     snap "chat-sound"
     tap 'text="Heartbeat"' || true
     sleep 2
     if app_prefs person_sounds | grep -q "channel_"; then pass "a chat can get its own buzz"; else fail "the chat's own buzz was not saved"; fi
     adb shell dumpsys notification > "$OUT/notification-channels.txt" 2>/dev/null || true
     if grep -q "person_" "$OUT/notification-channels.txt"; then pass "the chat's own sound has its own notification channel"; else fail "no notification channel for the chat's own sound"; fi
-    if chat_menu "Sound for this chat" && wait_for "Back to the normal sound" 8 && tap "Back to the normal sound"; then
+    if chat_menu "Sound and buzz for this chat" && wait_for "Back to the normal sound" 8 && tap "Back to the normal sound"; then
         sleep 2
         if app_prefs person_sounds | grep -q "channel_"; then fail "the chat kept its own sound"; else pass "a chat can go back to the normal sound"; fi
     else
         fail "could not go back to the normal sound"
     fi
 else
-    fail "could not open Sound for this chat"
+    fail "could not open Sound and buzz for this chat"
 fi
 
 # ---------------------------------------------------------------- 24. private typing, clean-up, check-up
