@@ -1970,7 +1970,8 @@ open class ThreadActivity : SimpleActivity() {
 
     /**
      * Waits the Undo time before [send] really runs. The waiting text shows as [preview] at the
-     * bottom of the chat, with a small countdown and Undo under it.
+     * bottom of the chat, with a small "Sending…" and Undo under it. The line stays still (no
+     * ticking countdown), so the chat is calm while the text waits.
      */
     private fun startSendCountdown(preview: String, undo: (() -> Unit)? = null, send: () -> Unit) {
         // one thing waits at a time; whatever is tapped while it waits is ignored, never sent early
@@ -1988,20 +1989,7 @@ open class ThreadActivity : SimpleActivity() {
         pendingSendDeadline = android.os.SystemClock.elapsedRealtime() + seconds * MILLIS_IN_SECOND
         waitingPreview = preview
         sendTimer.postDelayed(sendWhenTimeIsUp, seconds * MILLIS_IN_SECOND.toLong())
-        tickWaitingLabel()
         showWaitingChange()
-    }
-
-    /** Counts the small "Sending in…" line down once a second while a text waits. */
-    private val waitingTick = Runnable { tickWaitingLabel() }
-
-    private fun tickWaitingLabel() {
-        sendTimer.removeCallbacks(waitingTick)
-        if (pendingSend == null) return
-        val left = ((pendingSendDeadline - android.os.SystemClock.elapsedRealtime() + MILLIS_IN_SECOND - 1) / MILLIS_IN_SECOND).toInt()
-        if (left <= 0) return
-        getOrCreateThreadAdapter().showWaitingLabel(resources.getQuantityString(R.plurals.sending_in_seconds, left, left))
-        sendTimer.postDelayed(waitingTick, MILLIS_IN_SECOND.toLong())
     }
 
     /** Redraws the chat so a waiting text appears at the bottom, or goes away. */
@@ -2020,7 +2008,6 @@ open class ThreadActivity : SimpleActivity() {
     private fun cancelPendingSend() {
         if (pendingSend == null) return
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
-        sendTimer.removeCallbacks(waitingTick)
         val undo = pendingUndo
         pendingSend = null
         pendingUndo = null
@@ -2033,7 +2020,6 @@ open class ThreadActivity : SimpleActivity() {
     private fun sendPendingMessageNow() {
         val action = pendingSend ?: return
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
-        sendTimer.removeCallbacks(waitingTick)
         pendingSend = null
         pendingUndo = null
         waitingPreview = null

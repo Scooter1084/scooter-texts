@@ -212,6 +212,7 @@
         <item quantity="other">Sending in %d seconds</item>
     </plurals>
     <string name="undo">Undo</string>
+    <string name="waiting_to_send">Sending…</string>
     <plurals name="waiting_attachments">
         <item quantity="one">📎 %d attachment</item>
         <item quantity="other">📎 %d attachments</item>

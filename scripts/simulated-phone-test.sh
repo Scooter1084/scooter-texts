@@ -349,7 +349,7 @@ if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; el
 # Undo send: the text moves into the chat and waits a few seconds with a small Undo under it.
 # The message box is free straight away. Undo must stop it from going out and put it back in the box.
 tap "$PKG:id/thread_send_message" || true
-if wait_for "Sending in" 5; then
+if wait_for "$PKG:id/thread_waiting_undo" 5; then
     dump_ui "$OUT/current.xml" || true
     if [ "$(message_box_text)" != "$OUTGOING" ] && screen_has "$OUTGOING"; then
         pass "the text waits in the chat and the message box is free"

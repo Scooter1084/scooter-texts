@@ -132,15 +132,6 @@ class ThreadAdapter(
     /** Undo under a text that is still waiting to go out. */
     var onUndoSend: (() -> Unit)? = null
 
-    /** The small line under a waiting text, such as "Sending in 3 seconds". */
-    private var waitingLabel = ""
-
-    fun showWaitingLabel(label: String) {
-        if (label == waitingLabel) return
-        waitingLabel = label
-        val index = currentList.indexOfFirst { it is ThreadWaiting }
-        if (index >= 0) notifyItemChanged(index)
-    }
     var badgeVersion: () -> Int = { 0 }
     private var shownBadgeVersion = 0
     private var fontSize = look.textSizePx
@@ -824,7 +815,6 @@ class ThreadAdapter(
                 setTextColor(look.sentTextColor)
                 typeface = look.typeface
             }
-            threadWaitingLabel.text = waitingLabel
             threadWaitingLabel.setTextColor(look.onBackgroundTextColor(textColor))
             threadWaitingUndo.setTextColor(activity.getProperPrimaryColor())
             threadWaitingUndo.setOnClickListener { onUndoSend?.invoke() }
