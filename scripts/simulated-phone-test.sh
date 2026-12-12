@@ -658,6 +658,28 @@ if wait_for "$FRIEND" 30 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_t
             fail "could not choose a status bar icon in Chat look"
         fi
         snap "status-bar-icon-chosen"
+        # Drawing an own icon: draw a cross on the pad, then use it.
+        dump_ui "$OUT/current.xml" || true
+        if tap 'Draw my own"' && wait_for 'content-desc="Drawing area"' 15; then
+            PAD=$(center_of "$OUT/current.xml" 'content-desc="Drawing area"')
+            if [ -n "$PAD" ]; then
+                read -r PX PY <<< "$PAD"
+                adb shell input swipe $(( PX - 200 )) $(( PY - 200 )) $(( PX + 200 )) $(( PY + 200 )) 400
+                adb shell input swipe $(( PX + 200 )) $(( PY - 200 )) $(( PX - 200 )) $(( PY + 200 )) 400
+            fi
+            snap "drawn-icon"
+            # scroll down (from below the pad) so the Use this icon button is in view
+            adb shell input swipe 540 2250 540 1300 300
+            sleep 1
+            dump_ui "$OUT/current.xml" || true
+            if tap 'text="Use this icon"' && wait_for 'Draw my own, chosen"' 15; then
+                pass "an own status bar icon can be drawn and chosen"
+            else
+                fail "the drawn icon could not be saved and chosen"
+            fi
+        else
+            fail "the drawing pad for an own icon did not open"
+        fi
     else
         fail "Chat look did not open for the notification settings"
     fi

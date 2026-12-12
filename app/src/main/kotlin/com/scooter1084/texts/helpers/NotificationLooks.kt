@@ -24,6 +24,7 @@ import java.io.File
 data class NotificationLook(
     val icon: String? = null,        // status bar icon: a shape name, "letter" or "picture"
     val letter: String? = null,      // the character drawn when icon is "letter"
+    val drawing: String? = null,     // the file of a home-made icon when icon is "drawn"
     val picture: String? = null,     // round picture: "contact", "chat" or "emoji"
     val emoji: String? = null,
     val emojiColor: Int? = null,
@@ -35,6 +36,7 @@ data class NotificationLook(
     fun over(other: NotificationLook) = NotificationLook(
         icon = icon ?: other.icon,
         letter = letter ?: other.letter,
+        drawing = drawing ?: other.drawing,
         picture = picture ?: other.picture,
         emoji = emoji ?: other.emoji,
         emojiColor = emojiColor ?: other.emojiColor,
@@ -45,6 +47,7 @@ data class NotificationLook(
     fun toJson() = JSONObject().apply {
         icon?.let { put("icon", it) }
         letter?.let { put("letter", it) }
+        drawing?.let { put("drawing", it) }
         picture?.let { put("picture", it) }
         emoji?.let { put("emoji", it) }
         emojiColor?.let { put("emojiColor", it) }
@@ -56,6 +59,7 @@ data class NotificationLook(
         const val ICON_APP = "app"
         const val ICON_LETTER = "letter"
         const val ICON_PICTURE = "picture"
+        const val ICON_DRAWN = "drawn"
         const val PICTURE_CONTACT = "contact"
         const val PICTURE_CHAT = "chat"
         const val PICTURE_EMOJI = "emoji"
@@ -79,6 +83,7 @@ data class NotificationLook(
             return NotificationLook(
                 icon = string("icon"),
                 letter = string("letter"),
+                drawing = string("drawing"),
                 picture = string("picture"),
                 emoji = string("emoji"),
                 emojiColor = if (json.has("emojiColor")) json.optInt("emojiColor") else null,
@@ -116,11 +121,32 @@ class NotificationLooks(private val context: Context) {
             NotificationLook.ICON_APP -> null
             NotificationLook.ICON_LETTER -> IconCompat.createWithBitmap(letterShape(look.letter ?: name))
             NotificationLook.ICON_PICTURE -> pictureShape(threadId)?.let { IconCompat.createWithBitmap(it) }
+            NotificationLook.ICON_DRAWN -> look.drawing?.let { drawingFile(it) }?.takeIf { it.exists() }
+                ?.let { BitmapFactory.decodeFile(it.path) }?.let { IconCompat.createWithBitmap(it) }
             else -> NotificationLook.shapes[icon]?.let { IconCompat.createWithResource(context, it) }
         }
     } catch (_: Exception) {
         null
     }
+
+    /**
+     * Keeps a home-made icon drawn for a chat (or, with [threadId] 0, for all chats) and gives back
+     * its file name. Each save gets a new name so notifications pick up the new drawing; the
+     * chat's older drawings are removed.
+     */
+    fun saveDrawing(threadId: Long, icon: Bitmap): String? = try {
+        val dir = File(context.filesDir, DRAWINGS_DIR).apply { mkdirs() }
+        val prefix = "icon_${threadId}_"
+        dir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+        val name = "$prefix${System.currentTimeMillis()}.png"
+        File(dir, name).outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
+        name
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun drawingFile(name: String): File? =
+        name.takeIf { it.matches(Regex("icon_-?\\d+_\\d+\\.png")) }?.let { File(File(context.filesDir, DRAWINGS_DIR), it) }
 
     /** The round picture on the notification, or null to keep the contact photo. */
     fun roundPicture(look: NotificationLook, threadId: Long): Bitmap? = try {
@@ -230,7 +256,9 @@ class NotificationLooks(private val context: Context) {
         private const val PREFS = "notification_looks"
         private const val KEY_DEFAULT = "default"
         private const val KEY_THREAD = "thread_"
-        private const val STATUS_ICON_SIZE = 96
+        const val STATUS_ICON_SIZE = 96
+        private const val DRAWINGS_DIR = "drawn_icons"
+        private const val PNG_QUALITY = 100
         private const val ROUND_PICTURE_SIZE = 192
         private const val LETTER_SCALE = 0.68f
         private const val EMOJI_SCALE = 0.55f

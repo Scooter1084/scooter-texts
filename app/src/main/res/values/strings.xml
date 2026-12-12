@@ -507,6 +507,15 @@
     <string name="icon_phone">Phone</string>
     <string name="icon_tag">Tag</string>
     <string name="icon_letter">A letter</string>
+    <string name="icon_drawn">✏️ Draw my own</string>
+    <string name="draw_icon_title">Draw your icon</string>
+    <string name="draw_icon_card">✏️  Draw with your finger</string>
+    <string name="draw_icon_hint">Bold, simple shapes work best: a heart, a star, a letter. Android shows it small and in one colour.</string>
+    <string name="draw_icon_pad">Drawing area</string>
+    <string name="draw_icon_clear">Clear</string>
+    <string name="draw_icon_preview">👀  How it will look</string>
+    <string name="draw_icon_save">Use this icon</string>
+    <string name="draw_icon_empty">Draw something first</string>
     <string name="icon_from_picture">Shape from this chat\'s picture</string>
     <string name="icon_letter_hint">One letter or number</string>
     <string name="picture_contact">Contact photo</string>

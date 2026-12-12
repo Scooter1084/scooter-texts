@@ -1,6 +1,7 @@
 package com.scooter1084.texts.activities
 
 import android.content.DialogInterface.BUTTON_POSITIVE
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -60,6 +61,15 @@ class ChatLookActivity : SimpleActivity() {
 
     private val pickPicture = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pictureChosen(uri)
+    }
+
+    private val drawIcon = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val name = result.data?.getStringExtra(DrawIconActivity.EXTRA_DRAWING)
+        if (result.resultCode == RESULT_OK && name != null) {
+            ownNotificationLook = ownNotificationLook.copy(icon = NotificationLook.ICON_DRAWN, drawing = name)
+        } else {
+            buildRows()
+        }
     }
 
     private val isForAllChats get() = threadId == 0L
@@ -321,6 +331,7 @@ class ChatLookActivity : SimpleActivity() {
             "phone" to R.string.icon_phone,
             "tag" to R.string.icon_tag,
             NotificationLook.ICON_LETTER to R.string.icon_letter,
+            NotificationLook.ICON_DRAWN to R.string.icon_drawn,
         )
         if (hasChatPicture) iconNames[NotificationLook.ICON_PICTURE] = R.string.icon_from_picture
         val iconKeys = iconNames.keys.toList()
@@ -344,7 +355,9 @@ class ChatLookActivity : SimpleActivity() {
         }
         ui.choices(card, iconKeys.map { getString(iconNames.getValue(it)) }, iconKeys.indexOf(currentIcon)) {
             val picked = iconKeys[it]
-            if (picked == NotificationLook.ICON_LETTER) {
+            if (picked == NotificationLook.ICON_DRAWN) {
+                drawIcon.launch(Intent(this, DrawIconActivity::class.java).putExtra(DrawIconActivity.EXTRA_THREAD_ID, threadId))
+            } else if (picked == NotificationLook.ICON_LETTER) {
                 val start = shown.letter ?: chatName.take(1)
                 askText(R.string.icon_letter, R.string.icon_letter_hint, start, R.string.empty_letter) { letter ->
                     ownNotificationLook = ownNotificationLook.copy(icon = picked, letter = letter)
