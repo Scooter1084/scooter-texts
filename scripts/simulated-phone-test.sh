@@ -967,11 +967,11 @@ tap 'content-desc="More options"' || true
 if wait_for 'text="Chat look"' 10 && tap 'text="Chat look"' && wait_for "Color of my bubbles" 15; then
     for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
         dump_ui "$OUT/current.xml" || true
-        if screen_has 'content-desc="Hide text on lock screen: Off"'; then break; fi
+        if screen_has 'content-desc="Hide text on lock screen: Off'; then break; fi
         adb shell input swipe 540 1800 540 1100 300
         sleep 1
     done
-    if tap 'content-desc="Hide text on lock screen: Off"' && wait_for 'content-desc="Hide text on lock screen: On"' 10; then
+    if tap 'content-desc="Hide text on lock screen: Off' && wait_for 'content-desc="Hide text on lock screen: On' 10; then
         HIDE_ON=1
         pass "hide text on lock screen can be switched on for one chat"
     else
@@ -1386,10 +1386,10 @@ if grep -q "UnreadWidget" "$OUT/appwidget.txt"; then pass "the unread-chats widg
 if open_setting "Weekly backup" && wait_for 'text="Back up now"' 15; then
     pass "the Weekly backup screen opens"
     snap "weekly-backup-screen"
-    if tap 'content-desc="Weekly backup: Off"'; then
+    if tap 'content-desc="Weekly backup: Off'; then
         sleep 2
         dump_ui "$OUT/current.xml" || true
-        if screen_has 'content-desc="Weekly backup: On"'; then fail "weekly backup switched on without a folder and password"; else pass "weekly backup will not switch on without a folder and password"; fi
+        if screen_has 'content-desc="Weekly backup: On'; then fail "weekly backup switched on without a folder and password"; else pass "weekly backup will not switch on without a folder and password"; fi
     fi
     if tap 'text="Backup password"' && wait_for "Type the password again" 8; then
         pass "the backup password asks for it twice"
@@ -1573,8 +1573,8 @@ fi
 if open_setting "Clean up texts" && wait_for "Sign-in codes clean themselves up" 15; then
     pass "the Clean up texts screen opens"
     snap "clean-up-screen"
-    if screen_has 'content-desc="Sign-in codes clean themselves up: On"'; then pass "sign-in code clean-up is on"; else fail "sign-in code clean-up is not on"; fi
-    if tap 'content-desc="Clean up old texts: Off"'; then
+    if screen_has 'content-desc="Sign-in codes clean themselves up: On'; then pass "sign-in code clean-up is on"; else fail "sign-in code clean-up is not on"; fi
+    if tap 'content-desc="Clean up old texts: Off'; then
         sleep 4
         dump_ui "$OUT/current.xml" || true
         # the simulated phone has no texts old enough, so nothing is offered for deletion
@@ -1586,7 +1586,7 @@ if open_setting "Clean up texts" && wait_for "Sign-in codes clean themselves up"
         fi
         adb shell content query --uri content://sms --projection body > "$OUT/sms-after-cleanup.txt" 2>&1 || true
         if grep -q "body=Popup reply" "$OUT/sms-after-cleanup.txt"; then pass "turning on clean-up kept recent texts"; else fail "recent texts went missing after turning on clean-up"; fi
-        tap 'content-desc="Clean up old texts: On"' || true
+        tap 'content-desc="Clean up old texts: On' || true
     fi
 else
     fail "the Clean up texts screen did not open"
