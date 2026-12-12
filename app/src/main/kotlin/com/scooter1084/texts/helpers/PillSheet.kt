@@ -4,9 +4,11 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.WindowManager
 import android.widget.LinearLayout
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.fossify.commons.extensions.getProperBackgroundColor
+import com.scooter1084.texts.R
 
 /** A rounded sheet that slides up from the bottom, built from the app's pill pieces. */
 object PillSheet {
@@ -33,6 +35,9 @@ object PillSheet {
             box.background = null
         }
         sheet.setContentView(scroller)
+        // over a locked or hidden chat the sheet is kept out of screenshots too, like the chat itself
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        if ((activity.window.attributes.flags and secure) != 0) sheet.window?.addFlags(secure)
         sheet.setOnShowListener {
             sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         }
@@ -44,10 +49,19 @@ object PillSheet {
     fun pickRow(activity: Activity, title: String?, labels: List<String>, selected: Int = -1, onPick: (Int) -> Unit) {
         show(activity) { box, ui, close ->
             val card = ui.card(box, title)
+            var picked = false // a fast double tap picks only once
             labels.forEachIndexed { index, label ->
-                ui.row(card, label, value = if (index == selected) TICK else null, arrow = false) {
-                    close()
-                    onPick(index)
+                val row = ui.row(card, label, value = if (index == selected) TICK else null, arrow = false) {
+                    if (!picked) {
+                        picked = true
+                        close()
+                        onPick(index)
+                    }
+                }
+                if (index == selected) {
+                    // TalkBack says "…, chosen" for the ticked row
+                    row.isSelected = true
+                    row.contentDescription = activity.getString(R.string.pill_chosen, label)
                 }
             }
         }

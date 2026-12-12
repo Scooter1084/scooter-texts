@@ -90,11 +90,20 @@ class PillUi(private val context: Context) {
             })
         }
         row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (value != null) {
+        val opensPage = onClick != null && arrow
+        if (value != null && opensPage) {
+            // a row that opens a page shows its value as soft text, so it never looks like an on/off switch
+            row.addView(TextView(context).apply {
+                text = value
+                setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
+                textSize = DETAIL_SP
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
+        } else if (value != null) {
             // a value is shown softly; only "On" is filled in, so an "Off" never looks switched on
             val isOn = value == context.getString(R.string.setting_on)
             row.addView(pill(value, selected = isOn, readAsChosen = false), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
-        } else if (onClick != null && arrow) {
+        }
+        if (opensPage) {
             // rows that open another page get an arrow, so they don't look like plain labels
             row.addView(TextView(context).apply {
                 text = ARROW
@@ -134,7 +143,7 @@ class PillUi(private val context: Context) {
     fun toggle(parent: ViewGroup, label: String, detail: String?, isOn: Boolean, onText: String, offText: String, onChange: (Boolean) -> Unit): View =
         row(parent, label, detail, arrow = false, onClick = { onChange(!isOn) }).also { row ->
             // read out (and findable) as "Label: On" or "Label: Off"
-            row.contentDescription = "$label: ${if (isOn) onText else offText}"
+            row.contentDescription = listOfNotNull("$label: ${if (isOn) onText else offText}", detail).joinToString(". ")
             (row as LinearLayout).addView(
                 pill(if (isOn) onText else offText, selected = isOn),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) }

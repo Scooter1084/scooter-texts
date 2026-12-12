@@ -124,7 +124,8 @@ class SettingsActivity : SimpleActivity() {
         val holder = binding.scooterCardsHolder
         holder.removeAllViews()
         val name = section
-        if (name == null) buildHome(ui, holder) else buildSection(ui, holder, name)
+        // an unknown page name (say, from an older version) just shows the start page
+        if (name == null || (SECTIONS.none { it.name == name } && name != SECTION_SENDING_MORE)) buildHome(ui, holder) else buildSection(ui, holder, name)
     }
 
     /** The home page: one big pill per part of the settings, each opening its own short page. */
@@ -239,9 +240,6 @@ class SettingsActivity : SimpleActivity() {
             }
 
             SECTION_PRIVACY -> {
-                ui.row(card, getString(R.string.security_checkup), getString(R.string.security_checkup_detail)) {
-                    startActivity(Intent(this, SecurityCheckupActivity::class.java))
-                }
                 ui.toggle(
                     parent = card,
                     label = getString(R.string.lock_whole_app),

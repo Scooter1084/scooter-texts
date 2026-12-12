@@ -15,7 +15,6 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.CodeClipboard
-import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.ChatFlags
@@ -31,7 +30,6 @@ import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.VerificationCodes
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
-import android.media.RingtoneManager
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.DocumentsContract
@@ -51,7 +49,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.KeyEvent
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -88,8 +85,6 @@ import org.fossify.commons.extensions.darkenColor
 import org.fossify.commons.extensions.formatDate
 import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
 import org.fossify.commons.extensions.getContrastColor
-import org.fossify.commons.extensions.getAlertDialogBuilder
-import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.getMyContactsCursor
@@ -574,12 +569,16 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun showMoreSheet() {
         PillSheet.show(this) { box, ui, close ->
+            var picked = false
             moreChoices.forEach { (title, items) ->
                 val card = ui.card(box, getString(title))
                 items.forEach { (id, label) ->
                     ui.row(card, label, arrow = false) {
-                        close()
-                        handleMenuId(id)
+                        if (!picked) {
+                            picked = true
+                            close()
+                            handleMenuId(id)
+                        }
                     }
                 }
             }
@@ -2270,9 +2269,13 @@ open class ThreadActivity : SimpleActivity() {
     private fun pillSheet(title: String, labels: List<String>, onPick: (Int) -> Unit) {
         PillSheet.show(this) { box, ui, close ->
             ui.note(box, title)
+            var picked = false // a fast double tap picks only once, so nothing is sent twice
             ui.choices(box, labels, -1) { index ->
-                close()
-                onPick(index)
+                if (!picked) {
+                    picked = true
+                    close()
+                    onPick(index)
+                }
             }
         }
     }
@@ -2778,8 +2781,15 @@ open class ThreadActivity : SimpleActivity() {
         pillSheet(getString(R.string.scheduled_message), labels) { index ->
             when (types[index]) {
                 // deleting a scheduled text asks first, like deleting anything else
-                TYPE_DELETE -> ConfirmationDialog(this, getString(R.string.delete_scheduled_confirm)) {
-                    cancelScheduledMessageAndRefresh(message.id)
+                TYPE_DELETE -> PillSheet.show(this) { box, ui, close ->
+                    ui.note(box, getString(R.string.delete_scheduled_confirm))
+                    PillSheet.twoButtons(
+                        box, ui,
+                        main = getString(org.fossify.commons.R.string.delete),
+                        other = getString(org.fossify.commons.R.string.cancel),
+                        onMain = { close(); cancelScheduledMessageAndRefresh(message.id) },
+                        onOther = close,
+                    )
                 }
                 TYPE_EDIT -> editScheduledMessage(message)
                 TYPE_SEND -> sendScheduledMessageNow(message)
@@ -2789,6 +2799,8 @@ open class ThreadActivity : SimpleActivity() {
 
     /** "Send now" on a scheduled text: sends just that text and its own attachments, never the message box. */
     private fun sendScheduledMessageNow(message: Message) {
+        // already sent (by a double tap or by its own alarm while the sheet was open): don't send it again
+        if (messages.none { it.id == message.id && it.isScheduled }) return
         messages = messages.toSortedMessages().filterNot { message.id == it.id }
         val attachments = message.attachment?.attachments ?: emptyList()
         try {
@@ -3070,11 +3082,11 @@ open class ThreadActivity : SimpleActivity() {
         private val MORE_GROUPS = listOf(
             R.string.chat_more_person to listOf(
                 R.id.give_nickname, R.id.chat_sound, R.id.add_number_to_contact, R.id.copy_number,
-                R.id.manage_people, R.id.rename_conversation, R.id.block_number,
+                R.id.manage_people, R.id.rename_conversation, R.id.mark_as_unread,
             ),
-            R.string.chat_more_reminders to listOf(R.id.remind_no_reply, R.id.cancel_remind_no_reply, R.id.mark_as_unread),
+            R.string.chat_more_reminders to listOf(R.id.remind_no_reply, R.id.cancel_remind_no_reply),
             R.string.chat_more_privacy to listOf(
-                R.id.lock_chat, R.id.unlock_chat, R.id.hide_chat, R.id.unhide_chat, R.id.move_to_spam, R.id.not_spam,
+                R.id.lock_chat, R.id.unlock_chat, R.id.hide_chat, R.id.unhide_chat, R.id.move_to_spam, R.id.not_spam, R.id.block_number,
             ),
         )
 

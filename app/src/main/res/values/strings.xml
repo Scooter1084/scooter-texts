@@ -765,7 +765,7 @@
     <string name="sending_more_detail">Accents, delivery reports, picture texts</string>
     <!-- chat menu: the More… sheet -->
     <string name="chat_more">More…</string>
-    <string name="chat_more_person">👤  This person</string>
+    <string name="chat_more_person">👤  This chat</string>
     <string name="chat_more_reminders">⏰  Reminders</string>
     <string name="chat_more_privacy">🔒  Privacy</string>
     <string name="delete_scheduled_confirm">Delete this scheduled text? It won\'t be sent.</string>
