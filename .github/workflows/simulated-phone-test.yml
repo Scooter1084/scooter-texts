@@ -18,8 +18,14 @@ concurrency:
 
 jobs:
   test:
+    # three simulated phones at once, each doing the basics and then its own third of the checks
+    name: Simulated phone, part ${{ matrix.part }} of 3
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
 
     steps:
       - name: Get the code
@@ -71,13 +77,13 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash scripts/simulated-phone-test.sh "$(ls app/build/outputs/apk/foss/debug/*.apk | head -1)"
+          script: PART=${{ matrix.part }} bash scripts/simulated-phone-test.sh "$(ls app/build/outputs/apk/foss/debug/*.apk | head -1)"
 
       - name: Save screenshots and the phone's log
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: simulated-phone-results
+          name: simulated-phone-results-${{ matrix.part }}
           path: test-output/
           if-no-files-found: warn
           retention-days: 14

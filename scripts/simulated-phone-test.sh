@@ -323,6 +323,52 @@ for _ in $(seq 1 12); do
     clear_system_popups
 done
 
+# ---------------------------------------------------------------- parts
+# PART=1, 2 or 3 runs only that share of the checks (each on its own simulated phone, at the same
+# time); with no PART, everything runs. Every part does the basics first (sections 1 to 5).
+PART="${PART:-}"
+in_part() {
+    [ -z "$PART" ] && return 0
+    case "$PART:$1" in
+        1:6|1:7|1:8|1:11|1:12|1:13) return 0 ;;
+        2:9|2:10|2:14|2:15|2:16) return 0 ;;
+        3:17|3:18|3:19|3:20|3:21|3:22|3:23|3:24) return 0 ;;
+    esac
+    return 1
+}
+[ -n "$PART" ] && log "Running part $PART of 3"
+
+# names and helpers the checks share
+
+SCAM_TEXT="USPS: your package is held due to an incomplete address. Update it now: https://usps-redelivery.top/a8k2"
+STRANGER="5550177"
+VISITOR="5550188"
+count_auto_replies() {
+    adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-auto-reply.txt" 2>&1 || true
+    grep -F "get back to you" "$OUT/sms-auto-reply.txt" | grep -F "$1" | grep -c "type=2" || true
+}
+unread_count() {
+    adb shell content query --uri content://sms/inbox --projection address:read 2>/dev/null \
+        | grep -F "address=$FRIEND" | grep -c "read=0" || true
+}
+swipe_chat() {
+    local pos y
+    dump_ui "$OUT/current.xml" || return 1
+    pos=$(center_of "$OUT/current.xml" "text=\"$FRIEND\"") || return 1
+    y=${pos##* }
+    adb shell input swipe "$1" "$y" "$2" "$y" 300
+    sleep 3
+}
+pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
+resumed_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -1; }
+open_visitor_chat() {
+    go_to_chat_list || return 1
+    wait_for "${VISITOR}\"" 15 || return 1
+    tap "${VISITOR}\"" || return 1
+    wait_for "$PKG:id/thread_type_message" 20
+}
+app_prefs() { adb shell run-as "$PKG" cat "shared_prefs/$1.xml" 2>/dev/null; }
+
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
@@ -481,7 +527,178 @@ if wait_for "Second incoming text" 45; then pass "a second incoming text arrives
 snap "main-screen-second-incoming"
 check_no_freeze_or_crash "after the second incoming text"
 
+# ---------------------------------------------------------------- 1. opens
+log "Opening the app"
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+if wait_for "$PKG:id/" 60; then pass "app opens to its main screen"; else fail "app did not show its main screen"; fi
+snap "main-screen-empty"
+check_no_freeze_or_crash "after opening"
+
+# ---------------------------------------------------------------- 2. receives
+log "Receiving a text from $FRIEND"
+adb emu sms send "$FRIEND" "$INCOMING" || fail "could not inject the incoming text"
+if wait_for "$INCOMING" 45; then pass "incoming text shows in the conversation list"; else fail "incoming text did not show up"; fi
+snap "main-screen-with-incoming"
+# a new phone has never been backed up: a friendly card says so, and Later puts it away for a few days
+if screen_has "Time for a backup"; then
+    pass "the chat list reminds about a backup that never happened"
+    if tap 'text="Later"' && sleep 2 && dump_ui "$OUT/current.xml" && ! screen_has "Time for a backup"; then
+        pass "Later puts the backup reminder away"
+    else
+        fail "Later did not put the backup reminder away"
+    fi
+else
+    fail "the chat list shows no backup reminder on a phone that was never backed up"
+fi
+check_no_freeze_or_crash "after receiving"
+
+# ---------------------------------------------------------------- 3. opens the conversation
+log "Opening the conversation"
+OPENED=0
+POPUPS_BEFORE=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
+for attempt in 1 2 3 4; do
+    dump_ui "$OUT/current.xml" || true
+    clear_system_popups
+    if tap "$INCOMING" && wait_for "$PKG:id/thread_type_message" 15; then OPENED=1; break; fi
+    log "conversation not open yet (try $attempt)"
+done
+POPUPS_AFTER=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
+# a tap eaten by the simulator's own "isn't responding" box does not count against the app
+if [ "$OPENED" = 1 ] && [ "$attempt" -gt 1 ] && [ "$((attempt - 1))" -le "$((POPUPS_AFTER - POPUPS_BEFORE))" ]; then
+    pass "conversation opens on the first tap (after closing a simulator popup)"
+elif [ "$OPENED" = 1 ] && [ "$attempt" = 1 ]; then
+    pass "conversation opens on the first tap"
+elif [ "$OPENED" = 1 ]; then
+    fail "conversation only opened on tap $attempt (something swallowed the earlier taps)"
+else
+    fail "conversation did not open"
+fi
+snap "conversation-open"
+
+# ---------------------------------------------------------------- 4. sends
+log "Typing and sending '$OUTGOING'"
+for _ in 1 2 3; do
+    dump_ui "$OUT/current.xml" || true
+    clear_system_popups
+    tap "$PKG:id/thread_type_message" || true
+    sleep 1
+    adb shell input text "${OUTGOING// /%s}"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "$OUTGOING"; then break; fi
+    # only retry when the simulator's own popup got in the way
+    grep -q "android:id/aerr_wait" "$OUT/current.xml" || break
+done
+snap "typed-before-send"
+if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
+
+# Undo send: the text moves into the chat and waits a few seconds with a small Undo under it.
+# The message box is free straight away. Undo must stop it from going out and put it back in the box.
+tap "$PKG:id/thread_send_message" || true
+if wait_for "$PKG:id/thread_waiting_undo" 5; then
+    dump_ui "$OUT/current.xml" || true
+    if [ "$(message_box_text)" != "$OUTGOING" ] && screen_has "$OUTGOING"; then
+        pass "the text waits in the chat and the message box is free"
+    else
+        fail "the waiting text is not shown in the chat, or the box was not cleared"
+    fi
+fi
+if tap "$PKG:id/thread_waiting_undo"; then
+    sleep 8
+    dump_ui "$OUT/current.xml" || true
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true
+    if ! grep -q -F "body=$OUTGOING" "$OUT/sms-after-undo.txt" && [ "$(message_box_text)" = "$OUTGOING" ]; then
+        pass "Undo stops the text and leaves it in the message box"
+    else
+        fail "Undo did not stop the text (see sms-after-undo.txt)"
+    fi
+else
+    fail "no Undo showed under the waiting text after tapping send"
+fi
+snap "after-undo"
+
+dump_ui "$OUT/current.xml" || true
+if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
+# typing while the text waits must not change what goes out (the box is free for the next text)
+adb shell input text "Extra"
+# the text goes out once the Undo time (5 seconds) has passed
+sleep 7
+
+# A frozen app cannot report its screen layout, so this doubles as the freeze check.
+RESPONSIVE=1
+for i in 1 2 3 4 5; do
+    sleep 3
+    if ! dump_ui "$OUT/current.xml"; then RESPONSIVE=0; log "screen did not respond (try $i)"; else RESPONSIVE=1; break; fi
+done
+snap "after-send"
+if [ "$RESPONSIVE" = 1 ]; then pass "screen still responds after send"; else fail "screen stopped responding after send"; fi
+check_no_freeze_or_crash "after sending"
+
+# The message should now be a bubble, and the message box should be empty again.
+sleep 5
+dump_ui "$OUT/current.xml" || true
+BUBBLES=$(grep -o -F "$OUTGOING" "$OUT/current.xml" | wc -l)
+BOX=$(python3 - "$OUT/current.xml" "$PKG:id/thread_type_message" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    if sys.argv[2] in node:
+        m = re.search(r' text="([^"]*)"', node)
+        print(m.group(1) if m else "")
+        break
+EOF
+)
+if [ "$BUBBLES" -ge 1 ] && [ "$BOX" != "$OUTGOING" ]; then
+    pass "sent text shows as a bubble and the message box cleared"
+else
+    fail "sent text is not shown as a bubble (found $BUBBLES, message box holds '$BOX')"
+fi
+
+# What Android's own message store recorded (2 = sent, 4 = outbox, 5 = failed, 6 = queued).
+adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-store.txt" 2>&1 || true
+if grep -F "body=$OUTGOING" "$OUT/sms-store.txt" | grep -q "type=2"; then
+    pass "Android's message store has the text marked as sent"
+    if grep -q -F "Extra" "$OUT/sms-store.txt"; then
+        fail "words typed while the text waited went out with it (see sms-store.txt)"
+    else
+        pass "words typed while a text waits stay in the box and do not go out with it"
+    fi
+else
+    fail "Android's message store does not show the text as sent (see sms-store.txt)"
+fi
+
+# clear the "Extra" typed above so it does not stay behind as a draft
+tap "$PKG:id/thread_type_message" || true
+adb shell input keyevent KEYCODE_MOVE_END
+for _ in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
+
+# ---------------------------------------------------------------- 5. keeps working
+log "Checking the app still works after sending"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+if wait_for "$OUTGOING" 20; then pass "conversation list shows the sent text"; else fail "conversation list does not show the sent text"; fi
+snap "main-screen-after-send"
+
+adb emu sms send "$FRIEND" "Second incoming text" || true
+if wait_for "Second incoming text" 45; then pass "a second incoming text arrives after sending"; else fail "second incoming text did not show up"; fi
+snap "main-screen-second-incoming"
+check_no_freeze_or_crash "after the second incoming text"
+
+# ---------------------------------------------------------------- the second chat, for parts that skip auto-reply
+if in_part 10; then
+    : # the auto-reply checks start this chat themselves
+else
+    log "Starting a chat with $VISITOR for this part"
+    adb shell input keyevent KEYCODE_HOME
+    adb emu sms send "$VISITOR" "Are you around" || true
+    sleep 8
+    go_to_chat_list || true
+    wait_for "${VISITOR}\"" 30 || echo "note: the chat with $VISITOR was slow to show up" >> "$OUT/results.txt"
+fi
+
 # ---------------------------------------------------------------- 6. chat look
+if in_part 6; then
 log "Checking the Chat look screen"
 dump_ui "$OUT/current.xml" || true
 tap "Second incoming text" || true
@@ -525,8 +742,10 @@ else
     fail "could not open the chat to test Chat look"
 fi
 check_no_freeze_or_crash "after Chat look"
+fi
 
 # ---------------------------------------------------------------- 7. everyday tools
+if in_part 7; then
 log "Checking stars, reactions, copy code and the gallery"
 if hold_text_and_choose "$INCOMING" "Star"; then
     sleep 2
@@ -592,8 +811,10 @@ fi
 snap "starred-texts"
 adb shell input keyevent KEYCODE_BACK
 check_no_freeze_or_crash "after the everyday tools"
+fi
 
 # ---------------------------------------------------------------- 8. notifications
+if in_part 8; then
 log "Checking notifications"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
@@ -755,10 +976,11 @@ open_shade
 snap "notification-with-chosen-icon"
 close_shade
 check_no_freeze_or_crash "after notifications"
+fi
 
 # ---------------------------------------------------------------- 9. spam folder and locked chats
+if in_part 9; then
 log "Checking the Spam folder"
-STRANGER="5550177"
 adb shell cmd notification cancel_all > /dev/null 2>&1 || true
 adb emu sms send "$STRANGER" "You have won a prize! Claim now at http://win.example.com/x" || true
 sleep 12
@@ -849,14 +1071,11 @@ if [ "$LOCKED" = 1 ]; then
 fi
 remove_test_pin
 check_no_freeze_or_crash "after spam and locks"
+fi
 
 # ---------------------------------------------------------------- 10. auto-reply
+if in_part 10; then
 log "Checking auto-reply"
-VISITOR="5550188"
-count_auto_replies() {
-    adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-auto-reply.txt" 2>&1 || true
-    grep -F "get back to you" "$OUT/sms-auto-reply.txt" | grep -F "$1" | grep -c "type=2" || true
-}
 
 # off by default: a text from someone new gets no reply
 adb shell input keyevent KEYCODE_HOME
@@ -955,8 +1174,10 @@ if [ "$AUTO_ON" = 1 ]; then
     fi
 fi
 check_no_freeze_or_crash "after auto-reply"
+fi
 
 # ---------------------------------------------------------------- 11. voice notes
+if in_part 11; then
 log "Checking voice notes"
 if go_to_chat_list && wait_for "$VISITOR" 30 && tap "text=\"$VISITOR\"" && wait_for "$PKG:id/thread_record_voice" 20; then
     MIC=$(center_of "$OUT/current.xml" "$PKG:id/thread_record_voice" || true)
@@ -985,8 +1206,10 @@ else
     fail "the microphone button is not on the chat screen"
 fi
 check_no_freeze_or_crash "after voice notes"
+fi
 
 # ---------------------------------------------------------------- 12. Read it and voice note words
+if in_part 12; then
 log "Checking Read it"
 dump_ui "$OUT/current.xml" || true
 if screen_has 'text="Hello again"' && tap 'text="Hello again"' && wait_for 'text="Read it"' 8; then
@@ -1046,8 +1269,10 @@ else
     fail "could not send the recorded voice note"
 fi
 check_no_freeze_or_crash "after Read it"
+fi
 
 # ---------------------------------------------------------------- 13. hide text on the lock screen
+if in_part 13; then
 log "Checking hide text on lock screen"
 HIDE_ON=0
 dump_ui "$OUT/current.xml" || true
@@ -1092,21 +1317,12 @@ if [ "$HIDE_ON" = 1 ]; then
     remove_test_pin
     sleep 2
 fi
+fi
+
 # ---------------------------------------------------------------- 14. swipes on the chat list
+if in_part 14; then
 log "Swiping a chat on the chat list"
-unread_count() {
-    adb shell content query --uri content://sms/inbox --projection address:read 2>/dev/null \
-        | grep -F "address=$FRIEND" | grep -c "read=0" || true
-}
 # Swipes the friend's chat row sideways: swipe_chat <from x> <to x>
-swipe_chat() {
-    local pos y
-    dump_ui "$OUT/current.xml" || return 1
-    pos=$(center_of "$OUT/current.xml" "text=\"$FRIEND\"") || return 1
-    y=${pos##* }
-    adb shell input swipe "$1" "$y" "$2" "$y" 300
-    sleep 3
-}
 if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
     # right to left: asks before calling, and Cancel calls nobody
     swipe_chat 950 120 || true
@@ -1153,10 +1369,12 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
 else
     fail "could not get to the chat list to test swipes"
 fi
+fi
+
 # ---------------------------------------------------------------- 15. call pill, swipe settings, watch settings
+if in_part 15; then
 log "Checking the Call pill, the Swipes screen and the Watch screen"
 # Opens Settings and taps the row with this label: open_setting <label>
-pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
 
 # the Call pill is the "yes": tapping it calls the number through the phone's own Phone app
 if go_to_chat_list && swipe_chat 950 120 && wait_for "Call $FRIEND?" 10 && tap 'text="Call"'; then
@@ -1338,10 +1556,11 @@ else
     fail "the Watch screen did not open"
 fi
 go_to_chat_list || true
+fi
 
 # ---------------------------------------------------------------- 16. pop-up chat from a notification
+if in_part 16; then
 log "Checking the pop-up chat"
-resumed_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -1; }
 adb shell input keyevent KEYCODE_HOME
 sleep 1
 adb shell cmd notification cancel_all > /dev/null 2>&1 || true
@@ -1435,16 +1654,11 @@ else
     fail "could not open the pop-up to swipe it away"
 fi
 close_shade || true
+fi
 
 # ---------------------------------------------------------------- 17. notification buttons
+if in_part 17; then
 log "Checking the notification buttons"
-open_visitor_chat() {
-    go_to_chat_list || return 1
-    wait_for "${VISITOR}\"" 15 || return 1
-    tap "${VISITOR}\"" || return 1
-    wait_for "$PKG:id/thread_type_message" 20
-}
-app_prefs() { adb shell run-as "$PKG" cat "shared_prefs/$1.xml" 2>/dev/null; }
 
 adb shell input keyevent KEYCODE_HOME
 sleep 1
@@ -1507,8 +1721,10 @@ else
     fail "the notification for the button check did not show"
 fi
 close_shade || true
+fi
 
 # ---------------------------------------------------------------- 18. mute, no-reply reminder, draft
+if in_part 18; then
 log "Checking mute"
 if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
     sleep 2
@@ -1685,8 +1901,10 @@ if open_visitor_chat; then
 else
     fail "could not open the chat to check drafts"
 fi
+fi
 
 # ---------------------------------------------------------------- 19. search filters
+if in_part 19; then
 log "Checking search filters"
 if go_to_chat_list && tap "$PKG:id/top_toolbar_search"; then
     sleep 1
@@ -1712,8 +1930,10 @@ if go_to_chat_list && tap "$PKG:id/top_toolbar_search"; then
 else
     fail "could not open search"
 fi
+fi
 
 # ---------------------------------------------------------------- 20. widget and weekly backup
+if in_part 20; then
 adb shell dumpsys appwidget > "$OUT/appwidget.txt" 2>&1 || true
 if grep -q "UnreadWidget" "$OUT/appwidget.txt"; then pass "the unread-chats widget is offered for the home screen"; else fail "the unread-chats widget is not offered"; fi
 
@@ -1735,8 +1955,10 @@ if open_setting "Weekly backup" && wait_for 'text="Back up now"' 15; then
 else
     fail "the Weekly backup screen did not open"
 fi
+fi
 
 # ---------------------------------------------------------------- 21. hidden chats
+if in_part 21; then
 log "Checking hidden chats"
 adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
 sleep 2
@@ -1785,10 +2007,11 @@ else
     fail "could not hide the chat"
 fi
 remove_test_pin
+fi
 
 # ---------------------------------------------------------------- 22. scam warning and real link first
+if in_part 22; then
 log "Checking the scam warning and links"
-SCAM_TEXT="USPS: your package is held due to an incomplete address. Update it now: https://usps-redelivery.top/a8k2"
 adb emu sms send "$VISITOR" "$SCAM_TEXT" || true
 sleep 8
 adb emu sms send "$VISITOR" "https://bit.ly/3xYz9Q" || true
@@ -1826,8 +2049,10 @@ if open_visitor_chat; then
 else
     fail "could not open the chat to check scam warnings"
 fi
+fi
 
 # ---------------------------------------------------------------- 23. nickname and own sound
+if in_part 23; then
 log "Checking nicknames and chat sounds"
 if open_visitor_chat && chat_menu "Give a nickname" && wait_for 'text="Save"' 8; then
     sleep 1
@@ -1871,8 +2096,10 @@ if open_visitor_chat && chat_menu "Sound and buzz for this chat" && wait_for 'te
 else
     fail "could not open Sound and buzz for this chat"
 fi
+fi
 
 # ---------------------------------------------------------------- 24. private typing, clean-up, check-up
+if in_part 24; then
 log "Checking private typing, clean-up and the security check-up"
 if open_setting "Private typing"; then
     wait_for 'text="Every chat"' 5 || adb shell input swipe 540 1600 540 1100 300
@@ -1937,6 +2164,7 @@ if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Secur
     fi
 else
     fail "could not open the security check-up"
+fi
 fi
 
 go_to_chat_list || true
