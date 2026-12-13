@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.extensions.getContrastColor
-import org.fossify.commons.extensions.getProperPrimaryColor
 
 /**
  * Sideways swipes on the chat list. A coloured pill with the action's name shows behind the row
@@ -68,9 +67,9 @@ class ChatSwipeCallback(
         if (label != null) {
             val item = viewHolder.itemView
             val inset = INSET_DP * density
-            val primary = context.getProperPrimaryColor()
-            pillPaint.color = primary
-            textPaint.color = primary.getContrastColor()
+            // the pill behind a swiped chat is always Scooter orange
+            pillPaint.color = SCOOTER_ORANGE
+            textPaint.color = SCOOTER_ORANGE.getContrastColor()
             pill.set(item.left + inset, item.top + inset, item.right - inset, item.bottom - inset)
 
             c.save()
@@ -93,6 +92,7 @@ class ChatSwipeCallback(
 
     companion object {
         private const val SWIPE_THRESHOLD = 0.4f
+        private const val SCOOTER_ORANGE = 0xFFFF7A1A.toInt()
         private const val INSET_DP = 6
         private const val LABEL_PADDING_DP = 28
         private const val LABEL_SP = 17f
