@@ -168,6 +168,15 @@
         </RelativeLayout>
     </RelativeLayout>
 
+    <!-- the favourites row: big round photos along the bottom, where the thumb can reach -->
+    <FrameLayout
+        android:id="@+id/main_favourites"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:elevation="6dp"
+        android:visibility="gone" />
+
     <org.fossify.commons.views.MyFloatingActionButton
         android:id="@+id/conversations_fab"
         android:layout_width="wrap_content"

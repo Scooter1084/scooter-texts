@@ -2,13 +2,22 @@ package com.scooter1084.texts.activities
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.helpers.SimpleContactsHelper
 import com.scooter1084.texts.R
@@ -20,25 +29,78 @@ import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.models.Conversation
 
 /**
- * The cards above the chat list: a friendly backup reminder when backups haven't worked for a
- * while, and (if switched on in Settings) a row of favourite people as big round photos.
+ * The extras around the chat list: a friendly backup reminder at the top when backups haven't
+ * worked for a while, and (if switched on in Settings) a row of favourite people as big round
+ * photos along the bottom, where the thumb reaches. Your #1 sits on the right, or on the left with
+ * the Left hand choice. Everyone keeps their normal place in the chat list too.
  */
-class TopCards(private val activity: Activity, private val holder: LinearLayout) {
+class TopCards(
+    private val activity: Activity,
+    private val top: LinearLayout,
+    private val bottom: FrameLayout,
+    private val list: RecyclerView,
+    private val fab: View,
+) {
     private val ui = PillUi(activity)
+    private var lastChats: List<Conversation> = emptyList()
+    private var bottomInset = 0
+
+    /** Room at the end of the chat list, so the last chat never hides behind the favourites. */
+    private var listRoom = 0
+    private val room = object : RecyclerView.ItemDecoration() {
+        override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+            val last = (parent.adapter?.itemCount ?: 0) - 1
+            if (parent.getChildAdapterPosition(view) == last) outRect.bottom = listRoom
+        }
+    }
+
+    init {
+        list.addItemDecoration(room)
+        ViewCompat.setOnApplyWindowInsetsListener(bottom) { view, insets ->
+            bottomInset = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(0, 0, 0, bottomInset)
+            view.post { makeRoom() }
+            insets
+        }
+    }
 
     /** [chats] is the chat list as shown, pinned chats first. */
     fun show(chats: List<Conversation>) {
         lastChats = chats
-        holder.removeAllViews()
+        top.removeAllViews()
         backupReminder()
+        top.beVisibleIf(top.childCount > 0)
+
+        bottom.removeAllViews()
         if (activity.config.showFavourites) favourites(chats)
-        holder.beVisibleIf(holder.childCount > 0)
+        bottom.beVisibleIf(bottom.childCount > 0)
+        bottom.post { makeRoom() }
+    }
+
+    /** Lifts the new-text button above the favourites and leaves room under the last chat. */
+    private fun makeRoom() {
+        // in case the screen never handed the insets over, ask for them directly
+        if (bottomInset == 0) {
+            val inset = ViewCompat.getRootWindowInsets(bottom)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            if (inset > 0) {
+                bottomInset = inset
+                bottom.setPadding(0, 0, 0, inset)
+                bottom.post { makeRoom() }
+                return
+            }
+        }
+        val height = if (bottom.visibility == View.VISIBLE) bottom.height - bottomInset else 0
+        fab.translationY = -height.toFloat()
+        if (listRoom != height) {
+            listRoom = height
+            list.invalidateItemDecorations()
+        }
     }
 
     private fun backupReminder() {
         val backup = AutoBackup(activity)
         val message = backup.reminder() ?: return
-        val card = ui.card(holder)
+        val card = ui.card(top)
         ui.row(card, activity.getString(R.string.backup_reminder_title), message, arrow = false)
         val buttons = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -53,28 +115,34 @@ class TopCards(private val activity: Activity, private val holder: LinearLayout)
         val now = ui.bigPill(activity.getString(R.string.backup_reminder_go), filled = true).apply {
             setOnClickListener { activity.startActivity(Intent(activity, AutoBackupActivity::class.java)) }
         }
-        val gap = (GAP_DP * activity.resources.displayMetrics.density).toInt()
+        val gap = dp(GAP_DP)
         buttons.addView(later, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
         buttons.addView(now)
         card.addView(buttons)
     }
 
-    private var lastChats: List<Conversation> = emptyList()
-
     private fun favourites(chats: List<Conversation>) {
         // pinned chats first, then the people you've texted most recently; one person each, no groups
         val people = chats.filter { !it.isGroupConversation }.take(MAX_FAVOURITES)
         if (people.isEmpty()) return
-        val density = activity.resources.displayMetrics.density
-        val size = (PHOTO_DP * density).toInt()
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val size = dp(PHOTO_DP)
+        // right hand: #1 on the right, then leftwards; left hand: #1 on the left
+        val direction = if (activity.config.favouritesLeftHand) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = direction
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            val pad = dp(ROW_PAD_DP)
+            setPaddingRelative(pad, pad / 2, pad, pad / 2)
+        }
         val helper = SimpleContactsHelper(activity)
-        people.forEach { chat ->
+        people.forEachIndexed { index, chat ->
             val firstName = chat.title.trim().split(" ").firstOrNull().orEmpty().ifEmpty { chat.title }
             val person = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                val pad = (PERSON_PAD_DP * density).toInt()
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                val pad = dp(PERSON_PAD_DP)
                 setPadding(pad, pad, pad, pad)
                 contentDescription = activity.getString(R.string.favourite_open, chat.title)
                 setOnClickListener {
@@ -94,22 +162,35 @@ class TopCards(private val activity: Activity, private val holder: LinearLayout)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                maxWidth = size + (NAME_EXTRA_DP * density).toInt()
+                maxWidth = size + dp(NAME_EXTRA_DP)
             })
             row.addView(person)
         }
         val scroller = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
-            addView(row)
+            isFillViewport = true
+            layoutDirection = direction
+            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        holder.addView(scroller)
+        bottom.background = GradientDrawable().apply {
+            setColor(activity.getProperBackgroundColor())
+            val radius = dp(CORNER_DP).toFloat()
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        }
+        bottom.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // start at your #1, whichever side that is
+        scroller.post { scroller.fullScroll(if (direction == View.LAYOUT_DIRECTION_RTL) View.FOCUS_RIGHT else View.FOCUS_LEFT) }
     }
 
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+
     companion object {
-        private const val MAX_FAVOURITES = 6
-        private const val PHOTO_DP = 60
+        private const val MAX_FAVOURITES = 8
+        private const val PHOTO_DP = 56
         private const val PERSON_PAD_DP = 6
+        private const val ROW_PAD_DP = 8
         private const val NAME_EXTRA_DP = 12
         private const val GAP_DP = 8
+        private const val CORNER_DP = 24
     }
 }

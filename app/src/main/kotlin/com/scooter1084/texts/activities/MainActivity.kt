@@ -119,7 +119,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private var shownLockedThreads: Set<Long>? = null
-    private val topCards by lazy { TopCards(this, binding.mainTopCards) }
+    private val topCards by lazy { TopCards(this, binding.mainTopCards, binding.mainFavourites, binding.conversationsList, binding.conversationsFab) }
     private var shownChats: List<Conversation> = emptyList()
     private var chatSwipesAttached = false
 

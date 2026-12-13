@@ -249,6 +249,13 @@ class SettingsActivity : SimpleActivity() {
                     startActivity(Intent(this, SwipesActivity::class.java))
                 }
                 onOff(card, R.string.favourites_row, R.string.favourites_row_detail, config.showFavourites) { config.showFavourites = it }
+                if (config.showFavourites) {
+                    ui.caption(card, getString(R.string.favourites_hand))
+                    ui.choices(card, listOf(getString(R.string.favourites_right_hand), getString(R.string.favourites_left_hand)), if (config.favouritesLeftHand) 1 else 0) {
+                        config.favouritesLeftHand = it == 1
+                        build()
+                    }
+                }
                 ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
                     startActivity(Intent(this, WatchActivity::class.java))
                 }

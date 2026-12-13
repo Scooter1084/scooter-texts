@@ -695,8 +695,11 @@
     <string name="backup_reminder_later">Later</string>
     <string name="backup_reminder_go">Back up</string>
     <string name="favourites_row">Favourites row</string>
-    <string name="favourites_row_detail">Your pinned chats and the people you text most, as big round photos above your chats</string>
+    <string name="favourites_row_detail">Your pinned chats and the people you text most, as big round photos along the bottom where your thumb reaches</string>
     <string name="favourite_open">Open the chat with %s</string>
+    <string name="favourites_hand">Your #1 favourite sits on the…</string>
+    <string name="favourites_right_hand">Right (right hand)</string>
+    <string name="favourites_left_hand">Left (left hand)</string>
     <!-- Storage saver -->
     <string name="storage_saver">Storage saver</string>
     <string name="storage_saver_detail">See which chats\' pictures and videos take the most room, and clear out old ones</string>

@@ -194,6 +194,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("scooter_show_favourites", false)
         set(value) = prefs.edit().putBoolean("scooter_show_favourites", value).apply()
 
+    /** Favourites row: #1 on the left (left hand) instead of on the right. */
+    var favouritesLeftHand: Boolean
+        get() = prefs.getBoolean("scooter_favourites_left_hand", false)
+        set(value) = prefs.edit().putBoolean("scooter_favourites_left_hand", value).apply()
+
     var autoCopyCodes: Boolean
         get() = prefs.getBoolean("scooter_auto_copy_codes", true)
         set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()
