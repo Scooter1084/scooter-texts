@@ -1054,7 +1054,10 @@ fi
 if in_part 12; then
 log "Checking Read it"
 dump_ui "$OUT/current.xml" || true
-if screen_has 'text="Hello again"' && tap 'text="Hello again"' && wait_for 'text="Read it"' 8; then
+# the auto-reply checks send "Hello again"; phones that skip them have "Are you around" instead
+READ_TARGET='text="Hello again"'
+screen_has "$READ_TARGET" || READ_TARGET='text="Are you around"'
+if screen_has "$READ_TARGET" && tap "$READ_TARGET" && wait_for 'text="Read it"' 8; then
     pass "tapping a text offers Read it"
     snap "read-it-offered"
     tap 'text="Read it"' || true
@@ -1799,58 +1802,6 @@ else
 fi
 fi
 
-# ---------------------------------------------------------------- 21. hidden chats
-if in_part 21; then
-log "Checking hidden chats"
-adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
-sleep 2
-if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your chat list" 8 && tap 'resource-id="android:id/button1"'; then
-    sleep 3
-    if go_to_chat_list && ! screen_has "${VISITOR}\""; then pass "a hidden chat leaves the chat list"; else fail "the hidden chat is still in the chat list"; fi
-    snap "after-hiding"
-    adb shell input keyevent KEYCODE_HOME
-    sleep 1
-    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
-    adb emu sms send "$VISITOR" "Hidden check" || true
-    if wait_for_notification "Someone" 45; then
-        if notifications_show "Hidden check" || notifications_show "android.title=String ($VISITOR)"; then
-            fail "a hidden chat's notification showed its name or text"
-        else
-            pass "a hidden chat's notification shows neither name nor text"
-        fi
-    else
-        fail "no notification for a text to a hidden chat"
-    fi
-    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
-    go_to_chat_list || true
-    snap "before-hidden-chats"
-    if tap 'content-desc="More options"' && wait_for 'text="Hidden chats"' 8 && tap 'text="Hidden chats"'; then
-        sleep 3
-        adb shell input text 1234
-        adb shell input keyevent KEYCODE_ENTER
-        if wait_for "${VISITOR}\"" 20; then
-            pass "Hidden chats shows the hidden chat after the PIN"
-            snap "hidden-chats"
-            tap "${VISITOR}\"" || true
-            if wait_for "$PKG:id/thread_type_message" 20 && chat_menu "Show in my chat list again"; then
-                sleep 2
-                if go_to_chat_list && wait_for "${VISITOR}\"" 15; then pass "a hidden chat can be brought back to the chat list"; else fail "the chat did not come back to the chat list"; fi
-            else
-                fail "could not bring the hidden chat back"
-            fi
-        else
-            fail "Hidden chats did not show the hidden chat"
-        fi
-    else
-        snap "no-hidden-chats-entry"
-        fail "could not open Hidden chats"
-    fi
-else
-    fail "could not hide the chat"
-fi
-remove_test_pin
-fi
-
 # ---------------------------------------------------------------- 22. scam warning and real link first
 if in_part 22; then
 log "Checking the scam warning and links"
@@ -2007,6 +1958,58 @@ if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Secur
 else
     fail "could not open the security check-up"
 fi
+fi
+
+# ---------------------------------------------------------------- 21. hidden chats (last: it removes the test screen lock when done)
+if in_part 21; then
+log "Checking hidden chats"
+adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
+sleep 2
+if open_visitor_chat && chat_menu "Hide this chat" && wait_for "will leave your chat list" 8 && tap 'resource-id="android:id/button1"'; then
+    sleep 3
+    if go_to_chat_list && ! screen_has "${VISITOR}\""; then pass "a hidden chat leaves the chat list"; else fail "the hidden chat is still in the chat list"; fi
+    snap "after-hiding"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$VISITOR" "Hidden check" || true
+    if wait_for_notification "Someone" 45; then
+        if notifications_show "Hidden check" || notifications_show "android.title=String ($VISITOR)"; then
+            fail "a hidden chat's notification showed its name or text"
+        else
+            pass "a hidden chat's notification shows neither name nor text"
+        fi
+    else
+        fail "no notification for a text to a hidden chat"
+    fi
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    go_to_chat_list || true
+    snap "before-hidden-chats"
+    if tap 'content-desc="More options"' && wait_for 'text="Hidden chats"' 8 && tap 'text="Hidden chats"'; then
+        sleep 3
+        adb shell input text 1234
+        adb shell input keyevent KEYCODE_ENTER
+        if wait_for "${VISITOR}\"" 20; then
+            pass "Hidden chats shows the hidden chat after the PIN"
+            snap "hidden-chats"
+            tap "${VISITOR}\"" || true
+            if wait_for "$PKG:id/thread_type_message" 20 && chat_menu "Show in my chat list again"; then
+                sleep 2
+                if go_to_chat_list && wait_for "${VISITOR}\"" 15; then pass "a hidden chat can be brought back to the chat list"; else fail "the chat did not come back to the chat list"; fi
+            else
+                fail "could not bring the hidden chat back"
+            fi
+        else
+            fail "Hidden chats did not show the hidden chat"
+        fi
+    else
+        snap "no-hidden-chats-entry"
+        fail "could not open Hidden chats"
+    fi
+else
+    fail "could not hide the chat"
+fi
+remove_test_pin
 fi
 
 go_to_chat_list || true

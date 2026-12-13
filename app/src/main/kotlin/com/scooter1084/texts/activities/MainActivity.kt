@@ -562,6 +562,8 @@ class MainActivity : SimpleActivity() {
 
         shownChats = sortedConversations
         topCards.show(sortedConversations)
+        // a text that just went to Spam shows in the menu's count straight away (once the menu is there)
+        if (binding.mainMenu.requireToolbar().menu.findItem(R.id.spam_folder) != null) refreshMenuItems()
         // "Unread only" keeps just the chats with unread texts (the favourites still show everyone)
         val listed = if (topCards.unreadOnly) ArrayList(sortedConversations.filter { !it.read }) else sortedConversations
         if (topCards.unreadOnly && !(cached && config.appRunCount == 1)) showOrHidePlaceholder(listed.isEmpty())

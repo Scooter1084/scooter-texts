@@ -93,14 +93,14 @@ class ConversationsAdapter(
                 val threads = selectedItems.map { it.threadId }
                 QuietChats.pick(activity, threads) {
                     finishActMode()
-                    updateDrafts()
+                    redrawRows() // the 🔕 shows on the row straight away
                 }
             }
 
             R.id.cab_unquiet -> {
                 QuietChats.unquiet(activity, selectedItems.map { it.threadId })
                 finishActMode()
-                updateDrafts()
+                redrawRows()
             }
             R.id.cab_pin_conversation -> pinConversation(true)
             R.id.cab_unpin_conversation -> pinConversation(false)
