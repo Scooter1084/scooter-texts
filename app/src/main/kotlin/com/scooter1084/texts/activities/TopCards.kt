@@ -64,6 +64,21 @@ class TopCards(
         }
     }
 
+    private var isSearching = false
+
+    /** While searching, the favourites step aside so they don't cover the results. */
+    fun searching(on: Boolean) {
+        if (on == isSearching) return
+        isSearching = on
+        bottom.beVisibleIf(!on && bottom.childCount > 0)
+        bottom.post { makeRoom() }
+    }
+
+    /** The chat list changed (a chat moved, came or went): give the room to whichever is last now. */
+    fun listChanged() {
+        list.invalidateItemDecorations()
+    }
+
     /** [chats] is the chat list as shown, pinned chats first. */
     fun show(chats: List<Conversation>) {
         lastChats = chats
@@ -73,7 +88,7 @@ class TopCards(
 
         bottom.removeAllViews()
         if (activity.config.showFavourites) favourites(chats)
-        bottom.beVisibleIf(bottom.childCount > 0)
+        bottom.beVisibleIf(bottom.childCount > 0 && !isSearching)
         bottom.post { makeRoom() }
     }
 

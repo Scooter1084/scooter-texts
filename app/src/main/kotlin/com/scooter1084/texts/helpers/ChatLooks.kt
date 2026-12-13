@@ -174,6 +174,11 @@ class ChatLooks(private val context: Context) {
             }.apply()
         }
 
+    /** The one-tap theme last picked (its name), so the right one shows as chosen when two match. */
+    var lastTheme: Int
+        get() = prefs.getInt(KEY_LAST_THEME, 0)
+        set(value) = prefs.edit().putInt(KEY_LAST_THEME, value).apply()
+
     /**
      * Once: if all chats still wear the old ready-made Scooter colours, they go back to the look the
      * app came with, which is what "Scooter" means now.
@@ -311,6 +316,7 @@ class ChatLooks(private val context: Context) {
         private const val KEY_SCOOTER_RECEIVED = "scooter_received"
         private const val KEY_SCOOTER_BACKGROUND = "scooter_background"
         private const val KEY_SCOOTER_RESTORED = "scooter_restored"
+        private const val KEY_LAST_THEME = "last_theme"
         private val OLD_SCOOTER_SENT = 0xFFF57C00.toInt()
         private val OLD_SCOOTER_RECEIVED = 0xFFFFE0B2.toInt()
         private val OLD_SCOOTER_BACKGROUND = 0xFFFFF8F0.toInt()

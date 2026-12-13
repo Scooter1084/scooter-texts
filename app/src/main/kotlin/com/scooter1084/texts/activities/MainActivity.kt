@@ -206,6 +206,8 @@ class MainActivity : SimpleActivity() {
                 if (binding.searchHolder.alpha < 1f) {
                     binding.searchHolder.fadeIn()
                 }
+                // the favourites would cover the last search results
+                topCards.searching(true)
             } else {
                 fadeOutSearch()
             }
@@ -558,6 +560,8 @@ class MainActivity : SimpleActivity() {
         try {
             getOrCreateConversationsAdapter().apply {
                 updateConversations(sortedConversations) {
+                    // rows moved or went away: the room under the last chat goes to the new last one
+                    topCards.listChanged()
                     if (!cached) {
                         showOrHidePlaceholder(currentList.isEmpty())
                     }
@@ -586,6 +590,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun fadeOutSearch() {
+        topCards.searching(false)
         binding.searchHolder.animate()
             .alpha(0f)
             .setDuration(SHORT_ANIMATION_DURATION)

@@ -137,7 +137,10 @@ class ChatLookActivity : SimpleActivity() {
 
     /** A colour picked by hand for all chats also becomes part of the Scooter theme. */
     private fun saveColors(look: ChatLook) {
-        if (isForAllChats) chatLooks.scooterColors = listOf(look.sentColor, look.receivedColor, look.backgroundColor)
+        if (isForAllChats) {
+            chatLooks.scooterColors = listOf(look.sentColor, look.receivedColor, look.backgroundColor)
+            chatLooks.lastTheme = R.string.theme_scooter
+        }
         save(look)
     }
 
@@ -195,11 +198,14 @@ class ChatLookActivity : SimpleActivity() {
         // one tap changes all the colours at once
         val themes = ui.card(holder, getString(R.string.chat_look_themes))
         val allThemes = themes()
-        val themeIndex = allThemes.indexOfFirst {
+        val matching = allThemes.withIndex().filter { (_, it) ->
             it.sent == shown.sentColor && it.received == shown.receivedColor && it.background == shown.backgroundColor
         }
+        // Scooter and Plain can have the same colours: the one last tapped shows as chosen
+        val themeIndex = (matching.firstOrNull { it.value.name == chatLooks.lastTheme } ?: matching.firstOrNull())?.index ?: -1
         ui.choices(themes, allThemes.map { getString(it.name) }, themeIndex) {
             val theme = allThemes[it]
+            if (isForAllChats) chatLooks.lastTheme = theme.name
             save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background))
         }
         // right under the themes, so a look you like is easy to share with other chats

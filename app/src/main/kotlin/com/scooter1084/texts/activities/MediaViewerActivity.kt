@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.MediaController
 import android.widget.TextView
 import android.widget.VideoView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -39,7 +38,7 @@ import com.scooter1084.texts.helpers.ChatFlags
  * A chat's pictures and videos, full screen. Swipe sideways for the others in the same chat
  * (oldest on the left, newest on the right); pinch or double-tap a picture to zoom.
  */
-class MediaViewerActivity : AppCompatActivity() {
+class MediaViewerActivity : SimpleActivity() {
     private class Item(val uri: Uri, val mimetype: String, val filename: String) {
         val isVideo get() = mimetype.isVideoMimeType()
     }
@@ -48,6 +47,7 @@ class MediaViewerActivity : AppCompatActivity() {
     private lateinit var counter: TextView
     private var items: List<Item> = emptyList()
     private var playing: VideoView? = null
+    private var shownIndex = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,10 +85,15 @@ class MediaViewerActivity : AppCompatActivity() {
 
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                    stopVideo()
-                    showCounter()
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) return
+                // only a real move to another page stops the video; a small nudge leaves it playing
+                val index = currentIndex()
+                if (index != shownIndex) {
+                    val old = shownIndex
+                    shownIndex = index
+                    stopVideo(old)
                 }
+                showCounter()
             }
         })
 
@@ -113,9 +118,15 @@ class MediaViewerActivity : AppCompatActivity() {
             val uri = start?.let(Uri::parse) ?: return finish()
             listOf(Item(uri, intent.getStringExtra(EXTRA_MIME).orEmpty(), intent.getStringExtra(EXTRA_NAME).orEmpty()))
         }
+        // the one tapped may be missing from the chat's list (a scheduled text, a very old picture)
+        var index = items.indexOfFirst { it.uri.toString() == start }
+        if (index < 0 && start != null) {
+            items = items + Item(Uri.parse(start), intent.getStringExtra(EXTRA_MIME).orEmpty(), intent.getStringExtra(EXTRA_NAME).orEmpty())
+            index = items.lastIndex
+        }
+        shownIndex = index.coerceAtLeast(0)
         list.adapter = Pages()
-        val index = items.indexOfFirst { it.uri.toString() == start }.coerceAtLeast(0)
-        list.scrollToPosition(index)
+        list.scrollToPosition(shownIndex)
         list.post { showCounter() }
     }
 
@@ -131,10 +142,12 @@ class MediaViewerActivity : AppCompatActivity() {
         counter.text = if (index < 0 || items.size < 2) "" else getString(R.string.media_counter, index + 1, items.size)
     }
 
-    private fun stopVideo() {
+    /** Stops a playing video and puts its page back to the picture with ▶ on it. */
+    private fun stopVideo(page: Int) {
+        if (playing == null) return
         playing?.stopPlayback()
         playing = null
-        list.adapter?.notifyDataSetChanged()
+        if (page >= 0) list.adapter?.notifyItemChanged(page)
     }
 
     override fun onPause() {
@@ -325,6 +338,12 @@ class ZoomImageView(context: Context) : androidx.appcompat.widget.AppCompatImage
     /** Bigger than the screen: no gap at either edge. Smaller: kept in the middle. */
     private fun keepOnScreen(shift: Float, start: Float, end: Float, size: Float): Float =
         if (end - start <= size) (size - start - end) / 2 else shift.coerceIn(size - end, -start)
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // turning the phone starts the picture fresh
+        if (oldw != 0 && (w != oldw || h != oldh)) reset()
+    }
 
     private companion object {
         const val MAX_ZOOM = 5f

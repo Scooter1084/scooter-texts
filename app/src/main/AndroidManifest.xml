@@ -191,8 +191,7 @@
         <activity
             android:name=".activities.MediaViewerActivity"
             android:configChanges="orientation|screenSize"
-            android:exported="false"
-            android:theme="@style/Theme.AppCompat.NoActionBar" />
+            android:exported="false" />
 
         <activity
             android:name=".activities.ChatGalleryActivity"
