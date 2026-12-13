@@ -527,164 +527,6 @@ if wait_for "Second incoming text" 45; then pass "a second incoming text arrives
 snap "main-screen-second-incoming"
 check_no_freeze_or_crash "after the second incoming text"
 
-# ---------------------------------------------------------------- 1. opens
-log "Opening the app"
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-if wait_for "$PKG:id/" 60; then pass "app opens to its main screen"; else fail "app did not show its main screen"; fi
-snap "main-screen-empty"
-check_no_freeze_or_crash "after opening"
-
-# ---------------------------------------------------------------- 2. receives
-log "Receiving a text from $FRIEND"
-adb emu sms send "$FRIEND" "$INCOMING" || fail "could not inject the incoming text"
-if wait_for "$INCOMING" 45; then pass "incoming text shows in the conversation list"; else fail "incoming text did not show up"; fi
-snap "main-screen-with-incoming"
-# a new phone has never been backed up: a friendly card says so, and Later puts it away for a few days
-if screen_has "Time for a backup"; then
-    pass "the chat list reminds about a backup that never happened"
-    if tap 'text="Later"' && sleep 2 && dump_ui "$OUT/current.xml" && ! screen_has "Time for a backup"; then
-        pass "Later puts the backup reminder away"
-    else
-        fail "Later did not put the backup reminder away"
-    fi
-else
-    fail "the chat list shows no backup reminder on a phone that was never backed up"
-fi
-check_no_freeze_or_crash "after receiving"
-
-# ---------------------------------------------------------------- 3. opens the conversation
-log "Opening the conversation"
-OPENED=0
-POPUPS_BEFORE=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
-for attempt in 1 2 3 4; do
-    dump_ui "$OUT/current.xml" || true
-    clear_system_popups
-    if tap "$INCOMING" && wait_for "$PKG:id/thread_type_message" 15; then OPENED=1; break; fi
-    log "conversation not open yet (try $attempt)"
-done
-POPUPS_AFTER=$(grep -c "^note: closed a simulator popup" "$OUT/results.txt" 2>/dev/null || true)
-# a tap eaten by the simulator's own "isn't responding" box does not count against the app
-if [ "$OPENED" = 1 ] && [ "$attempt" -gt 1 ] && [ "$((attempt - 1))" -le "$((POPUPS_AFTER - POPUPS_BEFORE))" ]; then
-    pass "conversation opens on the first tap (after closing a simulator popup)"
-elif [ "$OPENED" = 1 ] && [ "$attempt" = 1 ]; then
-    pass "conversation opens on the first tap"
-elif [ "$OPENED" = 1 ]; then
-    fail "conversation only opened on tap $attempt (something swallowed the earlier taps)"
-else
-    fail "conversation did not open"
-fi
-snap "conversation-open"
-
-# ---------------------------------------------------------------- 4. sends
-log "Typing and sending '$OUTGOING'"
-for _ in 1 2 3; do
-    dump_ui "$OUT/current.xml" || true
-    clear_system_popups
-    tap "$PKG:id/thread_type_message" || true
-    sleep 1
-    adb shell input text "${OUTGOING// /%s}"
-    sleep 2
-    dump_ui "$OUT/current.xml" || true
-    if screen_has "$OUTGOING"; then break; fi
-    # only retry when the simulator's own popup got in the way
-    grep -q "android:id/aerr_wait" "$OUT/current.xml" || break
-done
-snap "typed-before-send"
-if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
-
-# Undo send: the text moves into the chat and waits a few seconds with a small Undo under it.
-# The message box is free straight away. Undo must stop it from going out and put it back in the box.
-tap "$PKG:id/thread_send_message" || true
-if wait_for "$PKG:id/thread_waiting_undo" 5; then
-    dump_ui "$OUT/current.xml" || true
-    if [ "$(message_box_text)" != "$OUTGOING" ] && screen_has "$OUTGOING"; then
-        pass "the text waits in the chat and the message box is free"
-    else
-        fail "the waiting text is not shown in the chat, or the box was not cleared"
-    fi
-fi
-if tap "$PKG:id/thread_waiting_undo"; then
-    sleep 8
-    dump_ui "$OUT/current.xml" || true
-    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-after-undo.txt" 2>&1 || true
-    if ! grep -q -F "body=$OUTGOING" "$OUT/sms-after-undo.txt" && [ "$(message_box_text)" = "$OUTGOING" ]; then
-        pass "Undo stops the text and leaves it in the message box"
-    else
-        fail "Undo did not stop the text (see sms-after-undo.txt)"
-    fi
-else
-    fail "no Undo showed under the waiting text after tapping send"
-fi
-snap "after-undo"
-
-dump_ui "$OUT/current.xml" || true
-if tap "$PKG:id/thread_send_message"; then pass "tapped send"; else fail "could not find the send button"; fi
-# typing while the text waits must not change what goes out (the box is free for the next text)
-adb shell input text "Extra"
-# the text goes out once the Undo time (5 seconds) has passed
-sleep 7
-
-# A frozen app cannot report its screen layout, so this doubles as the freeze check.
-RESPONSIVE=1
-for i in 1 2 3 4 5; do
-    sleep 3
-    if ! dump_ui "$OUT/current.xml"; then RESPONSIVE=0; log "screen did not respond (try $i)"; else RESPONSIVE=1; break; fi
-done
-snap "after-send"
-if [ "$RESPONSIVE" = 1 ]; then pass "screen still responds after send"; else fail "screen stopped responding after send"; fi
-check_no_freeze_or_crash "after sending"
-
-# The message should now be a bubble, and the message box should be empty again.
-sleep 5
-dump_ui "$OUT/current.xml" || true
-BUBBLES=$(grep -o -F "$OUTGOING" "$OUT/current.xml" | wc -l)
-BOX=$(python3 - "$OUT/current.xml" "$PKG:id/thread_type_message" <<'EOF'
-import re, sys
-xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-for node in re.findall(r"<node [^>]*>", xml):
-    if sys.argv[2] in node:
-        m = re.search(r' text="([^"]*)"', node)
-        print(m.group(1) if m else "")
-        break
-EOF
-)
-if [ "$BUBBLES" -ge 1 ] && [ "$BOX" != "$OUTGOING" ]; then
-    pass "sent text shows as a bubble and the message box cleared"
-else
-    fail "sent text is not shown as a bubble (found $BUBBLES, message box holds '$BOX')"
-fi
-
-# What Android's own message store recorded (2 = sent, 4 = outbox, 5 = failed, 6 = queued).
-adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-store.txt" 2>&1 || true
-if grep -F "body=$OUTGOING" "$OUT/sms-store.txt" | grep -q "type=2"; then
-    pass "Android's message store has the text marked as sent"
-    if grep -q -F "Extra" "$OUT/sms-store.txt"; then
-        fail "words typed while the text waited went out with it (see sms-store.txt)"
-    else
-        pass "words typed while a text waits stay in the box and do not go out with it"
-    fi
-else
-    fail "Android's message store does not show the text as sent (see sms-store.txt)"
-fi
-
-# clear the "Extra" typed above so it does not stay behind as a draft
-tap "$PKG:id/thread_type_message" || true
-adb shell input keyevent KEYCODE_MOVE_END
-for _ in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
-
-# ---------------------------------------------------------------- 5. keeps working
-log "Checking the app still works after sending"
-adb shell input keyevent KEYCODE_BACK
-sleep 1
-adb shell input keyevent KEYCODE_BACK
-if wait_for "$OUTGOING" 20; then pass "conversation list shows the sent text"; else fail "conversation list does not show the sent text"; fi
-snap "main-screen-after-send"
-
-adb emu sms send "$FRIEND" "Second incoming text" || true
-if wait_for "Second incoming text" 45; then pass "a second incoming text arrives after sending"; else fail "second incoming text did not show up"; fi
-snap "main-screen-second-incoming"
-check_no_freeze_or_crash "after the second incoming text"
-
 # ---------------------------------------------------------------- the second chat, for parts that skip auto-reply
 if in_part 10; then
     : # the auto-reply checks start this chat themselves
@@ -1908,7 +1750,7 @@ if in_part 19; then
 log "Checking search filters"
 if go_to_chat_list && tap "$PKG:id/top_toolbar_search"; then
     sleep 1
-    adb shell input text "Popup"
+    adb shell input text "around"
     sleep 3
     dump_ui "$OUT/current.xml" || true
     snap "search-filters"
@@ -1917,7 +1759,7 @@ if go_to_chat_list && tap "$PKG:id/top_toolbar_search"; then
     else
         fail "search has no filter pills"
     fi
-    if tap 'text="Texts"' && wait_for "Popup reply" 10; then pass "the Texts pill finds texts"; else fail "the Texts pill found nothing"; fi
+    if tap 'text="Texts"' && wait_for "Are you around" 10; then pass "the Texts pill finds texts"; else fail "the Texts pill found nothing"; fi
     if tap 'text="Photos"'; then
         sleep 3
         dump_ui "$OUT/current.xml" || true
@@ -2146,7 +1988,7 @@ if open_setting "Clean up texts" && wait_for "Sign-in codes clean themselves up"
             pass "old-text clean-up deletes nothing without old texts"
         fi
         adb shell content query --uri content://sms --projection body > "$OUT/sms-after-cleanup.txt" 2>&1 || true
-        if grep -q "body=Popup reply" "$OUT/sms-after-cleanup.txt"; then pass "turning on clean-up kept recent texts"; else fail "recent texts went missing after turning on clean-up"; fi
+        if grep -q "body=Are you around" "$OUT/sms-after-cleanup.txt"; then pass "turning on clean-up kept recent texts"; else fail "recent texts went missing after turning on clean-up"; fi
         tap 'content-desc="Clean up old texts: On' || true
     fi
 else
