@@ -97,12 +97,7 @@ class AutoBackup(private val context: Context) {
         prefs.edit().putBoolean(KEY_ON, on).apply()
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (on) {
-            val job = JobInfo.Builder(JOB_ID, ComponentName(context, AutoBackupJob::class.java))
-                .setPeriodic(TimeUnit.DAYS.toMillis(7))
-                .setRequiresBatteryNotLow(true)
-                .setPersisted(true)
-                .build()
-            scheduler.schedule(job)
+            schedule(scheduler)
         } else {
             scheduler.cancel(JOB_ID)
         }
@@ -136,12 +131,40 @@ class AutoBackup(private val context: Context) {
     val lastProblem: String? get() = prefs.getString(KEY_PROBLEM, null)
 
     /** Makes one backup now. Returns true if it was saved. Runs on the calling thread. */
+    /**
+     * Android looks in once a day; the backup itself only runs once a week, or once a day at most
+     * after one didn't work. Never quick retries: each try puts a file in the backup folder.
+     */
+    private fun schedule(scheduler: JobScheduler) {
+        val job = JobInfo.Builder(JOB_ID, ComponentName(context, AutoBackupJob::class.java))
+            .setPeriodic(TimeUnit.DAYS.toMillis(1))
+            .setRequiresBatteryNotLow(true)
+            .setPersisted(true)
+            .build()
+        scheduler.schedule(job)
+    }
+
+    /** Puts an older weekly schedule (which retried every few minutes after a failure) on the new one. */
+    fun keepScheduleUpToDate() {
+        if (!isOn) return
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        if (scheduler.getPendingJob(JOB_ID)?.intervalMillis != TimeUnit.DAYS.toMillis(1)) schedule(scheduler)
+    }
+
+    /** True when the daily look-in should really back up now. */
+    fun isDue(now: Long = System.currentTimeMillis()): Boolean {
+        val lastTry = prefs.getLong(KEY_LAST_TRY, 0L)
+        if (now - lastTry < TimeUnit.HOURS.toMillis(RETRY_HOURS)) return false
+        return now - lastBackupAt >= TimeUnit.DAYS.toMillis(7) - TimeUnit.HOURS.toMillis(RETRY_HOURS)
+    }
+
     fun backUpNow(): Boolean {
         synchronized(LOCK) {
             if (running) return false
             running = true
             savedSoFar = 0
         }
+        prefs.edit().putLong(KEY_LAST_TRY, System.currentTimeMillis()).apply()
         var saved = false
         var problem: String? = null
         try {
@@ -211,6 +234,8 @@ class AutoBackup(private val context: Context) {
         private const val KEY_FOLDER = "folder"
         private const val KEY_PASSWORD = "password"
         private const val KEY_LAST = "last"
+        private const val KEY_LAST_TRY = "last_try"
+        private const val RETRY_HOURS = 20L
         private const val KEY_LAST_FAILED = "last_failed"
         private const val KEY_PROBLEM = "problem"
         private const val KEY_SNOOZED_UNTIL = "reminder_snoozed_until"
@@ -245,13 +270,15 @@ class AutoBackupJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         ensureBackgroundThread {
             val backup = AutoBackup(applicationContext)
-            val ok = !backup.isOn || backup.backUpNow()
-            // right after a good backup is the safe moment to offer cleaning up old texts (the user still decides)
-            if (ok && backup.isOn) TextCleanup.offerOldCleanUp(applicationContext)
-            jobFinished(params, !ok)
+            if (backup.isOn && backup.isDue()) {
+                // right after a good backup is the safe moment to offer cleaning up old texts (the user still decides)
+                if (backup.backUpNow()) TextCleanup.offerOldCleanUp(applicationContext)
+            }
+            // never "try again soon": a backup that didn't work waits for tomorrow's look-in
+            jobFinished(params, false)
         }
         return true
     }
 
-    override fun onStopJob(params: JobParameters) = true
+    override fun onStopJob(params: JobParameters) = false
 }
