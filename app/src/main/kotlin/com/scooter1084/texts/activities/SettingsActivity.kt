@@ -245,9 +245,12 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.read_it_voice), getString(R.string.read_it_voice_detail)) {
                     startActivity(Intent(this, ReadItVoiceActivity::class.java))
                 }
-                ui.row(card, getString(R.string.swipes), getString(R.string.swipes_detail)) {
-                    startActivity(Intent(this, SwipesActivity::class.java))
+                ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
+                    startActivity(Intent(this, WatchActivity::class.java))
                 }
+            }
+
+            SECTION_CHAT_LIST -> {
                 onOff(card, R.string.favourites_row, R.string.favourites_row_detail, config.showFavourites) { config.showFavourites = it }
                 if (config.showFavourites) {
                     ui.caption(card, getString(R.string.favourites_hand))
@@ -256,8 +259,8 @@ class SettingsActivity : SimpleActivity() {
                         build()
                     }
                 }
-                ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
-                    startActivity(Intent(this, WatchActivity::class.java))
+                ui.row(card, getString(R.string.swipes), getString(R.string.swipes_detail)) {
+                    startActivity(Intent(this, SwipesActivity::class.java))
                 }
             }
 
@@ -294,9 +297,6 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
                     startActivity(Intent(this, CleanUpActivity::class.java))
                 }
-                ui.row(card, getString(R.string.storage_saver), getString(R.string.storage_saver_detail)) {
-                    startActivity(Intent(this, StorageSaverActivity::class.java))
-                }
                 if (config.useRecycleBin) {
                     val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
                     ui.row(card, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }
@@ -319,10 +319,14 @@ class SettingsActivity : SimpleActivity() {
                     getString(R.string.weekly_backup_detail),
                     getString(if (weekly) R.string.setting_on else R.string.setting_off),
                 ) { startActivity(Intent(this, AutoBackupActivity::class.java)) }
+                ui.row(card, getString(R.string.storage_saver), getString(R.string.storage_saver_detail)) {
+                    startActivity(Intent(this, StorageSaverActivity::class.java))
+                }
             }
 
             SECTION_ABOUT -> {
                 ui.row(card, getString(R.string.scooter_whats_new)) { showScooterWhatsNew(all = true) }
+                ui.row(card, getString(R.string.about_title)) { startActivity(Intent(this, AboutScooterActivity::class.java)) }
             }
         }
     }
@@ -450,19 +454,22 @@ class SettingsActivity : SimpleActivity() {
         const val SECTION_SENDING_MORE = "sending_more"
         const val SECTION_NOTIFICATIONS = "notifications"
         const val SECTION_HELPERS = "helpers"
+        const val SECTION_CHAT_LIST = "chat_list"
         const val SECTION_PRIVACY = "privacy"
         const val SECTION_OLD = "old"
         const val SECTION_BACKUP = "backup"
         const val SECTION_ABOUT = "about"
 
         private val SECTIONS = listOf(
+            // in the order people look for things: how it looks, the chat list, texting, being told
             Section(SECTION_LOOK, R.string.settings_card_look, R.string.settings_home_look),
+            Section(SECTION_CHAT_LIST, R.string.settings_card_chat_list, R.string.settings_home_chat_list),
             Section(SECTION_SENDING, R.string.settings_card_sending, R.string.settings_home_sending),
             Section(SECTION_NOTIFICATIONS, R.string.settings_card_notifications, R.string.settings_home_notifications),
-            Section(SECTION_PRIVACY, R.string.settings_card_privacy, R.string.settings_home_privacy),
             Section(SECTION_HELPERS, R.string.settings_card_helpers, R.string.settings_home_helpers),
-            Section(SECTION_OLD, R.string.settings_card_old_chats, R.string.settings_home_old),
+            Section(SECTION_PRIVACY, R.string.settings_card_privacy, R.string.settings_home_privacy),
             Section(SECTION_BACKUP, R.string.settings_card_backup, R.string.settings_home_backup),
+            Section(SECTION_OLD, R.string.settings_card_old_chats, R.string.settings_home_old),
             Section(SECTION_ABOUT, R.string.settings_card_about, R.string.settings_home_about),
         )
     }

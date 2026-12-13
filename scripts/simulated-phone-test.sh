@@ -109,9 +109,11 @@ long_press() {
 # Settings opens on a home page of big pills; each setting lives on one of their pages.
 settings_page_of() {
     case "$1" in
-        "Clean up texts"|"Weekly backup"|"Storage saver") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
+        "Weekly backup"|"Storage saver") echo "Backup and storage\"" ;;
+        "Clean up texts") echo "Archive and bin\"" ;;
+        "Swipes on the chat list"|"Favourites row"|"Left (left hand)") echo "Chat list\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
-        "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply"|"Favourites row") echo "Handy extras\"" ;;
+        "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
         "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
         *) echo "" ;;
     esac
@@ -1525,7 +1527,7 @@ else
     adb shell input keyevent KEYCODE_BACK
 fi
 
-# Settings > Handy extras > Favourites row: big round photos above the chats
+# Settings > Chat list > Favourites row: big round photos along the bottom
 if open_setting "Favourites row"; then
     sleep 1
     if go_to_chat_list && wait_for 'Open the chat with' 10; then
@@ -1538,6 +1540,11 @@ if open_setting "Favourites row"; then
         fi
     else
         fail "the favourites row did not show"
+    fi
+    if open_setting "Left (left hand)" && wait_for 'Left (left hand), chosen"' 8; then
+        pass "the favourites row can start from the left"
+    else
+        fail "could not pick Left hand for the favourites row"
     fi
     open_setting "Favourites row" || true
 else
@@ -1561,7 +1568,7 @@ else
     fail "Chat look has no Use this look for other chats"
 fi
 
-# Settings > Archive and bin > Storage saver: measures the pictures and videos (none on the simulator)
+# Settings > Backup and storage > Storage saver: measures the pictures and videos (none on the simulator)
 if open_setting "Storage saver" && wait_for "No pictures or videos in your texts yet" 30; then
     pass "Storage saver opens and measures"
     snap "storage-saver"

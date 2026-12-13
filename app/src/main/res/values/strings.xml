@@ -472,7 +472,8 @@
     <string name="settings_card_helpers">✨  Handy extras</string>
     <string name="settings_card_privacy">🔒  Privacy and spam</string>
     <string name="settings_card_old_chats">🗂️  Archive and bin</string>
-    <string name="settings_card_backup">💾  Backup</string>
+    <string name="settings_card_backup">💾  Backup and storage</string>
+    <string name="settings_card_chat_list">💬  Chat list</string>
     <string name="settings_card_about">ℹ️  About</string>
     <string name="chat_look_all_chats_detail">Bubbles, colors, background and fonts</string>
     <string name="app_colors">App colors</string>
@@ -892,12 +893,13 @@
     <!-- settings home page -->
     <string name="settings_home_look">Colors, chat style, text size, language</string>
     <string name="settings_home_sending">Undo, quick reactions, picture size</string>
-    <string name="settings_home_notifications">Sound, lock screen, pop-up window</string>
+    <string name="settings_home_notifications">Sound, buzz, what pops up, pop-up chat</string>
+    <string name="settings_home_chat_list">Favourites row, swipes</string>
     <string name="settings_home_privacy">App lock, spam, sign-in codes, blocked numbers</string>
-    <string name="settings_home_helpers">Auto-reply, Read it, swipes, watch</string>
-    <string name="settings_home_old">Archive, recycle bin, clean up texts</string>
-    <string name="settings_home_backup">Save, bring back, weekly backup</string>
-    <string name="settings_home_about">What\'s new</string>
+    <string name="settings_home_helpers">Auto-reply, Read it voice, watch</string>
+    <string name="settings_home_old">Archive, recycle bin, clean up old texts</string>
+    <string name="settings_home_backup">Save, bring back, weekly backup, storage saver</string>
+    <string name="settings_home_about">What\'s new, about the app</string>
     <string name="sending_more">More sending options</string>
     <string name="sending_more_detail">Accents, delivery reports, picture texts</string>
     <!-- chat menu: the More… sheet -->
