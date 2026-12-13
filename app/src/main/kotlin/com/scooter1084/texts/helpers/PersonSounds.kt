@@ -144,7 +144,7 @@ class PersonSounds(private val context: Context) {
         /** Plays a buzz once, so it can be felt before it is picked. */
         fun tryOut(context: Context, buzz: Int) {
             val pattern = patternFor(buzz) ?: return
-            val timings = pattern.ifEmpty { NORMAL_FEEL }
+            val timings = if (pattern.isEmpty()) NORMAL_FEEL else pattern
             val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
             } else {
