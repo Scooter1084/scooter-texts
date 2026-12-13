@@ -18,6 +18,7 @@ import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.OpenChat
+import com.scooter1084.texts.helpers.PickTime
 import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.NoReplyReminders
 import com.scooter1084.texts.helpers.UnreadWidget
@@ -2419,13 +2420,16 @@ open class ThreadActivity : SimpleActivity() {
             R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
             R.string.remind_tomorrow_morning to tomorrowMorning(),
         )
-        pillSheet(getString(R.string.no_reply_question), times.map { getString(it.first) }) { index ->
+        fun remindAt(at: Long) {
             val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
             val sentAt = if (sent != null) sent.millis() else now
             val text = sent?.body.orEmpty()
-            noReplyReminders.set(threadId, who, text, sentAt, times[index].second)
+            noReplyReminders.set(threadId, who, text, sentAt, at)
             toast(R.string.no_reply_set)
             refreshMenuItems()
+        }
+        pillSheet(getString(R.string.no_reply_question), times.map { getString(it.first) } + getString(R.string.remind_pick_time)) { index ->
+            if (index == times.size) PickTime.ask(this, picked = { remindAt(it) }) else remindAt(times[index].second)
         }
     }
 
@@ -2535,11 +2539,14 @@ open class ThreadActivity : SimpleActivity() {
             R.string.remind_in_3_hours to now + 180 * MILLIS_IN_MINUTE,
             R.string.remind_tomorrow_morning to tomorrowMorning(),
         )
-        pillSheet(getString(R.string.remind_me_later), times.map { getString(it.first) }) {
+        fun remindAt(at: Long) {
             val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
             val body = message.body.ifEmpty { message.attachment?.text.orEmpty() }
-            Reminders(applicationContext).add(threadId, who, body, times[it].second)
+            Reminders(applicationContext).add(threadId, who, body, at)
             toast(R.string.reminder_set)
+        }
+        pillSheet(getString(R.string.remind_me_later), times.map { getString(it.first) } + getString(R.string.remind_pick_time)) {
+            if (it == times.size) PickTime.ask(this, picked = { at -> remindAt(at) }) else remindAt(times[it].second)
         }
     }
 

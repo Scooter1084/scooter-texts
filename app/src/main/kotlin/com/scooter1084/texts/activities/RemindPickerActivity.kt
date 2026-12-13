@@ -16,6 +16,7 @@ import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.toast
 import com.scooter1084.texts.R
+import com.scooter1084.texts.helpers.PickTime
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.QuietChats
 import com.scooter1084.texts.helpers.Reminders
@@ -46,7 +47,7 @@ class RemindPickerActivity : AppCompatActivity() {
             times += getString(R.string.remind_tonight) to QuietChats.tonight()
         }
         times += getString(R.string.remind_tomorrow_morning) to QuietChats.tomorrowMorning()
-        val names = times.map { it.first }
+        val names = times.map { it.first } + getString(R.string.remind_pick_time)
         // a small rounded card in the middle of the screen
         val density = resources.displayMetrics.density
         val ui = PillUi(this)
@@ -62,13 +63,26 @@ class RemindPickerActivity : AppCompatActivity() {
         }
         ui.note(box, getString(R.string.remind_me_when))
         var picked = false // a fast double tap sets only one reminder
-        ui.choices(box, names, -1) { index ->
-            if (picked) return@choices
-            picked = true
-            val at = times[index].second
+        var pickingOwnTime = false
+        fun remindAt(at: Long) {
             notificationManager.cancel(threadId.hashCode())
             Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
             toast(R.string.reminder_set)
+        }
+        ui.choices(box, names, -1) { index ->
+            if (picked) return@choices
+            picked = true
+            if (index == times.size) {
+                // "Pick a time…": the calendar and clock take over; the notification stays until a time is picked
+                pickingOwnTime = true
+                dialog.dismiss()
+                PickTime.ask(this, picked = { at ->
+                    remindAt(at)
+                    finish()
+                }, cancelled = { finish() })
+                return@choices
+            }
+            remindAt(times[index].second)
             dialog.dismiss()
         }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -79,7 +93,7 @@ class RemindPickerActivity : AppCompatActivity() {
             val side = (CARD_SIDE_DP * density).toInt()
             setLayout(resources.displayMetrics.widthPixels - 2 * side, WindowManager.LayoutParams.WRAP_CONTENT)
         }
-        dialog.setOnDismissListener { finish() }
+        dialog.setOnDismissListener { if (!pickingOwnTime) finish() }
         dialog.show()
     }
 

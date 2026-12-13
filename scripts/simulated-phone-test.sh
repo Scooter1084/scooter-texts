@@ -1443,7 +1443,7 @@ if wait_for "Button check" 10; then
     else
         fail "the notification is missing Reply, Mark as read or Remind me"
     fi
-    if tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && screen_has 'text="In 20 minutes"' && screen_has 'text="In 30 minutes"' && screen_has 'text="Tomorrow at 8 AM"' && tap 'text="In 1 hour"'; then
+    if tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && screen_has 'text="In 20 minutes"' && screen_has 'text="In 30 minutes"' && screen_has 'text="Tomorrow at 8 AM"' && screen_has 'Pick a time' && tap 'text="In 1 hour"'; then
         pass "Remind me offers 5, 20 and 30 minutes, 1 hour and tomorrow morning"
         sleep 3
         close_shade

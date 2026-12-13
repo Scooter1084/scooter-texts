@@ -203,6 +203,8 @@
     <string name="remind_in_1_hour">In 1 hour</string>
     <string name="remind_in_3_hours">In 3 hours</string>
     <string name="remind_tomorrow_morning">Tomorrow at 8 AM</string>
+    <string name="remind_pick_time">🕒  Pick a time…</string>
+    <string name="pick_time_in_future">Pick a time that hasn\'t gone by yet</string>
     <string name="reminder_set">Reminder set</string>
     <string name="reminders">Reminders</string>
     <string name="reminder_open_chat">Open the chat to see it</string>
