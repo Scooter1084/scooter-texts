@@ -170,7 +170,24 @@ class NotificationHelper(private val context: Context) {
             setAllowSystemGeneratedContextualActions(false)
             // "Hide text on lock screen": if the phone is unlocked now, the text is shown, so this
             // notification must not appear on the lock screen at all once the phone locks.
-            if (notificationLook.hideOnLockScreen == true && !hideText) setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            if (notificationLook.hideOnLockScreen == true && !hideText) {
+                setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            } else if (fullNow && context.config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) {
+                // the whole text is for the pull-down of an unlocked phone; the lock screen keeps
+                // showing only what was picked ("Who only" or just "New message")
+                setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                setPublicVersion(
+                    NotificationCompat.Builder(context, notificationChannelId)
+                        .setSmallIcon(R.drawable.ic_messenger)
+                        .setColor(context.getProperPrimaryColor())
+                        .setContentTitle(
+                            if (context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER && !isHidden) sender ?: address
+                            else context.getString(R.string.new_message)
+                        )
+                        .setContentText(context.getString(R.string.new_message))
+                        .build()
+                )
+            }
             when (shows) {
                 LOCK_SCREEN_NOTHING -> {
                     setContentTitle(context.getString(R.string.new_message))
@@ -251,8 +268,12 @@ class NotificationHelper(private val context: Context) {
         UnreadWidget.update(context)
         if (shows != LOCK_SCREEN_SENDER_MESSAGE) {
             // the private banner: no conversation shortcut, which would show the name and picture
+            // keep this text with the earlier ones, so a second text during the banner doesn't push it out
             val earlier = getOldMessages(notificationId)
-            if (earlier.isNotEmpty()) history[notificationId] = earlier
+            val who = (if (isHidden) context.getString(R.string.hidden_chat_sender) else sender)?.let {
+                Person.Builder().setName(it).setKey(address).build()
+            }
+            history[notificationId] = earlier + NotificationCompat.MessagingStyle.Message(shownBody, System.currentTimeMillis(), who)
             // the private version stays on the phone; the watch gets the whole text a few seconds
             // later, when the full version replaces it (and buzzes there then)
             builder.setLocalOnly(true)
@@ -373,7 +394,10 @@ class NotificationHelper(private val context: Context) {
         }
 
         return NotificationCompat.MessagingStyle(user).also { style ->
-            getOldMessages(notificationId).forEach {
+            val old = getOldMessages(notificationId)
+            // after a private banner the newest text is already in the kept list: don't show it twice
+            val earlier = if (old.lastOrNull()?.text?.toString() == body) old.dropLast(1) else old
+            earlier.forEach {
                 style.addMessage(it)
             }
             val newMessage =

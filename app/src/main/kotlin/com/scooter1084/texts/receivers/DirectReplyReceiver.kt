@@ -38,6 +38,7 @@ class DirectReplyReceiver : BroadcastReceiver() {
 
             ensureBackgroundThread {
                 var messageId = 0L
+                var sent = false
                 try {
                     // a reply goes to everyone in the chat (a group text), not only to the person who wrote last
                     val everyone = try {
@@ -47,6 +48,7 @@ class DirectReplyReceiver : BroadcastReceiver() {
                     }
                     val recipients = everyone.ifEmpty { listOf(address) }
                     context.sendMessageCompat(body, recipients, subscriptionId, emptyList())
+                    sent = true
                     val message = context.getMessages(
                         threadId = threadId, includeScheduledMessages = false, limit = 1
                     ).lastOrNull()
@@ -60,13 +62,20 @@ class DirectReplyReceiver : BroadcastReceiver() {
                     context.showErrorToast(e)
                 }
 
-                // once the reply is sent, the notification goes away
-                Handler(Looper.getMainLooper()).post {
-                    context.notificationManager.cancel(threadId.hashCode())
+                if (sent) {
+                    // once the reply is sent, the notification goes away and the chat counts as read
+                    Handler(Looper.getMainLooper()).post {
+                        context.notificationManager.cancel(threadId.hashCode())
+                    }
+                    context.markThreadMessagesRead(threadId)
+                    context.conversationsDB.markRead(threadId)
+                } else {
+                    // not sent: the chat stays unread, and a "not sent" notice says so
+                    Handler(Looper.getMainLooper()).post {
+                        context.notificationManager.cancel(threadId.hashCode())
+                        context.notificationHelper.showSendingFailedNotification(address, threadId)
+                    }
                 }
-
-                context.markThreadMessagesRead(threadId)
-                context.conversationsDB.markRead(threadId)
             }
         }
     }

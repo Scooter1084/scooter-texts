@@ -31,7 +31,8 @@ class FullTextJob : JobService() {
             // only while the private notification is still there (not read, not swiped away)
             val stillShowing = manager.activeNotifications.any { it.id == notificationId }
             val address = extras.getString(ADDRESS).orEmpty()
-            val bitmap = try {
+            // a picture message's preview isn't kept here, so it gets none rather than the contact photo
+            val bitmap = if (extras.getInt(IS_MMS) == 1) null else try {
                 app.getNotificationBitmap(SimpleContactsHelper(app).getPhotoUriFromPhoneNumber(address))
             } catch (_: Exception) {
                 null

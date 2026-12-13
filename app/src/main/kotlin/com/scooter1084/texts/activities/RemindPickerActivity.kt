@@ -61,7 +61,10 @@ class RemindPickerActivity : AppCompatActivity() {
             }
         }
         ui.note(box, getString(R.string.remind_me_when))
+        var picked = false // a fast double tap sets only one reminder
         ui.choices(box, names, -1) { index ->
+            if (picked) return@choices
+            picked = true
             val at = times[index].second
             notificationManager.cancel(threadId.hashCode())
             Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)

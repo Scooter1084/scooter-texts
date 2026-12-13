@@ -384,6 +384,11 @@ open class ThreadActivity : SimpleActivity() {
     /** Swiping the pop-up away means "seen it, no reply": the chat is marked read and its notification goes. */
     private fun swipePopupAway() {
         if (isFinishing) return
+        // a locked chat that was never unlocked only closes; it stays unread
+        if (!isChatShown) {
+            finish()
+            return
+        }
         val thread = threadId
         val app = applicationContext
         app.notificationManager.cancel(thread.hashCode())
