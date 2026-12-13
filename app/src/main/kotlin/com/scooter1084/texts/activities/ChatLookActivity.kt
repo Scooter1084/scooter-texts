@@ -130,19 +130,20 @@ class ChatLookActivity : SimpleActivity() {
         outState.putInt(STATE_PENDING_PICTURE, pendingPicture)
     }
 
-    private fun save(look: ChatLook) {
+    /**
+     * Saves a change. For all chats, every change you make by hand also becomes the Scooter theme,
+     * so Scooter is always your own look; tapping a ready-made theme ([fromReadyTheme]) doesn't.
+     */
+    private fun save(look: ChatLook, fromReadyTheme: Boolean = false) {
         ownLook = look
+        if (isForAllChats && !fromReadyTheme) {
+            chatLooks.scooterLook = look
+            chatLooks.lastTheme = R.string.theme_scooter
+        }
         buildRows()
     }
 
-    /** A colour picked by hand for all chats also becomes part of the Scooter theme. */
-    private fun saveColors(look: ChatLook) {
-        if (isForAllChats) {
-            chatLooks.scooterColors = listOf(look.sentColor, look.receivedColor, look.backgroundColor)
-            chatLooks.lastTheme = R.string.theme_scooter
-        }
-        save(look)
-    }
+    private fun saveColors(look: ChatLook) = save(look)
 
     /** Scooter first: it is your own look, so it wins when another theme has the same colours. */
     private fun themes(): List<Theme> {
@@ -206,7 +207,13 @@ class ChatLookActivity : SimpleActivity() {
         ui.choices(themes, allThemes.map { getString(it.name) }, themeIndex) {
             val theme = allThemes[it]
             if (isForAllChats) chatLooks.lastTheme = theme.name
-            save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background))
+            val scooter = chatLooks.scooterLook
+            if (theme.name == R.string.theme_scooter && scooter != null) {
+                // Scooter brings back your whole look, not only its colours (this chat's own picture stays)
+                save(scooter.copy(chatPhoto = ownLook.chatPhoto), fromReadyTheme = true)
+            } else {
+                save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background), fromReadyTheme = true)
+            }
         }
         // right under the themes, so a look you like is easy to share with other chats
         ui.row(themes, getString(R.string.copy_look_to_chat), getString(R.string.copy_look_to_chat_detail)) { copyLookToChat() }
@@ -298,7 +305,7 @@ class ChatLookActivity : SimpleActivity() {
         if (isForAllChats) {
             if (!own.isEmpty()) {
                 ui.row(share, getString(R.string.reset_chat_look_all)) {
-                    confirm(R.string.reset_look_all_confirm) { save(ChatLook()) }
+                    confirm(R.string.reset_look_all_confirm) { save(ChatLook(), fromReadyTheme = true) } // starting over keeps your Scooter theme to come back to
                 }
             }
         } else {

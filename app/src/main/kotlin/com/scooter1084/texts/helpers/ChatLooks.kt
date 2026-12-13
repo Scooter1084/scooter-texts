@@ -174,6 +174,28 @@ class ChatLooks(private val context: Context) {
             }.apply()
         }
 
+    /**
+     * The whole Scooter theme: your own look for all chats (colours, bubble shape and size, text,
+     * background), kept in step with every change you make there except tapping a ready-made theme.
+     */
+    var scooterLook: ChatLook?
+        get() = if (prefs.contains(KEY_SCOOTER_LOOK)) read(KEY_SCOOTER_LOOK) else null
+        set(value) {
+            if (value == null) {
+                prefs.edit().remove(KEY_SCOOTER_LOOK).apply()
+            } else {
+                prefs.edit().putString(KEY_SCOOTER_LOOK, value.copy(chatPhoto = null).toJson().toString()).apply()
+                scooterColors = listOf(value.sentColor, value.receivedColor, value.backgroundColor)
+            }
+        }
+
+    /** Once, after updating: the look you have for all chats right now becomes the Scooter theme. */
+    fun adoptCurrentAsScooterOnce() {
+        if (prefs.contains(KEY_SCOOTER_LOOK)) return
+        scooterLook = defaultLook
+        lastTheme = com.scooter1084.texts.R.string.theme_scooter
+    }
+
     /** The one-tap theme last picked (its name), so the right one shows as chosen when two match. */
     var lastTheme: Int
         get() = prefs.getInt(KEY_LAST_THEME, 0)
@@ -316,6 +338,7 @@ class ChatLooks(private val context: Context) {
         private const val KEY_SCOOTER_RECEIVED = "scooter_received"
         private const val KEY_SCOOTER_BACKGROUND = "scooter_background"
         private const val KEY_SCOOTER_RESTORED = "scooter_restored"
+        private const val KEY_SCOOTER_LOOK = "scooter_look"
         private const val KEY_LAST_THEME = "last_theme"
         private val OLD_SCOOTER_SENT = 0xFFF57C00.toInt()
         private val OLD_SCOOTER_RECEIVED = 0xFFFFE0B2.toInt()
