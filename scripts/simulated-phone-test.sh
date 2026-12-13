@@ -1250,7 +1250,11 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     # a number of its own: the friend's chat is locked by now, and a locked chat never shows its text
     adb emu sms send "5550166" "Private banner words" || true
     if wait_for_notification "New message" 45; then
-        adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
+        for _ in 1 2 3; do
+            adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
+            [ -s "$OUT/notifications-private.txt" ] && break
+            sleep 2
+        done
         if grep -q "Private banner words" "$OUT/notifications-private.txt"; then
             fail "the pop-up showed the text with Who only chosen (see notifications-private.txt)"
         else
@@ -1509,13 +1513,13 @@ fi
 
 log "Checking quiet from the chat list, favourites, copy look and Storage saver"
 # long-press a chat on the chat list: Quiet for a while
-if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && tap 'content-desc="More options"' && wait_for 'text="Quiet for a while"' 8 && tap 'text="Quiet for a while"' && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
+if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap 'content-desc="More options"' && wait_for 'text="Quiet for a while"' 8 && tap 'text="Quiet for a while"' && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
     sleep 2
     go_to_chat_list || true
     wait_for "${VISITOR}\"" 15 || true
     if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a chat can be quieted from the chat list"; else fail "quieting from the chat list left no bell mark"; fi
     snap "quieted-from-list"
-    if long_press "${VISITOR}\"" && sleep 2 && tap 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
+    if long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
         pass "a quieted chat can be switched back on from the chat list"
     else
         fail "could not switch notifications back on from the chat list"
@@ -1524,7 +1528,9 @@ if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" &&
 else
     snap "quiet-from-list"
     fail "could not quiet a chat from the chat list"
-    adb shell input keyevent KEYCODE_BACK
+    # close any menu or question, then leave select mode, so the next checks start clean
+    adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK
+    go_to_chat_list || true
 fi
 
 # Unread only: pills above the chat list show just the chats with unread texts
