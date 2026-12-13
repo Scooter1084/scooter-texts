@@ -30,7 +30,7 @@ import com.scooter1084.texts.receivers.CopyCodeReceiver
 import com.scooter1084.texts.receivers.DeleteSmsReceiver
 import com.scooter1084.texts.receivers.DirectReplyReceiver
 import com.scooter1084.texts.receivers.MarkAsReadReceiver
-import com.scooter1084.texts.receivers.RemindLaterReceiver
+import com.scooter1084.texts.activities.RemindPickerActivity
 
 class NotificationHelper(private val context: Context) {
 
@@ -197,21 +197,17 @@ class NotificationHelper(private val context: Context) {
         }
 
         builder.setChannelId(notificationChannelId)
-        // the first button: copy a sign-in code when there is one, otherwise "remind me in 1 hour"
+        // the first button: copy a sign-in code when there is one, otherwise "remind me" (picks when)
         val code = VerificationCodes.find(if (hideText) "" else body)
         if (code == null && !isNoReplySms) {
-            val laterIntent = Intent(context, RemindLaterReceiver::class.java).apply {
-                putExtra(THREAD_ID, threadId)
-                putExtra(RemindLaterReceiver.WHO, sender ?: address)
-                putExtra(RemindLaterReceiver.BODY, if (hideText) "" else body)
-            }
-            val laterPendingIntent = PendingIntent.getBroadcast(
+            val laterIntent = RemindPickerActivity.intent(context, threadId, sender ?: address, if (hideText) "" else body)
+            val laterPendingIntent = PendingIntent.getActivity(
                 context,
                 notificationId,
                 laterIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(org.fossify.commons.R.drawable.ic_clock_vector, context.getString(R.string.remind_in_1_hour_short), laterPendingIntent)
+            builder.addAction(org.fossify.commons.R.drawable.ic_clock_vector, context.getString(R.string.remind_me_short), laterPendingIntent)
         }
         // a sign-in code gets its own button, so it can be pasted without opening the text
         code?.let { code ->

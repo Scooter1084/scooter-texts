@@ -1,0 +1,59 @@
+package com.scooter1084.texts.activities
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import org.fossify.commons.extensions.notificationManager
+import org.fossify.commons.extensions.toast
+import com.scooter1084.texts.R
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.helpers.Reminders
+import com.scooter1084.texts.helpers.THREAD_ID
+
+/**
+ * The "Remind me" button on a text's notification: a small pop-up to pick when. The notification
+ * goes away and comes back as a reminder then. The text stays unread, and opening the chat before
+ * then cancels the reminder.
+ */
+class RemindPickerActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val threadId = intent.getLongExtra(THREAD_ID, 0L)
+        if (threadId == 0L) {
+            finish()
+            return
+        }
+        val who = intent.getStringExtra(WHO).orEmpty()
+        val body = intent.getStringExtra(BODY).orEmpty()
+        val names = MINUTES.map { minutes ->
+            if (minutes < MINUTES_IN_HOUR) getString(R.string.remind_in_minutes, minutes) else getString(R.string.remind_in_1_hour)
+        }
+        val sheet = PillSheet.show(this) { box, ui, close ->
+            ui.note(box, getString(R.string.remind_me_when))
+            ui.choices(box, names, -1) { index ->
+                val at = System.currentTimeMillis() + MINUTES[index] * MILLIS_IN_MINUTE
+                notificationManager.cancel(threadId.hashCode())
+                Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
+                toast(R.string.reminder_set)
+                close()
+            }
+        }
+        sheet.setOnDismissListener { finish() }
+    }
+
+    companion object {
+        const val WHO = "who"
+        const val BODY = "body"
+        private val MINUTES = listOf(5, 20, 30, 60)
+        private const val MINUTES_IN_HOUR = 60
+        private const val MILLIS_IN_MINUTE = 60_000L
+
+        fun intent(context: Context, threadId: Long, who: String, body: String) =
+            Intent(context, RemindPickerActivity::class.java)
+                .putExtra(THREAD_ID, threadId)
+                .putExtra(WHO, who)
+                .putExtra(BODY, body)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
+    }
+}

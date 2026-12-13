@@ -79,6 +79,15 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!-- one chat in a pop-up window, opened from its notification -->
+        <!-- the "Remind me" button on a notification: a small pop-up to pick when -->
+        <activity
+            android:name=".activities.RemindPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/remind_me_short"
+            android:taskAffinity=""
+            android:theme="@style/PopupChatTheme" />
+
         <activity
             android:name=".activities.PopupChatActivity"
             android:excludeFromRecents="true"
@@ -364,9 +373,6 @@
             android:name=".receivers.ReminderReceiver"
             android:exported="false" />
 
-        <receiver
-            android:name=".receivers.RemindLaterReceiver"
-            android:exported="false" />
 
         <receiver
             android:name=".receivers.NoReplyReceiver"

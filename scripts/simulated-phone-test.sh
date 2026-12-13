@@ -1373,19 +1373,20 @@ wait_for_notification "Button check" 45 || true
 open_shade
 if wait_for "Button check" 10; then
     snap "notification-buttons"
-    if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind in 1 hr"'; then
-        pass "a text's notification has Reply, Mark as read and Remind in 1 hr"
-        REMIND_X=$(center_of "$OUT/current.xml" 'text="Remind in 1 hr"' | cut -d' ' -f1)
+    if screen_has 'text="Reply"' && screen_has 'text="Mark as read"' && screen_has 'text="Remind me"'; then
+        pass "a text's notification has Reply, Mark as read and Remind me"
+        REMIND_X=$(center_of "$OUT/current.xml" 'text="Remind me"' | cut -d' ' -f1)
         REPLY_X=$(center_of "$OUT/current.xml" 'text="Reply"' | cut -d' ' -f1)
         if [ -n "$REMIND_X" ] && [ -n "$REPLY_X" ] && [ "$REMIND_X" -lt "$REPLY_X" ]; then
-            pass "Remind in 1 hr comes first and Reply last"
+            pass "Remind me comes first and Reply last"
         else
             fail "the notification buttons are not in the order Remind, Mark as read, Reply"
         fi
     else
-        fail "the notification is missing Reply, Mark as read or Remind in 1 hr"
+        fail "the notification is missing Reply, Mark as read or Remind me"
     fi
-    if tap 'text="Remind in 1 hr"'; then
+    if tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && screen_has 'text="In 20 minutes"' && screen_has 'text="In 30 minutes"' && tap 'text="In 1 hour"'; then
+        pass "Remind me offers 5, 20 and 30 minutes and 1 hour"
         sleep 3
         close_shade
         if notifications_show "Button check"; then
@@ -1418,7 +1419,8 @@ if wait_for "Button check" 10; then
             fail "could not open the chat after Remind in 1 hr"
         fi
     else
-        fail "could not tap Remind in 1 hr"
+        snap "remind-me-picker"
+        fail "could not pick a time after Remind me"
     fi
 else
     fail "the notification for the button check did not show"

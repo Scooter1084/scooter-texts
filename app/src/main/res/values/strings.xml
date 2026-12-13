@@ -602,7 +602,9 @@
     <string name="change_look_for_all_chats">Change the look for all chats</string>
     <string name="could_not_use_picture">That picture couldn\'t be used</string>
     <!-- notification buttons -->
-    <string name="remind_in_1_hour_short">Remind in 1 hr</string>
+    <string name="remind_me_short">Remind me</string>
+    <string name="remind_me_when">Remind me about this text…</string>
+    <string name="remind_in_minutes">In %d minutes</string>
     <string name="hidden_chat_sender">Someone</string>
 
     <!-- mute a chat -->
