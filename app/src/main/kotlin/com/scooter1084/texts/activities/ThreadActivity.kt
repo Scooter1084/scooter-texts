@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLock
+import com.scooter1084.texts.helpers.OpenChat
 import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.NoReplyReminders
 import com.scooter1084.texts.helpers.UnreadWidget
@@ -523,6 +524,7 @@ open class ThreadActivity : SimpleActivity() {
         applyPrivateTyping()
 
         // a locked chat only counts as read once it has really been unlocked and shown
+        if (isChatShown) OpenChat.shown(threadId)
         if (isChatShown) cancelChatNotification()
         if (isChatShown) openKeyboardInPopup()
 
@@ -560,6 +562,7 @@ open class ThreadActivity : SimpleActivity() {
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
         isActivityVisible = false
+        OpenChat.left(threadId)
     }
 
     override fun onStop() {
@@ -2292,6 +2295,7 @@ open class ThreadActivity : SimpleActivity() {
             if (unlocked) {
                 ChatLock.markUnlocked(threadId)
                 isChatShown = true
+                if (isActivityVisible) OpenChat.shown(threadId)
                 binding.threadCoordinator.beVisible()
                 openKeyboardInPopup()
                 cancelChatNotification()

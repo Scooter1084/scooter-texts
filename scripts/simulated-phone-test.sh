@@ -184,7 +184,12 @@ notification_icon() {
 }
 
 notifications_show() {
-    adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+    # the simulator sometimes hands back an empty report: ask again
+    for _ in 1 2 3; do
+        adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+        [ -s "$OUT/notifications.txt" ] && break
+        sleep 2
+    done
     grep -q -F "$1" "$OUT/notifications.txt"
 }
 
@@ -1509,6 +1514,26 @@ if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8
     fi
 else
     fail "could not mute the chat"
+fi
+
+log "Checking that an open chat gets no pop-up"
+if open_visitor_chat; then
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$VISITOR" "Open chat check" || true
+    if wait_for "Open chat check" 30; then
+        sleep 3
+        if notifications_show "Open chat check"; then
+            fail "a text in the open chat still made a pop-up"
+        else
+            pass "a text in the chat on screen shows up there without a pop-up"
+        fi
+    else
+        fail "the text did not appear in the open chat"
+    fi
+    snap "open-chat-no-popup"
+    go_to_chat_list || true
+else
+    fail "could not open the chat for the open-chat check"
 fi
 
 log "Checking quiet from the chat list, favourites, copy look and Storage saver"

@@ -1171,6 +1171,11 @@ fun Context.showReceivedMessageNotification(
 ) {
     Handler(Looper.getMainLooper()).post {
         if (!chatFlags.isLocked(threadId)) copySignInCodeIfWanted(body)
+        // that chat is open on the screen: no pop-up, sound or buzz (the text just shows up in it)
+        if (com.scooter1084.texts.helpers.OpenChat.isOpen(threadId)) {
+            com.scooter1084.texts.helpers.UnreadWidget.update(this)
+            return@post
+        }
         notificationHelper.showMessageNotification(
             messageId = messageId,
             isMms = isMms,
