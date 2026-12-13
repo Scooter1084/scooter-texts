@@ -311,12 +311,25 @@ open class ThreadActivity : SimpleActivity() {
                 return true
             }
         })
-        // swipe the top of the card, or the dimmed space above it
-        binding.threadToolbar.setOnTouchListener { _, event ->
-            swipe.onTouchEvent(event)
-            false
+        popupSwipe = swipe
+    }
+
+    /** Watches swipes that start on the pop-up's top bar or the dimmed space above it. */
+    private var popupSwipe: GestureDetector? = null
+    private var swipeStartedAtTop = false
+
+    // The swipe is seen here, before the chat's own views, which would otherwise take a downward drag for themselves.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val swipe = popupSwipe
+        if (swipe != null) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val place = IntArray(2)
+                binding.threadToolbar.getLocationOnScreen(place)
+                swipeStartedAtTop = event.rawY <= place[1] + binding.threadToolbar.height
+            }
+            if (swipeStartedAtTop && swipe.onTouchEvent(event) && isFinishing) return true
         }
-        content.setOnTouchListener { _, event -> swipe.onTouchEvent(event) }
+        return super.dispatchTouchEvent(event)
     }
 
     /** Swiping the pop-up away means "seen it, no reply": the chat is marked read and its notification goes. */
