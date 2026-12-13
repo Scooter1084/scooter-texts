@@ -91,7 +91,6 @@ abstract class BaseConversationsAdapter(
         submitList(newConversations.toList(), commitCallback)
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     /** Redraws every row now, after a chat was quieted or switched back on. */
     @SuppressLint("NotifyDataSetChanged")
     fun redrawRows() {
@@ -99,6 +98,7 @@ abstract class BaseConversationsAdapter(
         notifyDataSetChanged()
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     fun updateDrafts() {
         // coming back to the list: locks, mutes, pins and chat pictures may have changed
         forgetRowFacts()
