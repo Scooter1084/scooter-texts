@@ -33,6 +33,7 @@ object BuiltInVoice {
     private const val THREADS = 4
     private const val DRAIN_POLL_MILLIS = 40L
     private const val DRAIN_LIMIT_MILLIS = 60_000L
+    private const val STILL_MILLIS = 400L
 
     /** How many voices the small built-in voice pack has. */
     const val VOICE_COUNT = 8
@@ -224,7 +225,20 @@ object BuiltInVoice {
             if (mine == turn.get() && written > 0) {
                 player.stop()
                 val limit = SystemClock.elapsedRealtime() + DRAIN_LIMIT_MILLIS
-                while (mine == turn.get() && player.playbackHeadPosition < written && SystemClock.elapsedRealtime() < limit) {
+                // some phones never report the very end (or reset the count once it's played), so
+                // reading also counts as done once the sound has stopped moving for a moment
+                var lastHead = -1
+                var stillSince = SystemClock.elapsedRealtime()
+                while (mine == turn.get() && SystemClock.elapsedRealtime() < limit) {
+                    val head = player.playbackHeadPosition
+                    if (head >= written) break
+                    val now = SystemClock.elapsedRealtime()
+                    if (head != lastHead) {
+                        lastHead = head
+                        stillSince = now
+                    } else if (now - stillSince >= STILL_MILLIS) {
+                        break
+                    }
                     Thread.sleep(DRAIN_POLL_MILLIS)
                 }
             }
