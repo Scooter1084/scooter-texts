@@ -13,3 +13,4 @@ fastlane/report.xml
 .kotlin/
 # the built-in Read it voice is downloaded by scripts/fetch-voice.sh
 /app/src/main/assets/tts/
+/app/src/main/assets/tts-natural/

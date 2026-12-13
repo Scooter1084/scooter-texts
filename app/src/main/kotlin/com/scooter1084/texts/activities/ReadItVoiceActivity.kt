@@ -36,15 +36,39 @@ class ReadItVoiceActivity : PillScreenActivity() {
         val holder = binding.scooterCardsHolder
         holder.removeAllViews()
 
-        // the built-in voices, then the phone's own voice as the last choice
+        // the small quick voices, then the phone's own voice as the last choice
         val names = resources.getStringArray(R.array.read_it_voice_names).take(BuiltInVoice.VOICE_COUNT) +
             getString(R.string.read_it_phone_voice)
-        val picked = if (choice.voice == ReadItVoice.PHONE) names.lastIndex else choice.voice
+        val picked = when {
+            choice.voice == ReadItVoice.PHONE -> names.lastIndex
+            BuiltInVoice.isNatural(choice.voice) -> -1
+            else -> choice.voice
+        }
         val voiceCard = ui.card(holder, getString(R.string.read_it_voice_pick))
         ui.choices(voiceCard, names, picked) {
             choice.voice = if (it == names.lastIndex) ReadItVoice.PHONE else it
             build()
             tryIt()
+        }
+
+        // the natural voices, in four groups
+        val naturalNames = resources.getStringArray(R.array.read_it_natural_names).take(BuiltInVoice.NATURAL_COUNT)
+        val naturalCard = ui.card(holder, getString(R.string.read_it_natural_title))
+        ui.note(naturalCard, getString(R.string.read_it_natural_note))
+        val groups = listOf(
+            R.string.read_it_us_women to (0 until 11),
+            R.string.read_it_us_men to (11 until 20),
+            R.string.read_it_uk_women to (20 until 24),
+            R.string.read_it_uk_men to (24 until 28),
+        )
+        groups.forEach { (title, places) ->
+            ui.caption(naturalCard, getString(title))
+            val chosen = places.indexOf(choice.voice - BuiltInVoice.NATURAL_FIRST)
+            ui.choices(naturalCard, places.map { naturalNames[it] }, chosen) {
+                choice.voice = BuiltInVoice.NATURAL_FIRST + places.first + it
+                build()
+                tryIt()
+            }
         }
 
         val speedCard = ui.card(holder, getString(R.string.read_it_speed))

@@ -259,6 +259,42 @@
     <string name="read_it_try">Try it</string>
     <string name="read_it_sample">Hi! This is how I sound when I read your texts.</string>
     <string name="read_it_voice_note">These voices are built into the app and run on your phone, with no internet. A text is only ever read when you tap Read it.</string>
+    <string-array name="read_it_natural_names" translatable="false">
+        <item>Alloy</item>
+        <item>Aoede</item>
+        <item>Belle</item>
+        <item>Heart</item>
+        <item>Jessica</item>
+        <item>Kore</item>
+        <item>Nicole</item>
+        <item>Nova</item>
+        <item>River</item>
+        <item>Sarah</item>
+        <item>Sky</item>
+        <item>Adam</item>
+        <item>Echo</item>
+        <item>Eric</item>
+        <item>Fenrir</item>
+        <item>Liam</item>
+        <item>Michael</item>
+        <item>Onyx</item>
+        <item>Puck</item>
+        <item>Santa</item>
+        <item>Alice</item>
+        <item>Emma</item>
+        <item>Isabella</item>
+        <item>Lily</item>
+        <item>Daniel</item>
+        <item>Fable</item>
+        <item>George</item>
+        <item>Lewis</item>
+    </string-array>
+    <string name="read_it_natural_title">✨ Natural voices</string>
+    <string name="read_it_natural_note">More lifelike. The first one you play may take a few seconds to get ready.</string>
+    <string name="read_it_us_women">American women</string>
+    <string name="read_it_us_men">American men</string>
+    <string name="read_it_uk_women">British women</string>
+    <string name="read_it_uk_men">British men</string>
     <string-array name="read_it_voice_names" translatable="false">
         <item>Jasper</item>
         <item>Bella</item>

@@ -14,32 +14,49 @@ import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The voice built into the app for "Read it". It runs entirely on the phone: the voice files
- * are inside the app and nothing is sent anywhere. It is loaded the first time it is needed
- * and then kept ready, because loading takes a moment.
+ * The voices built into the app for "Read it". They run entirely on the phone: the voice files
+ * are inside the app and nothing is sent anywhere. There are two voice packs: the small quick
+ * one (Kitten, voices 0 to 7) and the bigger, more natural one (Kokoro, voices [NATURAL_FIRST]
+ * and up). A pack is loaded the first time it is needed and then kept ready, because loading
+ * takes a moment; only one pack is kept in memory at a time.
  */
 object BuiltInVoice {
     private const val TAG = "ScooterReadIt"
     private const val DIR = "tts"
+    private const val NATURAL_DIR = "tts-natural"
     private const val THREADS = 4
     private const val DRAIN_POLL_MILLIS = 40L
     private const val DRAIN_LIMIT_MILLIS = 60_000L
 
-    /** How many voices the built-in voice pack has. */
+    /** How many voices the small built-in voice pack has. */
     const val VOICE_COUNT = 8
+
+    /** The natural voices are saved as this number plus the voice's place in the pack. */
+    const val NATURAL_FIRST = 100
+
+    /** The English natural voices: American women, American men, British women, British men. */
+    const val NATURAL_COUNT = 28
+    private const val FIRST_BRITISH = 20
+
+    fun isNatural(voice: Int) = voice >= NATURAL_FIRST && voice < NATURAL_FIRST + NATURAL_COUNT
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val turn = AtomicInteger(0)
     private var engine: OfflineTts? = null
+    private var engineIsNatural = false
 
     @Volatile
     private var broken = false
+
+    @Volatile
+    private var naturalBroken = false
 
     @Volatile
     private var track: AudioTrack? = null
@@ -85,44 +102,81 @@ object BuiltInVoice {
         }
     }
 
-    private fun load(app: Context): OfflineTts {
-        engine?.let { return it }
+    private var phonemizerReady = false
+
+    private fun load(app: Context, natural: Boolean): OfflineTts {
+        engine?.let { if (engineIsNatural == natural) return it }
+        if (natural && naturalBroken) error("the natural voices cannot run on this phone")
         val started = SystemClock.elapsedRealtime()
-        try {
-            piperPhonemizeInitialize(app)
-        } catch (e: Throwable) {
-            // a phone this voice cannot run on: remember that, so the phone's own voice is used from now on
-            broken = true
-            throw e
+        if (!phonemizerReady) {
+            try {
+                piperPhonemizeInitialize(app)
+                phonemizerReady = true
+            } catch (e: Throwable) {
+                // a phone this voice cannot run on: remember that, so the phone's own voice is used from now on
+                broken = true
+                throw e
+            }
         }
-        val config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
+        // only one voice pack is kept in memory
+        engine?.let {
+            engine = null
+            try {
+                it.release()
+            } catch (_: Throwable) {
+            }
+        }
+        val model = if (natural) {
+            OfflineTtsModelConfig(
+                kokoro = OfflineTtsKokoroModelConfig(
+                    model = "$NATURAL_DIR/model.onnx",
+                    voices = "$NATURAL_DIR/voices.bin",
+                    tokens = "$NATURAL_DIR/tokens.txt",
+                ),
+                numThreads = THREADS,
+            )
+        } else {
+            OfflineTtsModelConfig(
                 kitten = OfflineTtsKittenModelConfig(
                     model = "$DIR/model.onnx",
                     voices = "$DIR/voices.bin",
                     tokens = "$DIR/tokens.txt",
                 ),
                 numThreads = THREADS,
-            ),
-        )
+            )
+        }
         val loaded = try {
-            OfflineTts(assetManager = app.assets, config = config)
+            OfflineTts(assetManager = app.assets, config = OfflineTtsConfig(model = model))
         } catch (e: Throwable) {
-            broken = true
+            if (natural) naturalBroken = true else broken = true
             throw e
         }
         engine = loaded
-        Log.i(TAG, "built-in voice loaded in ${SystemClock.elapsedRealtime() - started} ms")
+        engineIsNatural = natural
+        Log.i(TAG, "built-in voice loaded in ${SystemClock.elapsedRealtime() - started} ms (natural: $natural)")
         return loaded
     }
 
+    /** British voices say words the British way; everything else is American English. */
+    private fun phonemize(text: String, language: String) = try {
+        piperPhonemizeText(text, language)
+    } catch (_: Throwable) {
+        null
+    } ?: piperPhonemizeText(text, "en-us")
+
     private fun read(app: Context, text: String, voice: Int, speed: Float, mine: Int) {
-        val tts = load(app)
+        val natural = isNatural(voice)
+        val tts = load(app, natural)
         val started = SystemClock.elapsedRealtime()
+        val speaker = if (natural) voice - NATURAL_FIRST else voice.coerceIn(0, VOICE_COUNT - 1)
 
         // turn the words into sounds; this handles names, numbers and words it has never seen
-        val language = tts.lang().ifEmpty { "en-us" }
-        val phonemes = piperPhonemizeText(text, language) ?: error("could not work out how to say the text")
+        val language = when {
+            natural && speaker >= FIRST_BRITISH -> "en-gb"
+            natural -> "en-us"
+            else -> tts.lang().ifEmpty { "en-us" }
+        }
+        val phonemes = phonemize(text, language) ?: error("could not work out how to say the text")
         val sounds = try {
             Array(phonemes.numSentences) { phonemes.getPhonemes(it) }
         } finally {
@@ -152,7 +206,7 @@ object BuiltInVoice {
         var firstSound = -1L
         try {
             player.play()
-            val config = GenerationConfig(sid = voice.coerceIn(0, VOICE_COUNT - 1), speed = speed)
+            val config = GenerationConfig(sid = speaker, speed = speed)
             config.phonemeCodepoints = sounds
             // each sentence is played as soon as it is ready, so reading starts quickly
             tts.generateWithConfigAndCallback(text = "", config = config) { samples ->

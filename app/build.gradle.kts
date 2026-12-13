@@ -154,7 +154,8 @@ android {
 tasks.named("preBuild") {
     doFirst {
         val voice = file("src/main/assets/tts/model.onnx")
-        if (!voice.exists()) {
+        val natural = file("src/main/assets/tts-natural/model.onnx")
+        if (!voice.exists() || !natural.exists()) {
             throw GradleException("The Read it voice is missing. Run scripts/fetch-voice.sh once, then build again.")
         }
     }

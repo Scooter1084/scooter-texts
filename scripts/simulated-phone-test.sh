@@ -1178,6 +1178,38 @@ if open_setting "Read it voice" && wait_for 'text="Try it"' 15; then
         else
             fail "picking a voice did not play a sample (see read-it-voice-pick.txt)"
         fi
+        # a natural voice: scroll down to Heart, pick it and hear the sample
+        adb logcat -c || true
+        for i in 1 2 3 4 5 6; do
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'text="Heart"'; then break; fi
+            adb shell input swipe 540 1700 540 900 300
+            sleep 1
+        done
+        if tap 'text="Heart"'; then
+            NATURAL_OK=0
+            for i in $(seq 1 45); do
+                sleep 2
+                adb logcat -d -s ScooterReadIt > "$OUT/read-it-natural.txt" 2>/dev/null || true
+                if grep -q "built-in voice: voice 103, .* [1-9][0-9]* samples" "$OUT/read-it-natural.txt"; then NATURAL_OK=1; break; fi
+            done
+            snap "read-it-natural-voice"
+            if [ "$NATURAL_OK" = 1 ]; then
+                pass "a natural voice plays a sample ($(grep -o 'loaded in [0-9]* ms' "$OUT/read-it-natural.txt" | tail -1), $(grep -o 'first sound after [0-9-]* ms' "$OUT/read-it-natural.txt" | tail -1) on the simulator)"
+            else
+                fail "the natural voice did not play a sample (see read-it-natural.txt)"
+            fi
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'Heart, chosen"'; then pass "the natural voice picked is shown as picked"; else fail "the natural voice picked is not shown as picked"; fi
+        else
+            fail "could not find the natural voice Heart"
+        fi
+        for i in 1 2 3 4 5 6; do
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'text="Bella"'; then break; fi
+            adb shell input swipe 540 900 540 1700 300
+            sleep 1
+        done
         tap 'text="Bella"' || true
         sleep 2
     else

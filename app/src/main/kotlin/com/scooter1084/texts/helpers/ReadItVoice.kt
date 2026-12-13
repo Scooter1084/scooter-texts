@@ -6,7 +6,7 @@ import android.content.Context
 class ReadItVoice(context: Context) {
     private val prefs = context.getSharedPreferences("read_it_voice", Context.MODE_PRIVATE)
 
-    /** 0 to 7 is one of the built-in voices; [PHONE] means the phone's own voice. */
+    /** 0 to 7 is one of the small built-in voices, 100 and up a natural voice; [PHONE] means the phone's own voice. */
     var voice: Int
         get() = prefs.getInt("voice", DEFAULT_VOICE)
         set(value) = prefs.edit().putInt("voice", value).apply()
