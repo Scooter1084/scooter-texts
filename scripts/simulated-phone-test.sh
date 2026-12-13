@@ -537,6 +537,18 @@ else
     sleep 8
     go_to_chat_list || true
     wait_for "${VISITOR}\"" 30 || echo "note: the chat with $VISITOR was slow to show up" >> "$OUT/results.txt"
+    # answer once, as the auto-reply does on the phone that runs it: a stranger you've never texted
+    # would have the scam-warning text moved to Spam, chat and all
+    if tap "${VISITOR}\"" && wait_for "$PKG:id/thread_type_message" 20; then
+        tap "$PKG:id/thread_type_message" || true
+        adb shell input text "Yes%sI%sam"
+        sleep 2
+        tap "$PKG:id/thread_send_message" || true
+        sleep 10
+    else
+        echo "note: could not answer $VISITOR during setup" >> "$OUT/results.txt"
+    fi
+    go_to_chat_list || true
 fi
 
 # ---------------------------------------------------------------- 6. chat look
@@ -1413,7 +1425,8 @@ if open_setting "Watch" && wait_for "Quick replies on your watch" 15; then
         sleep 1
         dump_ui "$OUT/current.xml" || true
         tap 'text="OK"' || true
-        if wait_for 'text="Running late"' 8; then
+        # the simulator's keyboard sometimes jumbles letters ("Ruinnng late"): the new reply is what counts
+        if wait_for ' late"' 8; then
             pass "a quick reply can be added on the Watch screen"
         else
             fail "the new quick reply did not show up"
