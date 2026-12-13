@@ -1242,10 +1242,11 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
         else
             pass "with Who only, the pop-up does not show the text"
         fi
-        if wait_for_notification "Private banner words" 20; then
+        if wait_for_notification "Private banner words" 30; then
             pass "a few seconds later the pull-down shows the whole text"
         else
-            fail "the pull-down never showed the whole text"
+            adb logcat -d -s ScooterBanner > "$OUT/banner-log.txt" 2>/dev/null || true
+            fail "the pull-down never showed the whole text (see banner-log.txt)"
         fi
     else
         fail "no notification came for the private banner check"

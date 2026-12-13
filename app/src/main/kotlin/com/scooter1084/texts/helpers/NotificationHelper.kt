@@ -9,8 +9,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -255,14 +253,9 @@ class NotificationHelper(private val context: Context) {
             // the private banner: no conversation shortcut, which would show the name and picture
             val earlier = getOldMessages(notificationId)
             if (earlier.isNotEmpty()) history[notificationId] = earlier
-            latestText[notificationId] = messageId
             notificationManager.notify(notificationId, builder.build())
-            Handler(Looper.getMainLooper()).postDelayed({
-                val stillShowing = notificationManager.activeNotifications.any { it.id == notificationId }
-                if (stillShowing && latestText[notificationId] == messageId) {
-                    showMessageNotification(messageId, isMms, address, body, threadId, bitmap, sender, alertOnlyOnce = true, fullNow = true)
-                }
-            }, BANNER_MILLIS)
+            // Android wakes the app for this even if it was paused or closed meanwhile
+            FullTextJob.schedule(context, BANNER_MILLIS, messageId, isMms, address, body, threadId, sender)
             return
         }
         // a hidden chat gets no conversation shortcut, because that would show its name
@@ -406,7 +399,6 @@ class NotificationHelper(private val context: Context) {
         /** How long the private pop-up banner shows before the pull-down gets the whole text. */
         private const val BANNER_MILLIS = 6_000L
         private val history = java.util.concurrent.ConcurrentHashMap<Int, List<NotificationCompat.MessagingStyle.Message>>()
-        private val latestText = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     }
 }
 

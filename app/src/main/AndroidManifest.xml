@@ -246,6 +246,12 @@
             android:name=".helpers.ClearCodeReceiver"
             android:exported="false" />
 
+        <!-- after a private pop-up banner, puts the whole text in the pull-down -->
+        <service
+            android:name=".helpers.FullTextJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name=".helpers.AutoBackupJob"
             android:exported="false"
