@@ -91,6 +91,29 @@ wait_for_gone() {
     return 1
 }
 
+# Taps the LAST thing on screen that matches: in select mode the chat list's own menu button is
+# still there underneath, and the first match would land on whatever covers it (Delete).
+tap_last() {
+    local pos
+    pos=$(python3 - "$OUT/current.xml" "$1" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+found = None
+for node in re.findall(r"<node [^>]*>", xml):
+    if sys.argv[2] in node:
+        m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            found = f"{(x1 + x2) // 2} {(y1 + y2) // 2}"
+if not found:
+    sys.exit(1)
+print(found)
+PYEOF
+) || return 1
+    # shellcheck disable=SC2086
+    adb shell input tap $pos
+}
+
 tap() {
     local pos
     pos=$(center_of "$OUT/current.xml" "$1") || return 1
@@ -1538,13 +1561,13 @@ fi
 
 log "Checking quiet from the chat list, favourites, copy look and Storage saver"
 # long-press a chat on the chat list: Quiet for a while
-if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap 'content-desc="More options"' && wait_for 'text="Quiet for a while"' 8 && tap 'text="Quiet for a while"' && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
+if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap_last 'content-desc="More options"' && wait_for 'text="Quiet for a while"' 8 && tap 'text="Quiet for a while"' && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
     sleep 2
     go_to_chat_list || true
     wait_for "${VISITOR}\"" 15 || true
     if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a chat can be quieted from the chat list"; else fail "quieting from the chat list left no bell mark"; fi
     snap "quieted-from-list"
-    if long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
+    if long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap_last 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
         pass "a quieted chat can be switched back on from the chat list"
     else
         fail "could not switch notifications back on from the chat list"
@@ -1598,14 +1621,15 @@ fi
 
 # Chat look: a look can go to several chats at once
 if open_visitor_chat && chat_menu "Chat look" && wait_for "One-tap themes" 15; then
-    # the row sits right under the themes; bring it up into view
-    adb shell input swipe 540 1700 540 1100 300
-    sleep 1
+    # the row sits right under the themes; bring it up into view slowly, so the list stops where it's let go
+    adb shell input swipe 540 1700 540 1200 1200
+    sleep 2
     dump_ui "$OUT/current.xml" || true
     if tap "Use this look for other chats" && wait_for "Who should get this look?" 8; then
         pass "Chat look offers to use the look for other chats"
         adb shell input keyevent KEYCODE_BACK
     else
+        snap "copy-look"
         fail "Use this look for other chats did not open"
     fi
     adb shell input keyevent KEYCODE_BACK
