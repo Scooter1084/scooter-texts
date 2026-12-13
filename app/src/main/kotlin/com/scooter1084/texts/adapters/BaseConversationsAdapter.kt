@@ -55,6 +55,13 @@ abstract class BaseConversationsAdapter(
 
     private var recyclerViewState: Parcelable? = null
 
+    // What each row needs from settings, read once and reused while scrolling instead of on every row.
+    // These come before init, which already uses them.
+    private var lockedThreads: Set<Long>? = null
+    private var pinnedThreads: Set<String>? = null
+    private val mutedThreads = HashMap<Long, Boolean>()
+    private val chatPhotos = HashMap<Long, String?>()
+
     init {
         setupDragListener(true)
         setHasStableIds(true)
@@ -142,12 +149,6 @@ abstract class BaseConversationsAdapter(
             Glide.with(activity).clear(itemView.conversationImage)
         }
     }
-
-    // What each row needs from settings, read once and reused while scrolling instead of on every row.
-    private var lockedThreads: Set<Long>? = null
-    private var pinnedThreads: Set<String>? = null
-    private val mutedThreads = HashMap<Long, Boolean>()
-    private val chatPhotos = HashMap<Long, String?>()
 
     private fun forgetRowFacts() {
         lockedThreads = null
