@@ -209,6 +209,7 @@ import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.helpers.generateRandomId
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
+import com.scooter1084.texts.link.TextLinkRules
 import com.scooter1084.texts.messaging.cancelScheduleSendPendingIntent
 import com.scooter1084.texts.messaging.isLongMmsMessage
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
@@ -541,8 +542,13 @@ open class ThreadActivity : SimpleActivity() {
             val smsDraft = getSmsDraft(threadId)
             if (smsDraft.isNotEmpty()) {
                 runOnUiThread {
-                    binding.messageHolder.threadTypeMessage.setText(smsDraft)
-                    binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
+                    // Opened with the same words already in the box (e.g. Household's note, smsto: with sms_body,
+                    // for the draft Household saved): keep them once.
+                    val boxText = binding.messageHolder.threadTypeMessage.value
+                    if (TextLinkRules.shouldPutDraftInBox(boxText, smsDraft)) {
+                        binding.messageHolder.threadTypeMessage.setText(smsDraft)
+                        binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
+                    }
                 }
             }
 

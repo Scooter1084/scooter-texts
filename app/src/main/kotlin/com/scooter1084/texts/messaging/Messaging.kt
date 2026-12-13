@@ -44,6 +44,27 @@ fun Context.sendMessageCompat(
     messageId: Long? = null,
     throwOnError: Boolean = false,
 ) {
+    sendMessageForOutcome(text, addresses, subId, attachments, messageId, showErrors = true, throwOnError)
+}
+
+/** How handing a text to the phone went (Scooter Texts: the texting-app link needs to know). */
+enum class SendOutcome { HANDED_OFF, BAD_NUMBER, FAILED }
+
+/**
+ * The same sending as [sendMessageCompat] (the Send button's path), but it says how it went. With
+ * [showErrors] false it shows no toasts (the texting-app link answers Household instead). With [throwOnError]
+ * an SMS error is thrown after the toast, as before.
+ */
+fun Context.sendMessageForOutcome(
+    text: String,
+    addresses: List<String>,
+    subId: Int?,
+    attachments: List<Attachment>,
+    messageId: Long? = null,
+    showErrors: Boolean = true,
+    throwOnError: Boolean = false,
+): SendOutcome {
+    var outcome = SendOutcome.HANDED_OFF
     val settings = getSendMessageSettings()
     if (subId != null) {
         settings.subscriptionId = subId
@@ -78,29 +99,39 @@ fun Context.sendMessageCompat(
                 messageId = messageId
             )
         } catch (e: SmsException) {
-            when (e.errorCode) {
-                EMPTY_DESTINATION_ADDRESS -> toast(
-                    id = R.string.empty_destination_address,
-                    length = LENGTH_LONG
-                )
+            outcome = if (e.errorCode == EMPTY_DESTINATION_ADDRESS) {
+                SendOutcome.BAD_NUMBER
+            } else {
+                SendOutcome.FAILED
+            }
+            if (showErrors) {
+                when (e.errorCode) {
+                    EMPTY_DESTINATION_ADDRESS -> toast(
+                        id = R.string.empty_destination_address,
+                        length = LENGTH_LONG
+                    )
 
-                ERROR_PERSISTING_MESSAGE -> toast(
-                    id = R.string.unable_to_save_message,
-                    length = LENGTH_LONG
-                )
+                    ERROR_PERSISTING_MESSAGE -> toast(
+                        id = R.string.unable_to_save_message,
+                        length = LENGTH_LONG
+                    )
 
-                ERROR_SENDING_MESSAGE -> toast(
-                    msg = getString(
-                        R.string.sms_preparation_error_details,
-                        getString(R.string.message_not_sent_short),
-                        e.errorCode
-                    ),
-                    length = LENGTH_LONG
-                )
+                    ERROR_SENDING_MESSAGE -> toast(
+                        msg = getString(
+                            R.string.sms_preparation_error_details,
+                            getString(R.string.message_not_sent_short),
+                            e.errorCode
+                        ),
+                        length = LENGTH_LONG
+                    )
+                }
             }
             if (throwOnError) throw e
         } catch (e: Exception) {
-            showErrorToast(e)
+            outcome = SendOutcome.FAILED
+            if (showErrors) {
+                showErrorToast(e)
+            }
             if (throwOnError) throw e
         }
     }
@@ -108,6 +139,7 @@ fun Context.sendMessageCompat(
         val threadId = getThreadId(addresses.toSet())
         shortcutHelper.reportSendMessageUsage(threadId)
     }
+    return outcome
 }
 
 /**

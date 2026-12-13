@@ -33,6 +33,9 @@
     <queries>
         <package android:name="org.fossify.contacts.debug" />
         <package android:name="org.fossify.contacts" />
+        <!-- The texting-app link checks Household's signature. -->
+        <package android:name="com.scooter.household.test" />
+        <package android:name="com.scooter.household" />
     </queries>
 
     <uses-feature android:name="android.hardware.telephony" />
@@ -452,6 +455,18 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- The texting-app link: Scooter Household saves drafts and, after a spoken "yes", sends texts.
+             Answers only through call(); only Household, signed with its key, while this is the default
+             texting app (link/TextLink.kt). The action must stay exactly com.scooter.TEXT_LINK. -->
+        <provider
+            android:name=".link.TextLink"
+            android:authorities="${applicationId}.link"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.scooter.TEXT_LINK" />
+            </intent-filter>
+        </provider>
 
         <provider
             android:name="androidx.core.content.FileProvider"

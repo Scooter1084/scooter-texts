@@ -21,7 +21,7 @@ import java.io.File
  * The update number of the newest note in assets/whats-new/whatsnew.html.
  * When adding notes there (at the top, with this update number), bump this too.
  */
-const val WHATS_NEW_VERSION = 2
+const val WHATS_NEW_VERSION = 3
 
 private const val SCOOTER_FONT = "scooter_nunito.ttf"
 private const val WHATS_NEW_LOAD_TIMEOUT_MS = 4000L
