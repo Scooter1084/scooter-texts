@@ -18,7 +18,6 @@ import com.scooter1084.texts.databinding.ActivityScooterListBinding
 import com.scooter1084.texts.extensions.getMessages
 import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.extensions.isVideoMimeType
-import com.scooter1084.texts.extensions.launchViewIntent
 import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.Links
 import com.scooter1084.texts.helpers.THREAD_ID
@@ -67,7 +66,7 @@ class ChatGalleryActivity : SimpleActivity() {
                 if (mimetype.isImageMimeType() || mimetype.isVideoMimeType()) {
                     pictures.add(
                         ScooterListItem.Picture(attachment.getUri(), mimetype.isVideoMimeType()) {
-                            launchViewIntent(attachment.getUri(), mimetype, attachment.filename)
+                            MediaViewerActivity.open(this, threadId, attachment.getUri(), mimetype, attachment.filename)
                         }
                     )
                 }

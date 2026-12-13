@@ -17,6 +17,7 @@ import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.toast
 import com.scooter1084.texts.R
 import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.QuietChats
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.THREAD_ID
 
@@ -35,9 +36,17 @@ class RemindPickerActivity : AppCompatActivity() {
         }
         val who = intent.getStringExtra(WHO).orEmpty()
         val body = intent.getStringExtra(BODY).orEmpty()
-        val names = MINUTES.map { minutes ->
-            if (minutes < MINUTES_IN_HOUR) getString(R.string.remind_in_minutes, minutes) else getString(R.string.remind_in_1_hour)
+        val now = System.currentTimeMillis()
+        val times = MINUTES.map { minutes ->
+            val name = if (minutes < MINUTES_IN_HOUR) getString(R.string.remind_in_minutes, minutes) else getString(R.string.remind_in_1_hour)
+            name to now + minutes * MILLIS_IN_MINUTE
+        }.toMutableList()
+        // "Tonight" (8 PM) only while there's still a good part of the day left
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < LAST_HOUR_FOR_TONIGHT) {
+            times += getString(R.string.remind_tonight) to QuietChats.tonight()
         }
+        times += getString(R.string.remind_tomorrow_morning) to QuietChats.tomorrowMorning()
+        val names = times.map { it.first }
         // a small rounded card in the middle of the screen
         val density = resources.displayMetrics.density
         val ui = PillUi(this)
@@ -53,7 +62,7 @@ class RemindPickerActivity : AppCompatActivity() {
         }
         ui.note(box, getString(R.string.remind_me_when))
         ui.choices(box, names, -1) { index ->
-            val at = System.currentTimeMillis() + MINUTES[index] * MILLIS_IN_MINUTE
+            val at = times[index].second
             notificationManager.cancel(threadId.hashCode())
             Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
             toast(R.string.reminder_set)
@@ -76,6 +85,7 @@ class RemindPickerActivity : AppCompatActivity() {
         const val BODY = "body"
         private val MINUTES = listOf(5, 20, 30, 60)
         private const val MINUTES_IN_HOUR = 60
+        private const val LAST_HOUR_FOR_TONIGHT = 19
         private const val MILLIS_IN_MINUTE = 60_000L
         private const val CARD_PADDING_DP = 20
         private const val CARD_RADIUS_DP = 28

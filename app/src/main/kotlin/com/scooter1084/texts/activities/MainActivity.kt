@@ -10,6 +10,7 @@ import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.markThreadMessagesUnread
 import com.scooter1084.texts.helpers.ChatSwipeCallback
 import com.scooter1084.texts.helpers.ChatSwipes
+import com.scooter1084.texts.helpers.QuietChats
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
 import org.fossify.commons.extensions.notificationManager
@@ -118,6 +119,8 @@ class MainActivity : SimpleActivity() {
     }
 
     private var shownLockedThreads: Set<Long>? = null
+    private val topCards by lazy { TopCards(this, binding.mainTopCards) }
+    private var shownChats: List<Conversation> = emptyList()
     private var chatSwipesAttached = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -151,6 +154,8 @@ class MainActivity : SimpleActivity() {
         }
 
         updateTextColors(binding.mainCoordinator)
+        // the backup reminder and favourites may have changed while away (a backup, a setting)
+        topCards.show(shownChats)
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
         showSearchFilters()
 
@@ -478,6 +483,7 @@ class MainActivity : SimpleActivity() {
             getString(if (pinned) R.string.unpin_conversation else R.string.swipe_pin)
         }
 
+        ChatSwipes.QUIET -> getString(if (chatFlags.isMuted(conversation.threadId)) R.string.swipe_unquiet else R.string.swipe_quiet)
         else -> null
     }
 
@@ -508,6 +514,16 @@ class MainActivity : SimpleActivity() {
                 }
                 refreshConversations()
             }
+
+            ChatSwipes.QUIET -> {
+                val threads = listOf(conversation.threadId)
+                if (chatFlags.isMuted(conversation.threadId)) {
+                    QuietChats.unquiet(this, threads)
+                    getOrCreateConversationsAdapter().updateDrafts()
+                } else {
+                    QuietChats.pick(this, threads) { getOrCreateConversationsAdapter().updateDrafts() }
+                }
+            }
         }
     }
 
@@ -535,6 +551,9 @@ class MainActivity : SimpleActivity() {
             showOrHideProgress(false)
             showOrHidePlaceholder(conversations.isEmpty())
         }
+
+        shownChats = sortedConversations
+        topCards.show(sortedConversations)
 
         try {
             getOrCreateConversationsAdapter().apply {

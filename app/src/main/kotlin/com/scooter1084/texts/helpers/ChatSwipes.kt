@@ -20,9 +20,10 @@ class ChatSwipes(context: Context) {
         const val READ = 1
         const val CALL = 2
         const val PIN = 3
+        const val QUIET = 4
 
         /** The order the choices are shown in. */
-        val ALL = listOf(READ, CALL, PIN, NONE)
+        val ALL = listOf(READ, CALL, PIN, QUIET, NONE)
 
         fun valid(action: Int) = if (action in ALL) action else NONE
 
@@ -30,6 +31,7 @@ class ChatSwipes(context: Context) {
             READ -> R.string.swipe_action_read
             CALL -> R.string.swipe_action_call
             PIN -> R.string.swipe_action_pin
+            QUIET -> R.string.swipe_action_quiet
             else -> R.string.swipe_action_nothing
         }
 

@@ -663,7 +663,8 @@ class ThreadAdapter(
             if (actModeCallback.isSelectable) {
                 holder.viewClicked(message)
             } else {
-                activity.launchViewIntent(uri, mimetype, attachment.filename)
+                // full screen, with the chat's other pictures and videos a swipe away
+                com.scooter1084.texts.activities.MediaViewerActivity.open(activity, message.threadId, uri, mimetype, attachment.filename)
             }
         }
         imageView.root.setOnLongClickListener {

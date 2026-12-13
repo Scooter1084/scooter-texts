@@ -69,10 +69,22 @@
                     android:textSize="@dimen/bigger_text_size"
                     android:visibility="gone" />
 
+                <!-- the backup reminder and the favourites row, above the chats -->
+                <LinearLayout
+                    android:id="@+id/main_top_cards"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentTop="true"
+                    android:orientation="vertical"
+                    android:paddingStart="@dimen/activity_margin"
+                    android:paddingEnd="@dimen/activity_margin"
+                    android:visibility="gone" />
+
                 <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
                     android:id="@+id/conversations_fastscroller"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/main_top_cards">
 
                     <org.fossify.commons.views.MyRecyclerView
                         android:id="@+id/conversations_list"

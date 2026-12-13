@@ -189,6 +189,11 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putString("scooter_quick_reactions", value).apply()
 
     /** When a text with a sign-in code arrives, put the code on the clipboard straight away. */
+    /** A row of favourite people as big round photos above the chat list. Off until switched on. */
+    var showFavourites: Boolean
+        get() = prefs.getBoolean("scooter_show_favourites", false)
+        set(value) = prefs.edit().putBoolean("scooter_show_favourites", value).apply()
+
     var autoCopyCodes: Boolean
         get() = prefs.getBoolean("scooter_auto_copy_codes", true)
         set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()

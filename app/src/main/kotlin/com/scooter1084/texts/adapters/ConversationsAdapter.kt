@@ -16,6 +16,7 @@ import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import org.fossify.commons.extensions.toast
 import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.helpers.QuietChats
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.deleteConversation
 import com.scooter1084.texts.extensions.dialNumber
@@ -61,6 +62,9 @@ class ConversationsAdapter(
             findItem(R.id.cab_mark_as_read).isVisible = selectedItems.any { !it.read }
             findItem(R.id.cab_mark_as_unread).isVisible = selectedItems.any { it.read }
             findItem(R.id.cab_archive).isVisible = archiveAvailable
+            val flags = activity.chatFlags
+            findItem(R.id.cab_quiet).isVisible = selectedItems.any { !flags.isMuted(it.threadId) }
+            findItem(R.id.cab_unquiet).isVisible = selectedItems.all { flags.isMuted(it.threadId) }
             checkPinBtnVisibility(this)
         }
     }
@@ -85,6 +89,19 @@ class ConversationsAdapter(
             R.id.cab_mark_as_read -> markAsRead()
             R.id.cab_mark_as_unread -> markAsUnread()
             R.id.cab_mark_spam -> moveToSpam()
+            R.id.cab_quiet -> {
+                val threads = selectedItems.map { it.threadId }
+                QuietChats.pick(activity, threads) {
+                    finishActMode()
+                    updateDrafts()
+                }
+            }
+
+            R.id.cab_unquiet -> {
+                QuietChats.unquiet(activity, selectedItems.map { it.threadId })
+                finishActMode()
+                updateDrafts()
+            }
             R.id.cab_pin_conversation -> pinConversation(true)
             R.id.cab_unpin_conversation -> pinConversation(false)
             R.id.cab_select_all -> selectAll()

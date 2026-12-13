@@ -182,6 +182,19 @@
             android:parentActivityName=".activities.ThreadActivity" />
 
         <activity
+            android:name=".activities.StorageSaverActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/storage_saver"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.MediaViewerActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
+        <activity
             android:name=".activities.ChatGalleryActivity"
             android:configChanges="orientation"
             android:exported="false"

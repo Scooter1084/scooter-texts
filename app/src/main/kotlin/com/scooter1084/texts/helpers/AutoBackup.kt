@@ -109,6 +109,29 @@ class AutoBackup(private val context: Context) {
         return true
     }
 
+    /**
+     * The words for the chat list's backup reminder, or null when none is needed: a backup worked in
+     * the last week, one is running, or "Later" was tapped in the last few days.
+     */
+    fun reminder(): String? {
+        if (running) return null
+        val now = System.currentTimeMillis()
+        if (now < prefs.getLong(KEY_SNOOZED_UNTIL, 0L)) return null
+        val last = lastBackupAt
+        val days = TimeUnit.MILLISECONDS.toDays(now - last)
+        return when {
+            lastFailed -> context.getString(com.scooter1084.texts.R.string.backup_reminder_failed)
+            last == 0L -> context.getString(com.scooter1084.texts.R.string.backup_reminder_never)
+            days >= REMIND_AFTER_DAYS -> context.resources.getQuantityString(com.scooter1084.texts.R.plurals.backup_reminder_days, days.toInt(), days.toInt())
+            else -> null
+        }
+    }
+
+    /** "Later": no reminder for a few days. */
+    fun snoozeReminder() {
+        prefs.edit().putLong(KEY_SNOOZED_UNTIL, System.currentTimeMillis() + TimeUnit.DAYS.toMillis(SNOOZE_DAYS)).apply()
+    }
+
     /** Why the last backup didn't work, in plain words, or null. */
     val lastProblem: String? get() = prefs.getString(KEY_PROBLEM, null)
 
@@ -188,6 +211,9 @@ class AutoBackup(private val context: Context) {
         private const val KEY_LAST = "last"
         private const val KEY_LAST_FAILED = "last_failed"
         private const val KEY_PROBLEM = "problem"
+        private const val KEY_SNOOZED_UNTIL = "reminder_snoozed_until"
+        private const val REMIND_AFTER_DAYS = 8L
+        private const val SNOOZE_DAYS = 3L
         private val LOCK = Any()
 
         /** True while a backup is being saved, so the screen can show it even after you come back to it. */

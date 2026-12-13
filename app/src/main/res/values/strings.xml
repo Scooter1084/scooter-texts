@@ -403,8 +403,18 @@
     <string name="saved_looks_tap">Tap a saved look to use it here.</string>
     <string name="look_used">Using “%s”</string>
     <string name="chat_look_more">More</string>
-    <string name="copy_look_to_chat">Copy this look to another chat</string>
+    <string name="copy_look_to_chat">👥  Use this look for other chats</string>
     <string name="copy_look_to_chat_detail">Colors, shape and text. Their picture stays.</string>
+    <string name="copy_look_pick">Who should get this look?</string>
+    <string name="copy_look_pick_none">Tap the people first</string>
+    <plurals name="copy_look_button">
+        <item quantity="one">Use it for %d chat</item>
+        <item quantity="other">Use it for %d chats</item>
+    </plurals>
+    <plurals name="look_copied_many">
+        <item quantity="one">Look copied to %d chat</item>
+        <item quantity="other">Look copied to %d chats</item>
+    </plurals>
     <string name="look_copied">Look copied to %s</string>
     <string name="no_other_chats">There are no other chats yet</string>
     <string name="reset_look_all_confirm">Go back to the app\'s own look for every chat?</string>
@@ -606,10 +616,15 @@
     <string name="remind_me_short">Remind me</string>
     <string name="remind_me_when">Remind me about this text…</string>
     <string name="remind_in_minutes">In %d minutes</string>
+    <string name="remind_tonight">Tonight at 8 PM</string>
     <string name="hidden_chat_sender">Someone</string>
 
     <!-- mute a chat -->
     <string name="mute_chat">Mute this chat</string>
+    <string name="quiet_for_a_while">Quiet for a while</string>
+    <string name="swipe_action_quiet">Quiet for a while</string>
+    <string name="swipe_quiet">Quiet</string>
+    <string name="swipe_unquiet">Notifications on</string>
     <string name="unmute_chat">Unmute this chat</string>
     <string name="mute_title">No notifications from this chat for…</string>
     <string name="mute_1_hour">1 hour</string>
@@ -669,6 +684,51 @@
     <string name="weekly_backup_password_saved">Password saved</string>
     <string name="weekly_backup_now">Back up now</string>
     <string name="weekly_backup_running">Backing up…</string>
+    <!-- the cards above the chat list -->
+    <string name="backup_reminder_title">💾 Time for a backup</string>
+    <string name="backup_reminder_failed">The last backup didn\'t work, so your texts aren\'t saved anywhere else right now.</string>
+    <string name="backup_reminder_never">Your texts haven\'t been backed up yet. It only takes a minute to set up.</string>
+    <plurals name="backup_reminder_days">
+        <item quantity="one">Your last backup was %d day ago.</item>
+        <item quantity="other">Your last backup was %d days ago.</item>
+    </plurals>
+    <string name="backup_reminder_later">Later</string>
+    <string name="backup_reminder_go">Back up</string>
+    <string name="favourites_row">Favourites row</string>
+    <string name="favourites_row_detail">Your pinned chats and the people you text most, as big round photos above your chats</string>
+    <string name="favourite_open">Open the chat with %s</string>
+    <!-- Storage saver -->
+    <string name="storage_saver">Storage saver</string>
+    <string name="storage_saver_detail">See which chats\' pictures and videos take the most room, and clear out old ones</string>
+    <string name="storage_saver_looking">Measuring your pictures and videos…</string>
+    <string name="storage_saver_measured">%,d measured so far</string>
+    <string name="storage_saver_nothing">No pictures or videos in your texts yet.</string>
+    <string name="storage_saver_total">Pictures and videos in your texts take %s on your phone.</string>
+    <string name="storage_saver_biggest">Biggest chats</string>
+    <string name="storage_saver_counts">%1$,d pictures, %2$,d videos</string>
+    <string name="storage_saver_unknown_chat">A chat</string>
+    <string name="storage_saver_note">Tap a chat to clear out its old pictures and videos. The texts always stay. Make a backup first if you might want them later.</string>
+    <string name="storage_saver_pick_age">Remove %s\'s pictures and videos older than…</string>
+    <string name="storage_saver_older_than">%1$s (%2$s)</string>
+    <string name="storage_saver_none_that_old">Nothing that old in this chat</string>
+    <string name="storage_saver_confirm">Remove %1$d pictures and videos older than %2$s from %3$s? That frees about %4$s. The texts stay, but these can\'t be brought back unless they are in a backup.</string>
+    <string name="storage_saver_remove">Remove</string>
+    <string name="storage_saver_removed">Removed %d pictures and videos</string>
+    <plurals name="storage_saver_years">
+        <item quantity="one">%d year</item>
+        <item quantity="other">%d years</item>
+    </plurals>
+    <plurals name="storage_saver_months">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <!-- full-screen pictures and videos -->
+    <string name="media_close">Close</string>
+    <string name="media_open_with">Open in…</string>
+    <string name="media_counter">%1$d of %2$d</string>
+    <string name="media_picture">Picture</string>
+    <string name="media_video">Video</string>
+    <string name="media_play">Play video</string>
     <string name="weekly_backup_running_count">%,d texts saved…</string>
     <string name="weekly_backup_running_detail">Texts with lots of photos and videos take a while. You can leave this screen; it keeps going.</string>
     <string name="weekly_backup_failed_because">The last backup didn\'t work: %s.</string>

@@ -31,6 +31,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivityChatLookBinding
 import com.scooter1084.texts.dialogs.RenameConversationDialog
+import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.launchChatLook
@@ -201,6 +202,8 @@ class ChatLookActivity : SimpleActivity() {
             val theme = allThemes[it]
             save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background))
         }
+        // right under the themes, so a look you like is easy to share with other chats
+        ui.row(themes, getString(R.string.copy_look_to_chat), getString(R.string.copy_look_to_chat_detail)) { copyLookToChat() }
 
         val bubbles = ui.card(holder, getString(R.string.chat_look_bubbles))
         ui.row(bubbles, getString(R.string.sent_bubble_color))
@@ -286,7 +289,6 @@ class ChatLookActivity : SimpleActivity() {
         }
 
         val share = ui.card(holder, getString(R.string.chat_look_more))
-        ui.row(share, getString(R.string.copy_look_to_chat), getString(R.string.copy_look_to_chat_detail)) { copyLookToChat() }
         if (isForAllChats) {
             if (!own.isEmpty()) {
                 ui.row(share, getString(R.string.reset_chat_look_all)) {
@@ -544,7 +546,10 @@ class ChatLookActivity : SimpleActivity() {
     private fun copyLookToChat() {
         ensureBackgroundThread {
             val chats = try {
-                conversationsDB.getNonArchived().filter { it.threadId != threadId }.sortedByDescending { it.date }
+                val keptOut = chatFlags.spamThreads + chatFlags.hiddenThreads
+                conversationsDB.getNonArchived()
+                    .filter { it.threadId != threadId && it.threadId !in keptOut }
+                    .sortedByDescending { it.date }
             } catch (_: Exception) {
                 emptyList()
             }
@@ -554,11 +559,23 @@ class ChatLookActivity : SimpleActivity() {
                     toast(R.string.no_other_chats)
                     return@runOnUiThread
                 }
-                PillSheet.pickRow(this, getString(R.string.copy_look_to_chat), chats.map { it.title }) { picked ->
-                    val target = chats[picked]
-                    val look = shownLook.copy(chatPhoto = chatLooks.lookFor(target.threadId).chatPhoto)
-                    chatLooks.setLookFor(target.threadId, look)
-                    toast(getString(R.string.look_copied, target.title))
+                PillSheet.pickMany(
+                    this,
+                    getString(R.string.copy_look_pick),
+                    chats.map { it.title },
+                    button = { count ->
+                        if (count == 0) getString(R.string.copy_look_pick_none)
+                        else resources.getQuantityString(R.plurals.copy_look_button, count, count)
+                    },
+                ) { picked ->
+                    picked.map { chats[it] }.forEach { target ->
+                        val look = shownLook.copy(chatPhoto = chatLooks.lookFor(target.threadId).chatPhoto)
+                        chatLooks.setLookFor(target.threadId, look)
+                    }
+                    toast(
+                        if (picked.size == 1) getString(R.string.look_copied, chats[picked.first()].title)
+                        else resources.getQuantityString(R.plurals.look_copied_many, picked.size, picked.size)
+                    )
                 }
             }
         }

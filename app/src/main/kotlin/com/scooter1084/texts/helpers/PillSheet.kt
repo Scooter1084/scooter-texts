@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -68,6 +69,41 @@ object PillSheet {
     }
 
     private const val TICK = "✓"
+
+    /**
+     * A sheet to tick several rows, then one big button. [button] gives its words for how many are
+     * ticked; it does nothing while none are.
+     */
+    fun pickMany(activity: Activity, title: String, labels: List<String>, button: (Int) -> String, onDone: (List<Int>) -> Unit) {
+        show(activity) { box, ui, close ->
+            val card = ui.card(box, title)
+            val ticked = linkedSetOf<Int>()
+            val go = ui.bigPill(button(0), filled = true)
+            var done = false // a fast double tap copies only once
+            labels.forEachIndexed { index, label ->
+                lateinit var row: View
+                row = ui.row(card, label, value = " ", arrow = false) {
+                    if (!ticked.add(index)) ticked.remove(index)
+                    val on = index in ticked
+                    row.isSelected = on
+                    row.contentDescription = if (on) activity.getString(R.string.pill_chosen, label) else label
+                    (row as? ViewGroup)?.let { group ->
+                        (0 until group.childCount).map(group::getChildAt).lastOrNull { it is android.widget.TextView }
+                            ?.let { (it as android.widget.TextView).text = if (on) TICK else " " }
+                    }
+                    go.text = button(ticked.size)
+                }
+            }
+            go.setOnClickListener {
+                if (ticked.isEmpty() || done) return@setOnClickListener
+                done = true
+                close()
+                onDone(ticked.toList())
+            }
+            val gap = (GAP_DP * activity.resources.displayMetrics.density).toInt()
+            box.addView(go, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+        }
+    }
 
     /** Two big pills side by side, the main one filled in. */
     fun twoButtons(box: LinearLayout, ui: PillUi, main: String, other: String, onMain: () -> Unit, onOther: () -> Unit) {

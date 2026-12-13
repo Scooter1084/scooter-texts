@@ -2396,17 +2396,8 @@ open class ThreadActivity : SimpleActivity() {
 
     /** Mute: this chat's texts still arrive, but without a notification, for as long as picked. */
     private fun pickMuteTime() {
-        val now = System.currentTimeMillis()
-        val times = listOf(
-            R.string.mute_1_hour to now + 60 * MILLIS_IN_MINUTE,
-            R.string.mute_8_hours to now + 8 * 60 * MILLIS_IN_MINUTE,
-            R.string.mute_until_tomorrow to tomorrowMorning(),
-            R.string.mute_for_good to ChatFlags.MUTED_FOR_GOOD,
-        )
-        pillSheet(getString(R.string.mute_title), times.map { getString(it.first) }) { index ->
-            chatFlags.setMuted(threadId, times[index].second)
+        com.scooter1084.texts.helpers.QuietChats.pick(this, listOf(threadId)) {
             cancelChatNotification()
-            toast(R.string.chat_muted)
             refreshMenuItems()
         }
     }

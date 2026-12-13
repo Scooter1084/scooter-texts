@@ -1,0 +1,333 @@
+package com.scooter1084.texts.activities
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.MediaController
+import android.widget.TextView
+import android.widget.VideoView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
+import org.fossify.commons.helpers.ensureBackgroundThread
+import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.isImageMimeType
+import com.scooter1084.texts.extensions.isVideoMimeType
+import com.scooter1084.texts.extensions.launchViewIntent
+import com.scooter1084.texts.helpers.ChatFlags
+
+/**
+ * A chat's pictures and videos, full screen. Swipe sideways for the others in the same chat
+ * (oldest on the left, newest on the right); pinch or double-tap a picture to zoom.
+ */
+class MediaViewerActivity : AppCompatActivity() {
+    private class Item(val uri: Uri, val mimetype: String, val filename: String) {
+        val isVideo get() = mimetype.isVideoMimeType()
+    }
+
+    private lateinit var list: RecyclerView
+    private lateinit var counter: TextView
+    private var items: List<Item> = emptyList()
+    private var playing: VideoView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val threadId = intent.getLongExtra(EXTRA_THREAD, 0L)
+        val start = intent.getStringExtra(EXTRA_URI)
+        // a locked chat's photos stay out of screenshots and the recent-apps picture
+        if (ChatFlags(applicationContext).isLocked(threadId)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        list = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MediaViewerActivity, RecyclerView.HORIZONTAL, false)
+            PagerSnapHelper().attachToRecyclerView(this)
+        }
+        root.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val bar = FrameLayout(this)
+        val close = pill(getString(R.string.media_close)) { finish() }
+        val open = pill(getString(R.string.media_open_with)) { current()?.let { launchViewIntent(it.uri, it.mimetype, it.filename) } }
+        counter = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = COUNTER_SP
+            setShadowLayer(SHADOW, 0f, 0f, Color.BLACK)
+        }
+        bar.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+        bar.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        bar.addView(open, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        val margin = dp(MARGIN_DP)
+        ViewCompat.setOnApplyWindowInsetsListener(bar) { view, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top
+            view.setPadding(margin, top + margin, margin, margin)
+            insets
+        }
+        setContentView(root)
+
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    stopVideo()
+                    showCounter()
+                }
+            }
+        })
+
+        ensureBackgroundThread {
+            val found = try {
+                getMessages(threadId, includeScheduledMessages = false, limit = MESSAGE_LIMIT)
+                    .sortedBy { it.date }
+                    .flatMap { message -> message.attachment?.attachments.orEmpty() }
+                    .filter { it.mimetype.isImageMimeType() || it.mimetype.isVideoMimeType() }
+                    .map { Item(it.getUri(), it.mimetype, it.filename) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            runOnUiThread { show(found, start) }
+        }
+    }
+
+    private fun show(found: List<Item>, start: String?) {
+        if (isDestroyed || isFinishing) return
+        // the one tapped is always there, even if the chat's list could not be read
+        items = found.ifEmpty {
+            val uri = start?.let(Uri::parse) ?: return finish()
+            listOf(Item(uri, intent.getStringExtra(EXTRA_MIME).orEmpty(), intent.getStringExtra(EXTRA_NAME).orEmpty()))
+        }
+        list.adapter = Pages()
+        val index = items.indexOfFirst { it.uri.toString() == start }.coerceAtLeast(0)
+        list.scrollToPosition(index)
+        list.post { showCounter() }
+    }
+
+    private fun currentIndex(): Int =
+        (list.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition()
+            .takeIf { it != RecyclerView.NO_POSITION }
+            ?: (list.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
+
+    private fun current(): Item? = items.getOrNull(currentIndex())
+
+    private fun showCounter() {
+        val index = currentIndex()
+        counter.text = if (index < 0 || items.size < 2) "" else getString(R.string.media_counter, index + 1, items.size)
+    }
+
+    private fun stopVideo() {
+        playing?.stopPlayback()
+        playing = null
+        list.adapter?.notifyDataSetChanged()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        playing?.pause()
+    }
+
+    private fun pill(text: String, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        textSize = PILL_SP
+        val padH = dp(PILL_PAD_H_DP)
+        val padV = dp(PILL_PAD_V_DP)
+        setPadding(padH, padV, padH, padV)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(PILL_PAD_H_DP * 2).toFloat()
+            setColor(PILL_COLOR)
+        }
+        contentDescription = text
+        setOnClickListener { onClick() }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private inner class Pages : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = items.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val page = FrameLayout(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            return object : RecyclerView.ViewHolder(page) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val page = holder.itemView as FrameLayout
+            page.removeAllViews()
+            val item = items[position]
+            val picture = ZoomImageView(page.context)
+            page.addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            Glide.with(this@MediaViewerActivity).load(item.uri).fitCenter().into(picture)
+            picture.contentDescription = getString(if (item.isVideo) R.string.media_video else R.string.media_picture)
+            if (item.isVideo) {
+                picture.zoomable = false
+                val play = TextView(page.context).apply {
+                    text = "▶"
+                    textSize = PLAY_SP
+                    setTextColor(Color.WHITE)
+                    setShadowLayer(SHADOW, 0f, 0f, Color.BLACK)
+                    contentDescription = getString(R.string.media_play)
+                }
+                page.addView(play, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                val start = View.OnClickListener { playVideo(page, item) }
+                play.setOnClickListener(start)
+                picture.setOnClickListener(start)
+            }
+        }
+    }
+
+    private fun playVideo(page: FrameLayout, item: Item) {
+        playing?.stopPlayback()
+        page.removeAllViews()
+        val video = VideoView(this)
+        page.addView(video, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val controls = MediaController(this)
+        controls.setAnchorView(video)
+        video.setMediaController(controls)
+        video.setVideoURI(item.uri)
+        video.setOnPreparedListener { it.start(); controls.show() }
+        video.setOnErrorListener { _, _, _ ->
+            launchViewIntent(item.uri, item.mimetype, item.filename)
+            true
+        }
+        playing = video
+    }
+
+    companion object {
+        private const val EXTRA_THREAD = "thread"
+        private const val EXTRA_URI = "uri"
+        private const val EXTRA_MIME = "mime"
+        private const val EXTRA_NAME = "name"
+        private const val MESSAGE_LIMIT = 5000
+        private const val COUNTER_SP = 16f
+        private const val PILL_SP = 15f
+        private const val PLAY_SP = 64f
+        private const val SHADOW = 6f
+        private const val MARGIN_DP = 12
+        private const val PILL_PAD_H_DP = 16
+        private const val PILL_PAD_V_DP = 8
+        private const val PILL_COLOR = 0x99000000.toInt()
+
+        fun open(context: Context, threadId: Long, uri: Uri, mimetype: String, filename: String) {
+            context.startActivity(
+                Intent(context, MediaViewerActivity::class.java)
+                    .putExtra(EXTRA_THREAD, threadId)
+                    .putExtra(EXTRA_URI, uri.toString())
+                    .putExtra(EXTRA_MIME, mimetype)
+                    .putExtra(EXTRA_NAME, filename)
+            )
+        }
+    }
+}
+
+/** A picture you can pinch or double-tap to zoom and drag around; swiping sideways still moves on when not zoomed. */
+@SuppressLint("ClickableViewAccessibility")
+class ZoomImageView(context: Context) : androidx.appcompat.widget.AppCompatImageView(context) {
+    var zoomable = true
+    private val drawMatrix = Matrix()
+    private var scale = 1f
+    private var dx = 0f
+    private var dy = 0f
+
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            zoomBy(detector.scaleFactor, detector.focusX, detector.focusY)
+            return true
+        }
+    })
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (scale > 1f) reset() else zoomBy(DOUBLE_TAP_ZOOM, e.x, e.y)
+            return true
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            if (scale <= 1f) return false
+            dx -= distanceX
+            dy -= distanceY
+            apply()
+            return true
+        }
+
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean = performClick()
+    })
+
+    init {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setOnTouchListener { _, event ->
+            if (!zoomable) return@setOnTouchListener false
+            scaler.onTouchEvent(event)
+            gestures.onTouchEvent(event)
+            // while zoomed in, sideways drags move the picture instead of going to the next one
+            parent?.requestDisallowInterceptTouchEvent(scale > 1f || event.pointerCount > 1)
+            true
+        }
+    }
+
+    private fun zoomBy(factor: Float, focusX: Float, focusY: Float) {
+        val newScale = (scale * factor).coerceIn(1f, MAX_ZOOM)
+        val applied = newScale / scale
+        dx = focusX - (focusX - dx) * applied
+        dy = focusY - (focusY - dy) * applied
+        scale = newScale
+        if (scale <= 1f) reset() else apply()
+    }
+
+    private fun reset() {
+        scale = 1f
+        dx = 0f
+        dy = 0f
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        imageMatrix = Matrix()
+    }
+
+    private fun apply() {
+        val picture = drawable ?: return
+        // start from how the picture fits the screen, then zoom and move it
+        val fit = Matrix().apply {
+            setRectToRect(
+                RectF(0f, 0f, picture.intrinsicWidth.toFloat(), picture.intrinsicHeight.toFloat()),
+                RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                Matrix.ScaleToFit.CENTER,
+            )
+        }
+        // keep the picture from being dragged off the screen
+        val shown = RectF(0f, 0f, picture.intrinsicWidth.toFloat(), picture.intrinsicHeight.toFloat())
+        fit.mapRect(shown)
+        dx = keepOnScreen(dx, shown.left * scale, shown.right * scale, width.toFloat())
+        dy = keepOnScreen(dy, shown.top * scale, shown.bottom * scale, height.toFloat())
+        drawMatrix.set(fit)
+        drawMatrix.postScale(scale, scale)
+        drawMatrix.postTranslate(dx, dy)
+        scaleType = ImageView.ScaleType.MATRIX
+        imageMatrix = drawMatrix
+    }
+
+    /** Bigger than the screen: no gap at either edge. Smaller: kept in the middle. */
+    private fun keepOnScreen(shift: Float, start: Float, end: Float, size: Float): Float =
+        if (end - start <= size) (size - start - end) / 2 else shift.coerceIn(size - end, -start)
+
+    private companion object {
+        const val MAX_ZOOM = 5f
+        const val DOUBLE_TAP_ZOOM = 2.5f
+    }
+}

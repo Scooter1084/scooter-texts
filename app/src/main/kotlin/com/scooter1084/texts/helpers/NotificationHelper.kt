@@ -253,6 +253,9 @@ class NotificationHelper(private val context: Context) {
             // the private banner: no conversation shortcut, which would show the name and picture
             val earlier = getOldMessages(notificationId)
             if (earlier.isNotEmpty()) history[notificationId] = earlier
+            // the private version stays on the phone; the watch gets the whole text a few seconds
+            // later, when the full version replaces it (and buzzes there then)
+            builder.setLocalOnly(true)
             notificationManager.notify(notificationId, builder.build())
             // Android wakes the app for this even if it was paused or closed meanwhile
             FullTextJob.schedule(context, BANNER_MILLIS, messageId, isMms, address, body, threadId, sender)

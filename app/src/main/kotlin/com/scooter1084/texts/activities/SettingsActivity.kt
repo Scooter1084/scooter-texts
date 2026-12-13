@@ -248,6 +248,7 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.swipes), getString(R.string.swipes_detail)) {
                     startActivity(Intent(this, SwipesActivity::class.java))
                 }
+                onOff(card, R.string.favourites_row, R.string.favourites_row_detail, config.showFavourites) { config.showFavourites = it }
                 ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
                     startActivity(Intent(this, WatchActivity::class.java))
                 }
@@ -285,6 +286,9 @@ class SettingsActivity : SimpleActivity() {
                 onOff(card, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
                 ui.row(card, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
                     startActivity(Intent(this, CleanUpActivity::class.java))
+                }
+                ui.row(card, getString(R.string.storage_saver), getString(R.string.storage_saver_detail)) {
+                    startActivity(Intent(this, StorageSaverActivity::class.java))
                 }
                 if (config.useRecycleBin) {
                     val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()

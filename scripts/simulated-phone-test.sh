@@ -109,9 +109,9 @@ long_press() {
 # Settings opens on a home page of big pills; each setting lives on one of their pages.
 settings_page_of() {
     case "$1" in
-        "Clean up texts"|"Weekly backup") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
+        "Clean up texts"|"Weekly backup"|"Storage saver") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
-        "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
+        "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply"|"Favourites row") echo "Handy extras\"" ;;
         "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
         *) echo "" ;;
     esac
@@ -305,6 +305,17 @@ log "Receiving a text from $FRIEND"
 adb emu sms send "$FRIEND" "$INCOMING" || fail "could not inject the incoming text"
 if wait_for "$INCOMING" 45; then pass "incoming text shows in the conversation list"; else fail "incoming text did not show up"; fi
 snap "main-screen-with-incoming"
+# a new phone has never been backed up: a friendly card says so, and Later puts it away for a few days
+if screen_has "Time for a backup"; then
+    pass "the chat list reminds about a backup that never happened"
+    if tap 'text="Later"' && sleep 2 && dump_ui "$OUT/current.xml" && ! screen_has "Time for a backup"; then
+        pass "Later puts the backup reminder away"
+    else
+        fail "Later did not put the backup reminder away"
+    fi
+else
+    fail "the chat list shows no backup reminder on a phone that was never backed up"
+fi
 check_no_freeze_or_crash "after receiving"
 
 # ---------------------------------------------------------------- 3. opens the conversation
@@ -1243,6 +1254,12 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
         else
             pass "with Who only, the pop-up does not show the text"
         fi
+        # the private version stays on the phone; the watch gets the full one a few seconds later
+        if grep -q "flags=[A-Z_|]*LOCAL_ONLY" "$OUT/notifications-private.txt"; then
+            pass "the private pop-up is kept off the watch"
+        else
+            fail "the private pop-up is not marked phone-only (see notifications-private.txt)"
+        fi
         if wait_for_notification "Private banner words" 30; then
             pass "a few seconds later the pull-down shows the whole text"
         else
@@ -1415,8 +1432,8 @@ if wait_for "Button check" 10; then
     else
         fail "the notification is missing Reply, Mark as read or Remind me"
     fi
-    if tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && screen_has 'text="In 20 minutes"' && screen_has 'text="In 30 minutes"' && tap 'text="In 1 hour"'; then
-        pass "Remind me offers 5, 20 and 30 minutes and 1 hour"
+    if tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && screen_has 'text="In 20 minutes"' && screen_has 'text="In 30 minutes"' && screen_has 'text="Tomorrow at 8 AM"' && tap 'text="In 1 hour"'; then
+        pass "Remind me offers 5, 20 and 30 minutes, 1 hour and tomorrow morning"
         sleep 3
         close_shade
         if notifications_show "Button check"; then
@@ -1487,6 +1504,72 @@ if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8
 else
     fail "could not mute the chat"
 fi
+
+log "Checking quiet from the chat list, favourites, copy look and Storage saver"
+# long-press a chat on the chat list: Quiet for a while
+if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && tap 'content-desc="More options"' && wait_for 'text="Quiet for a while"' 8 && tap 'text="Quiet for a while"' && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
+    sleep 2
+    go_to_chat_list || true
+    wait_for "${VISITOR}\"" 15 || true
+    if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a chat can be quieted from the chat list"; else fail "quieting from the chat list left no bell mark"; fi
+    snap "quieted-from-list"
+    if long_press "${VISITOR}\"" && sleep 2 && tap 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
+        pass "a quieted chat can be switched back on from the chat list"
+    else
+        fail "could not switch notifications back on from the chat list"
+        adb shell input keyevent KEYCODE_BACK
+    fi
+else
+    snap "quiet-from-list"
+    fail "could not quiet a chat from the chat list"
+    adb shell input keyevent KEYCODE_BACK
+fi
+
+# Settings > Handy extras > Favourites row: big round photos above the chats
+if open_setting "Favourites row"; then
+    sleep 1
+    if go_to_chat_list && wait_for 'Open the chat with' 10; then
+        pass "the favourites row shows people above the chats"
+        snap "favourites-row"
+        if tap 'content-desc="Open the chat with' && wait_for "$PKG:id/thread_type_message" 15; then
+            pass "tapping a favourite opens their chat"
+        else
+            fail "tapping a favourite did not open the chat"
+        fi
+    else
+        fail "the favourites row did not show"
+    fi
+    open_setting "Favourites row" || true
+else
+    fail "could not find Favourites row in Settings"
+fi
+
+# Chat look: a look can go to several chats at once
+if open_visitor_chat && chat_menu "Chat look" && wait_for "One-tap themes" 15; then
+    # the row sits right under the themes; bring it up into view
+    adb shell input swipe 540 1700 540 1100 300
+    sleep 1
+    dump_ui "$OUT/current.xml" || true
+    if tap "Use this look for other chats" && wait_for "Who should get this look?" 8; then
+        pass "Chat look offers to use the look for other chats"
+        adb shell input keyevent KEYCODE_BACK
+    else
+        fail "Use this look for other chats did not open"
+    fi
+    adb shell input keyevent KEYCODE_BACK
+else
+    fail "Chat look has no Use this look for other chats"
+fi
+
+# Settings > Archive and bin > Storage saver: measures the pictures and videos (none on the simulator)
+if open_setting "Storage saver" && wait_for "No pictures or videos in your texts yet" 30; then
+    pass "Storage saver opens and measures"
+    snap "storage-saver"
+else
+    snap "storage-saver"
+    fail "Storage saver did not open or never finished measuring"
+fi
+go_to_chat_list || true
 
 log "Checking remind if no reply"
 if open_visitor_chat && chat_menu "Remind me if no reply" && wait_for 'text="In 1 hour"' 8 && tap 'text="In 1 hour"'; then
@@ -1772,6 +1855,7 @@ if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Secur
         pass "the security check-up opens"
         snap "security-checkup"
         if screen_has "Scooter Texts is your texting app"; then pass "the check-up shows the texting app check"; else fail "the check-up is missing the texting app check"; fi
+        if screen_has "✅ Scooter Texts is your texting app"; then pass "the check-up sees Scooter Texts is the texting app"; else fail "the check-up says Scooter Texts is not the texting app"; fi
     else
         fail "the security check-up did not show its checks"
     fi
