@@ -1167,7 +1167,7 @@ else
 fi
 
 # Settings > Read it voice: pick another voice and hear the sample
-if open_setting "Read it voice" && wait_for 'text="Try it"' 15; then
+if open_setting "Read it voice" && wait_for 'text="Luna"' 15; then
     pass "the Read it voice screen opens"
     if tap 'text="Luna"'; then
         sleep 25
