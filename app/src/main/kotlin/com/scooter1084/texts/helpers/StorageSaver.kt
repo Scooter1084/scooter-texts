@@ -29,7 +29,10 @@ class StorageSaver(private val context: Context) {
     fun scan(progress: (Int) -> Unit = {}): List<Chat> {
         // which chat and date each picture message belongs to
         val messages = HashMap<Long, Pair<Long, Long>>()
-        context.queryCursor(Mms.CONTENT_URI, arrayOf(Mms._ID, Mms.THREAD_ID, Mms.DATE)) { cursor ->
+        // only received and sent picture messages: never drafts or ones still waiting to go out,
+        // so nothing can later be sent without its picture
+        val boxes = "${Mms.MESSAGE_BOX} IN (${Mms.MESSAGE_BOX_INBOX}, ${Mms.MESSAGE_BOX_SENT})"
+        context.queryCursor(Mms.CONTENT_URI, arrayOf(Mms._ID, Mms.THREAD_ID, Mms.DATE), selection = boxes) { cursor ->
             messages[cursor.getLongValue(Mms._ID)] = cursor.getLongValue(Mms.THREAD_ID) to cursor.getLongValue(Mms.DATE) * MILLIS
         }
         val byChat = HashMap<Long, MutableList<Part>>()

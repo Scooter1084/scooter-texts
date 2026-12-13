@@ -30,8 +30,22 @@ class MessagesReader(private val context: Context) {
      */
     fun forEachMessageToExport(getSms: Boolean, getMms: Boolean, each: (MessagesBackup) -> Unit) {
         val conversationIds = context.getConversationIds()
-        if (getSms) getSmsMessages(conversationIds, each)
-        if (getMms) getMmsMessages(conversationIds, each)
+        // the phone's list reader quietly swallows errors, so a failed write (say, a full phone) is
+        // caught here and passed on: a cut-short backup must never look like a good one
+        var failure: Throwable? = null
+        val safe: (MessagesBackup) -> Unit = { message ->
+            if (failure == null) {
+                try {
+                    each(message)
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
+        }
+        if (getSms) getSmsMessages(conversationIds, safe)
+        failure?.let { throw it }
+        if (getMms) getMmsMessages(conversationIds, safe)
+        failure?.let { throw it }
     }
 
     private fun getSmsMessages(threadIds: List<Long>, each: (MessagesBackup) -> Unit) {

@@ -100,8 +100,10 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
     fun restoreMessages(backup: BackupSource, callback: (ImportResult) -> Unit) {
         ensureBackgroundThread {
+            // a backup that can't be read to the end must never look like a full restore
+            var stoppedEarly = false
+            val extras = mutableListOf<ExtrasBackup>()
             try {
-                val extras = mutableListOf<ExtrasBackup>()
                 // one text at a time, so a backup with lots of photos and videos still fits in memory
                 backup.use { messages -> messages.forEach { original ->
                     val message = if (isUpsideDownCakePlus()) {
@@ -129,17 +131,24 @@ class MessagesImporter(private val activity: SimpleActivity) {
                         messagesFailed++
                     }
                 } }
-
-                messageWriter.fixConversationDates()
-                // nicknames and stars come back once their texts are in place
-                extrasRestored = extras.sumOf { BackupExtras.restore(activity, it) }
-                refreshConversations()
-            } catch (e: Exception) {
-                activity.showErrorToast(e)
+            } catch (e: Throwable) { // also a picture too big for memory, or a damaged file
+                stoppedEarly = true
+                activity.showErrorToast(e.toString())
+            } finally {
+                try {
+                    messageWriter.fixConversationDates()
+                    // nicknames and stars come back once their texts are in place
+                    extrasRestored = extras.sumOf { BackupExtras.restore(activity, it) }
+                    refreshConversations()
+                } catch (e: Exception) {
+                    activity.showErrorToast(e)
+                }
             }
 
             callback.invoke(
                 when {
+                    stoppedEarly && messagesImported > 0 -> ImportResult.IMPORT_PARTIAL
+                    stoppedEarly -> ImportResult.IMPORT_FAIL
                     messagesImported == 0 && messagesFailed == 0 && extrasRestored > 0 -> ImportResult.IMPORT_OK
                     messagesImported == 0 && messagesFailed == 0 -> ImportResult.IMPORT_NOTHING_NEW
                     messagesFailed > 0 && messagesImported > 0 -> ImportResult.IMPORT_PARTIAL

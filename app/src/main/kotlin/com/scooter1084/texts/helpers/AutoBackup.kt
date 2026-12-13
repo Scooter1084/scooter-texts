@@ -161,8 +161,10 @@ class AutoBackup(private val context: Context) {
                             if (output == null) {
                                 problem = "the folder wouldn't open for saving"
                             } else {
-                                BackupCrypto.encrypt(output.buffered(), password).buffered().use { stream ->
-                                    BackupWriter.write(context, stream) { savedSoFar = it }
+                                output.use {
+                                    BackupCrypto.encrypt(it.buffered(), password).buffered().use { stream ->
+                                        BackupWriter.write(context, stream) { count -> savedSoFar = count }
+                                    }
                                 }
                                 saved = true
                             }
