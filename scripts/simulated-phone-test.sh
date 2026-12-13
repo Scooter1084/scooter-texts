@@ -1527,6 +1527,20 @@ else
     adb shell input keyevent KEYCODE_BACK
 fi
 
+# Unread only: pills above the chat list show just the chats with unread texts
+if go_to_chat_list && wait_for 'text="All chats"' 15 && tap 'text="Unread only' && sleep 2 && wait_for 'text="All chats"' 8 && grep -E -q 'Unread only[^"]*, chosen"' "$OUT/current.xml"; then
+    pass "the chat list can show unread chats only"
+    snap "unread-only"
+    if tap 'text="All chats"' && wait_for 'All chats, chosen"' 8 && wait_for "${VISITOR}\"" 15; then
+        pass "All chats brings every chat back"
+    else
+        fail "All chats did not bring the chats back"
+    fi
+else
+    snap "unread-only"
+    fail "could not switch the chat list to Unread only"
+fi
+
 # Settings > Chat list > Favourites row: big round photos along the bottom
 if open_setting "Favourites row"; then
     sleep 1

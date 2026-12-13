@@ -119,7 +119,12 @@ class MainActivity : SimpleActivity() {
     }
 
     private var shownLockedThreads: Set<Long>? = null
-    private val topCards by lazy { TopCards(this, binding.mainTopCards, binding.mainFavourites, binding.conversationsList, binding.conversationsFab) }
+    private val topCards by lazy {
+        TopCards(this, binding.mainTopCards, binding.mainFavourites, binding.conversationsList, binding.conversationsFab).also {
+            it.onFilterChanged = { setupConversations(allChats) }
+        }
+    }
+    private var allChats = ArrayList<Conversation>()
     private var shownChats: List<Conversation> = emptyList()
     private var chatSwipesAttached = false
 
@@ -533,6 +538,7 @@ class MainActivity : SimpleActivity() {
         allConversations: ArrayList<Conversation>,
         cached: Boolean = false,
     ) {
+        allChats = allConversations
         // chats in the Spam folder and hidden chats are kept out of the main list
         val spamThreads = chatFlags.spamThreads + chatFlags.hiddenThreads
         val conversations = ArrayList(allConversations.filterNot { it.threadId in spamThreads })
@@ -556,10 +562,13 @@ class MainActivity : SimpleActivity() {
 
         shownChats = sortedConversations
         topCards.show(sortedConversations)
+        // "Unread only" keeps just the chats with unread texts (the favourites still show everyone)
+        val listed = if (topCards.unreadOnly) ArrayList(sortedConversations.filter { !it.read }) else sortedConversations
+        if (topCards.unreadOnly && !(cached && config.appRunCount == 1)) showOrHidePlaceholder(listed.isEmpty())
 
         try {
             getOrCreateConversationsAdapter().apply {
-                updateConversations(sortedConversations) {
+                updateConversations(listed) {
                     // rows moved or went away: the room under the last chat goes to the new last one
                     topCards.listChanged()
                     if (!cached) {
@@ -585,8 +594,10 @@ class MainActivity : SimpleActivity() {
     private fun showOrHidePlaceholder(show: Boolean) {
         binding.conversationsFastscroller.beGoneIf(show)
         binding.noConversationsPlaceholder.beVisibleIf(show)
-        binding.noConversationsPlaceholder.text = getString(R.string.no_conversations_found)
-        binding.noConversationsPlaceholder2.beVisibleIf(show)
+        // with Unread only on and everything read, say so instead of "No chats yet"
+        val allRead = topCards.unreadOnly && shownChats.isNotEmpty()
+        binding.noConversationsPlaceholder.text = getString(if (allRead) R.string.no_unread_chats else R.string.no_conversations_found)
+        binding.noConversationsPlaceholder2.beVisibleIf(show && !allRead)
     }
 
     private fun fadeOutSearch() {

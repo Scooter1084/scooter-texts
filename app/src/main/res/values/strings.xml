@@ -8,6 +8,10 @@
     <string name="add_person">Add person</string>
     <string name="attachment">Attachment</string>
     <string name="no_conversations_found">No chats yet</string>
+    <string name="all_chats">All chats</string>
+    <string name="unread_only">Unread only</string>
+    <string name="unread_only_count">Unread only (%d)</string>
+    <string name="no_unread_chats">All caught up! No unread texts 🎉</string>
     <string name="start_conversation">Start a chat</string>
     <string name="reply">Reply</string>
     <string name="show_character_counter">Show a character counter at writing texts</string>

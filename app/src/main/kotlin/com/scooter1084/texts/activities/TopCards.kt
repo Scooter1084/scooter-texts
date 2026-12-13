@@ -43,6 +43,11 @@ class TopCards(
 ) {
     private val ui = PillUi(activity)
     private var lastChats: List<Conversation> = emptyList()
+
+    /** "Unread only": the chat list shows just the chats with unread texts. Starts on All each time. */
+    var unreadOnly = false
+        private set
+    var onFilterChanged: (() -> Unit)? = null
     private var bottomInset = 0
 
     /** Room at the end of the chat list, so the last chat never hides behind the favourites. */
@@ -84,6 +89,7 @@ class TopCards(
         lastChats = chats
         top.removeAllViews()
         backupReminder()
+        unreadPills(chats)
         top.beVisibleIf(top.childCount > 0)
 
         bottom.removeAllViews()
@@ -109,6 +115,21 @@ class TopCards(
         if (listRoom != height) {
             listRoom = height
             list.invalidateItemDecorations()
+        }
+    }
+
+    /** Two pills above the chats: All chats, or Unread only (with how many). */
+    private fun unreadPills(chats: List<Conversation>) {
+        if (chats.isEmpty()) return
+        val unread = chats.count { !it.read }
+        val unreadLabel = if (unread > 0) activity.getString(R.string.unread_only_count, unread) else activity.getString(R.string.unread_only)
+        ui.choices(top, listOf(activity.getString(R.string.all_chats), unreadLabel), if (unreadOnly) 1 else 0) {
+            val on = it == 1
+            if (on == unreadOnly) return@choices
+            unreadOnly = on
+            show(lastChats)
+            onFilterChanged?.invoke()
+            list.scrollToPosition(0)
         }
     }
 
