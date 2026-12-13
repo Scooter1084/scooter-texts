@@ -27,6 +27,9 @@ import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.models.Message
 
+/** How big the notification's copy of a received picture is, at most, on its longest side. */
+private const val NOTIFICATION_PICTURE_PX = 1080
+
 class MmsReceiver : MmsReceivedReceiver() {
 
     override fun isAddressBlocked(context: Context, address: String): Boolean {
