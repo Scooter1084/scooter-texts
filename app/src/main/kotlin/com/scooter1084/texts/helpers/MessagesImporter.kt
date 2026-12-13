@@ -3,8 +3,6 @@ package com.scooter1084.texts.helpers
 import android.net.Uri
 import android.util.Xml
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -53,44 +51,20 @@ class MessagesImporter(private val activity: SimpleActivity) {
         }
     }
 
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun importJson(uri: Uri, password: String? = null) {
         try {
-            val deserializedList =
-                activity.contentResolver.openInputStream(uri)!!.buffered().use { inputStream ->
-                    if (BackupCrypto.isEncrypted(inputStream)) {
-                        if (password == null) {
-                            askForPassword(uri)
-                            return
-                        }
-                        BackupCrypto.decrypt(inputStream, password).buffered().use {
-                            Json.decodeFromStream<List<MessagesBackup>>(it)
-                        }
-                    } else {
-                        Json.decodeFromStream<List<MessagesBackup>>(inputStream)
-                    }
-                }
-
-            if (deserializedList.isEmpty()) {
+            val isEncrypted = activity.contentResolver.openInputStream(uri)!!.buffered().use { BackupCrypto.isEncrypted(it) }
+            if (isEncrypted && password == null) {
+                askForPassword(uri)
+                return
+            }
+            val backup = BackupSource(activity, uri, password)
+            // a quick look at the first text checks the password and the file without reading it all
+            if (backup.use { it.firstOrNull() } == null) {
                 activity.toast(org.fossify.commons.R.string.no_entries_for_importing)
                 return
             }
-
-            val messages = if (isUpsideDownCakePlus()) {
-                deserializedList.map { message ->
-                    // workaround for messages not being imported on Android 14 when the device
-                    // has a different subscriptionId (see #191)
-                    when (message) {
-                        is SmsBackup -> message.copy(subscriptionId = -1)
-                        is MmsBackup -> message.copy(subscriptionId = -1)
-                        is ExtrasBackup -> message
-                    }
-                }
-            } else {
-                deserializedList
-            }
-
-            ImportMessagesDialog(activity, messages)
+            ImportMessagesDialog(activity, backup)
         } catch (_: SerializationException) {
             activity.toast(if (password != null) R.string.wrong_backup_password else org.fossify.commons.R.string.invalid_file_format)
         } catch (_: IllegalArgumentException) {
@@ -124,10 +98,24 @@ class MessagesImporter(private val activity: SimpleActivity) {
             }
     }
 
-    fun restoreMessages(messagesBackup: List<MessagesBackup>, callback: (ImportResult) -> Unit) {
+    fun restoreMessages(backup: BackupSource, callback: (ImportResult) -> Unit) {
         ensureBackgroundThread {
             try {
-                messagesBackup.forEach { message ->
+                val extras = mutableListOf<ExtrasBackup>()
+                // one text at a time, so a backup with lots of photos and videos still fits in memory
+                backup.use { messages -> messages.forEach { original ->
+                    val message = if (isUpsideDownCakePlus()) {
+                        // workaround for messages not being imported on Android 14 when the device
+                        // has a different subscriptionId (see #191)
+                        when (original) {
+                            is SmsBackup -> original.copy(subscriptionId = -1)
+                            is MmsBackup -> original.copy(subscriptionId = -1)
+                            is ExtrasBackup -> original
+                        }
+                    } else {
+                        original
+                    }
+                    if (message is ExtrasBackup) extras.add(message)
                     try {
                         if (message.backupType == BackupType.SMS && config.importSms) {
                             messageWriter.writeSmsMessage(message as SmsBackup)
@@ -140,11 +128,11 @@ class MessagesImporter(private val activity: SimpleActivity) {
                         activity.showErrorToast(e)
                         messagesFailed++
                     }
-                }
+                } }
 
                 messageWriter.fixConversationDates()
                 // nicknames and stars come back once their texts are in place
-                extrasRestored = messagesBackup.filterIsInstance<ExtrasBackup>().sumOf { BackupExtras.restore(activity, it) }
+                extrasRestored = extras.sumOf { BackupExtras.restore(activity, it) }
                 refreshConversations()
             } catch (e: Exception) {
                 activity.showErrorToast(e)

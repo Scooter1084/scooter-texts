@@ -21,6 +21,7 @@ class App : FossifyApp() {
         super.onCreate()
         applyScooterLookOnce()
         ColorThemes.applyDefaultOnce(this)
+        com.scooter1084.texts.helpers.ChatLooks(this).restoreOldScooterOnce()
         if (hasPermission(PERMISSION_READ_CONTACTS)) {
             listOf(
                 ContactsContract.Contacts.CONTENT_URI,

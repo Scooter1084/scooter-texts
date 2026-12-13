@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.appcompat.app.AlertDialog
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToStream
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getCurrentFormattedDateTime
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -21,7 +19,6 @@ import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.databinding.DialogExportMessagesBinding
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.BackupCrypto
-import com.scooter1084.texts.helpers.MessagesReader
 
 class ExportMessagesDialog(
     private val activity: SimpleActivity,
@@ -90,24 +87,16 @@ class ExportMessagesDialog(
         ensureBackgroundThread {
             var success = false
             try {
-                MessagesReader(activity).getMessagesToExport(
-                    getSms = config.exportSms,
-                    getMms = config.exportMms
-                ) { messagesToExport ->
-                    if (messagesToExport.isEmpty()) {
-                        activity.toast(org.fossify.commons.R.string.no_entries_for_exporting)
-                        dismiss()
-                        return@getMessagesToExport
-                    }
-                    val json = Json { encodeDefaults = true }
-                    val password = binding.exportMessagesPassword.text?.toString().orEmpty()
-                    val file = activity.contentResolver.openOutputStream(uri)!!.buffered()
-                    val target = if (password.isEmpty()) file else BackupCrypto.encrypt(file, password).buffered()
-                    target.use { outputStream ->
-                        // nicknames and stars go along with the texts
-                        val withExtras = messagesToExport + listOfNotNull(com.scooter1084.texts.helpers.BackupExtras.collect(activity))
-                        json.encodeToStream(withExtras, outputStream)
-                    }
+                val password = binding.exportMessagesPassword.text?.toString().orEmpty()
+                val file = activity.contentResolver.openOutputStream(uri)!!.buffered()
+                val target = if (password.isEmpty()) file else BackupCrypto.encrypt(file, password).buffered()
+                // one text at a time, so lots of photos and videos don't run the phone out of memory
+                val count = target.use { outputStream ->
+                    com.scooter1084.texts.helpers.BackupWriter.write(activity, outputStream, config.exportSms, config.exportMms)
+                }
+                if (count == 0) {
+                    activity.toast(org.fossify.commons.R.string.no_entries_for_exporting)
+                } else {
                     success = true
                     activity.toast(org.fossify.commons.R.string.exporting_successful)
                 }

@@ -12,8 +12,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToStream
 import org.fossify.commons.helpers.ensureBackgroundThread
 import java.security.KeyStore
 import java.text.SimpleDateFormat
@@ -111,39 +109,64 @@ class AutoBackup(private val context: Context) {
         return true
     }
 
+    /** Why the last backup didn't work, in plain words, or null. */
+    val lastProblem: String? get() = prefs.getString(KEY_PROBLEM, null)
+
     /** Makes one backup now. Returns true if it was saved. Runs on the calling thread. */
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun backUpNow(): Boolean {
-        var saved = false
-        try {
-            val password = password() ?: return finish(false)
-            val dir = folder?.let { DocumentFile.fromTreeUri(context, it) } ?: return finish(false)
-            if (!dir.canWrite()) return finish(false)
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
-            val file = dir.createFile(MIME, "$FILE_PREFIX$stamp.json") ?: return finish(false)
-            try {
-                MessagesReader(context).getMessagesToExport(getSms = true, getMms = true) { messages ->
-                    val output = context.contentResolver.openOutputStream(file.uri) ?: return@getMessagesToExport
-                    BackupCrypto.encrypt(output.buffered(), password).buffered().use { stream ->
-                        // nicknames and stars go along with the texts
-                        Json { encodeDefaults = true }.encodeToStream(messages + listOfNotNull(BackupExtras.collect(context)), stream)
-                    }
-                    saved = true
-                }
-            } finally {
-                if (!saved) file.delete()
-            }
-            if (saved) removeOldBackups(dir)
-        } catch (_: Throwable) {
-            saved = false
+        synchronized(LOCK) {
+            if (running) return false
+            running = true
+            savedSoFar = 0
         }
-        return finish(saved)
+        var saved = false
+        var problem: String? = null
+        try {
+            val password = password()
+            val dir = folder?.let { DocumentFile.fromTreeUri(context, it) }
+            when {
+                password == null -> problem = "the backup password needs to be set again"
+                dir == null || !dir.canWrite() -> problem = "the app can't reach the folder. Pick it again"
+                else -> {
+                    val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
+                    val file = dir.createFile(MIME, "$FILE_PREFIX$stamp.json")
+                    if (file == null) {
+                        problem = "the folder wouldn't take a new file. Is the phone's storage full?"
+                    } else {
+                        try {
+                            val output = context.contentResolver.openOutputStream(file.uri)
+                            if (output == null) {
+                                problem = "the folder wouldn't open for saving"
+                            } else {
+                                BackupCrypto.encrypt(output.buffered(), password).buffered().use { stream ->
+                                    BackupWriter.write(context, stream) { savedSoFar = it }
+                                }
+                                saved = true
+                            }
+                        } catch (e: java.io.IOException) {
+                            problem = "saving stopped partway (${e.message ?: "write error"}). Is the phone's storage full?"
+                        } finally {
+                            if (!saved) file.delete()
+                        }
+                        if (saved) removeOldBackups(dir)
+                    }
+                }
+            }
+        } catch (_: OutOfMemoryError) {
+            problem = "one picture or video was too big to fit in memory"
+        } catch (e: Throwable) {
+            problem = e.message ?: e.javaClass.simpleName
+        } finally {
+            running = false
+        }
+        return finish(saved, problem)
     }
 
-    private fun finish(saved: Boolean): Boolean {
+    private fun finish(saved: Boolean, problem: String?): Boolean {
         prefs.edit().apply {
             if (saved) putLong(KEY_LAST, System.currentTimeMillis())
             putBoolean(KEY_LAST_FAILED, !saved)
+            if (saved) remove(KEY_PROBLEM) else putString(KEY_PROBLEM, problem)
         }.apply()
         return saved
     }
@@ -164,6 +187,18 @@ class AutoBackup(private val context: Context) {
         private const val KEY_PASSWORD = "password"
         private const val KEY_LAST = "last"
         private const val KEY_LAST_FAILED = "last_failed"
+        private const val KEY_PROBLEM = "problem"
+        private val LOCK = Any()
+
+        /** True while a backup is being saved, so the screen can show it even after you come back to it. */
+        @Volatile
+        var running = false
+            private set
+
+        /** How many texts the running backup has saved so far. */
+        @Volatile
+        var savedSoFar = 0
+            private set
         private const val JOB_ID = 84_001
         private const val KEEP = 4
         private const val MIME = "application/json"

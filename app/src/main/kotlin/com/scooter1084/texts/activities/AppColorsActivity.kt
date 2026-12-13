@@ -10,6 +10,11 @@ class AppColorsActivity : PillScreenActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pickingOwn) {
+            // whatever you picked becomes your Scooter look
+            pickingOwn = false
+            ColorThemes.rememberAsScooter(this)
+        }
         build()
     }
 
@@ -20,13 +25,22 @@ class AppColorsActivity : PillScreenActivity() {
 
         val looks = ui.card(holder, getString(R.string.pick_a_look))
         ui.note(looks, getString(R.string.pick_a_look_detail))
+        val all = ColorThemes.all(this)
         val current = ColorThemes.current(this)
-        ui.choices(looks, ColorThemes.ALL.map { getString(it.name) }, ColorThemes.ALL.indexOf(current)) { index ->
-            ColorThemes.apply(this, ColorThemes.ALL[index])
+        ui.choices(looks, all.map { getString(it.name) }, all.indexOf(current)) { index ->
+            ColorThemes.apply(this, all[index])
             recreate()
         }
 
         val own = ui.card(holder, getString(R.string.own_colors))
-        ui.row(own, getString(R.string.own_colors_row), getString(R.string.own_colors_detail)) { startCustomizationActivity() }
+        ui.row(own, getString(R.string.own_colors_row), getString(R.string.own_colors_detail)) {
+            pickingOwn = true
+            startCustomizationActivity()
+        }
+    }
+
+    companion object {
+        /** True while you are away picking colours one by one (kept even if this screen is rebuilt). */
+        private var pickingOwn = false
     }
 }

@@ -31,6 +31,8 @@ class AutoBackupActivity : PillScreenActivity() {
         build()
     }
 
+    private val refresh = Runnable { if (!isDestroyed) build() }
+
     private fun build() {
         val ui = PillUi(this)
         val holder = binding.scooterCardsHolder
@@ -65,14 +67,25 @@ class AutoBackupActivity : PillScreenActivity() {
             if (backup.hasPassword) getString(R.string.weekly_backup_password_set) else getString(R.string.weekly_backup_pick),
         ) { askPassword() }
 
+        val running = isBackingUp || AutoBackup.running
         val last = when {
-            isBackingUp -> getString(R.string.weekly_backup_running)
+            running && AutoBackup.savedSoFar > 0 -> getString(R.string.weekly_backup_running_count, AutoBackup.savedSoFar)
+            running -> getString(R.string.weekly_backup_running)
             backup.lastBackupAt == 0L -> getString(R.string.weekly_backup_never)
             else -> DateUtils.getRelativeTimeSpanString(backup.lastBackupAt).toString()
         }
-        ui.row(card, getString(R.string.weekly_backup_now), if (backup.lastFailed) getString(R.string.weekly_backup_failed) else null, last) {
+        val detail = when {
+            running -> getString(R.string.weekly_backup_running_detail)
+            backup.lastFailed -> backup.lastProblem?.let { getString(R.string.weekly_backup_failed_because, it) }
+                ?: getString(R.string.weekly_backup_failed)
+            else -> null
+        }
+        ui.row(card, getString(R.string.weekly_backup_now), detail, last) {
             backUpNow()
         }
+        // while it runs, the count goes up every second
+        binding.root.removeCallbacks(refresh)
+        if (running) binding.root.postDelayed(refresh, REFRESH_MILLIS)
 
         ui.note(holder, getString(R.string.weekly_backup_note))
     }
@@ -103,7 +116,7 @@ class AutoBackupActivity : PillScreenActivity() {
     }
 
     private fun backUpNow() {
-        if (isBackingUp) return
+        if (isBackingUp || AutoBackup.running) return
         if (backup.folder == null || !backup.hasPassword) {
             toast(R.string.weekly_backup_needs_setup)
             return
@@ -114,7 +127,7 @@ class AutoBackupActivity : PillScreenActivity() {
             val ok = backup.backUpNow()
             runOnUiThread {
                 isBackingUp = false
-                toast(if (ok) R.string.weekly_backup_saved else R.string.weekly_backup_failed)
+                toast(if (ok) R.string.weekly_backup_saved else R.string.weekly_backup_failed_short)
                 if (!isDestroyed) build()
             }
         }
@@ -122,5 +135,6 @@ class AutoBackupActivity : PillScreenActivity() {
 
     companion object {
         private const val MIN_PASSWORD = 6
+        private const val REFRESH_MILLIS = 1000L
     }
 }

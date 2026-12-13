@@ -134,6 +134,18 @@ class ChatLookActivity : SimpleActivity() {
         buildRows()
     }
 
+    /** A colour picked by hand for all chats also becomes part of the Scooter theme. */
+    private fun saveColors(look: ChatLook) {
+        if (isForAllChats) chatLooks.scooterColors = listOf(look.sentColor, look.receivedColor, look.backgroundColor)
+        save(look)
+    }
+
+    /** Scooter first: it is your own look, so it wins when another theme has the same colours. */
+    private fun themes(): List<Theme> {
+        val (sent, received, background) = chatLooks.scooterColors
+        return listOf(Theme(R.string.theme_scooter, sent, received, background)) + THEMES
+    }
+
     // ------------------------------------------------------------------ the sample chat
 
     private fun showPreview() {
@@ -181,22 +193,23 @@ class ChatLookActivity : SimpleActivity() {
 
         // one tap changes all the colours at once
         val themes = ui.card(holder, getString(R.string.chat_look_themes))
-        val themeIndex = THEMES.indexOfFirst {
+        val allThemes = themes()
+        val themeIndex = allThemes.indexOfFirst {
             it.sent == shown.sentColor && it.received == shown.receivedColor && it.background == shown.backgroundColor
         }
-        ui.choices(themes, THEMES.map { getString(it.name) }, themeIndex) {
-            val theme = THEMES[it]
+        ui.choices(themes, allThemes.map { getString(it.name) }, themeIndex) {
+            val theme = allThemes[it]
             save(ownLook.copy(sentColor = theme.sent, receivedColor = theme.received, backgroundColor = theme.background))
         }
 
         val bubbles = ui.card(holder, getString(R.string.chat_look_bubbles))
         ui.row(bubbles, getString(R.string.sent_bubble_color))
-        ui.swatches(bubbles, SWATCHES, colorNames, resolved.sentColor, more, onPick = { save(ownLook.copy(sentColor = it)) }) {
-            pickColor(resolved.sentColor) { save(ownLook.copy(sentColor = it)) }
+        ui.swatches(bubbles, SWATCHES, colorNames, resolved.sentColor, more, onPick = { saveColors(ownLook.copy(sentColor = it)) }) {
+            pickColor(resolved.sentColor) { saveColors(ownLook.copy(sentColor = it)) }
         }
         ui.row(bubbles, getString(R.string.received_bubble_color))
-        ui.swatches(bubbles, SWATCHES, colorNames, resolved.receivedColor, more, onPick = { save(ownLook.copy(receivedColor = it)) }) {
-            pickColor(resolved.receivedColor) { save(ownLook.copy(receivedColor = it)) }
+        ui.swatches(bubbles, SWATCHES, colorNames, resolved.receivedColor, more, onPick = { saveColors(ownLook.copy(receivedColor = it)) }) {
+            pickColor(resolved.receivedColor) { saveColors(ownLook.copy(receivedColor = it)) }
         }
         ui.row(bubbles, getString(R.string.bubble_roundness))
         val corner = shown.cornerDp ?: ChatLook.DEFAULT_CORNER_DP
@@ -213,12 +226,12 @@ class ChatLookActivity : SimpleActivity() {
         ui.row(background, getString(R.string.chat_background_color))
         ui.swatches(
             background, BACKGROUND_SWATCHES, BACKGROUND_NAMES.map { getString(it) }, resolved.backgroundColor, more,
-            onPick = { save(ownLook.copy(backgroundColor = it)) },
+            onPick = { saveColors(ownLook.copy(backgroundColor = it)) },
         ) {
-            pickColor(resolved.backgroundColor ?: getProperBackgroundColor()) { save(ownLook.copy(backgroundColor = it)) }
+            pickColor(resolved.backgroundColor ?: getProperBackgroundColor()) { saveColors(ownLook.copy(backgroundColor = it)) }
         }
         if (own.backgroundColor != null) {
-            ui.row(background, getString(R.string.remove_background_color)) { save(ownLook.copy(backgroundColor = null)) }
+            ui.row(background, getString(R.string.remove_background_color)) { saveColors(ownLook.copy(backgroundColor = null)) }
         }
         ui.row(background, getString(R.string.chat_background_photo), getString(R.string.chat_background_photo_detail)) {
             choosePicture(PICTURE_BACKGROUND)
@@ -565,7 +578,6 @@ class ChatLookActivity : SimpleActivity() {
 
         private val THEMES = listOf(
             Theme(R.string.theme_plain, null, null, null),
-            Theme(R.string.theme_scooter, 0xFFF57C00.toInt(), 0xFFFFE0B2.toInt(), 0xFFFFF8F0.toInt()),
             Theme(R.string.theme_ocean, 0xFF1E88E5.toInt(), 0xFFE3F2FD.toInt(), 0xFFF5FAFF.toInt()),
             Theme(R.string.theme_mint, 0xFF2E9D6F.toInt(), 0xFFDDF3E9.toInt(), 0xFFF4FBF8.toInt()),
             Theme(R.string.theme_grape, 0xFF7E57C2.toInt(), 0xFFEDE7F6.toInt(), 0xFFF8F5FC.toInt()),

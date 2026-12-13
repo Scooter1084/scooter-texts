@@ -73,7 +73,12 @@ class SecurityCheckupActivity : PillScreenActivity() {
         val yes = getString(R.string.checkup_yes)
         val no = getString(R.string.checkup_no)
 
-        val isDefault = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        // Android's role check is the reliable one; the older lookup can come back empty on Samsung phones
+        val roles = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) getSystemService(android.app.role.RoleManager::class.java) else null
+        val isDefault = (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+            roles?.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS) == true &&
+            roles.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) ||
+            Telephony.Sms.getDefaultSmsPackage(this) == packageName
         checks += Check(R.string.checkup_default_app, getString(R.string.checkup_default_app_detail), isDefault, if (isDefault) yes else no, null)
 
         val phoneLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure

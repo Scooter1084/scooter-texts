@@ -157,6 +157,36 @@ class ChatLooks(private val context: Context) {
         get() = read(KEY_DEFAULT)
         set(value) = write(KEY_DEFAULT, value)
 
+    /**
+     * The "Scooter" one-tap chat theme is yours: it starts as the look the app came with (no colours
+     * picked) and follows the colours you pick by hand for all chats. Sent, received, background.
+     */
+    var scooterColors: List<Int?>
+        get() = listOf(KEY_SCOOTER_SENT, KEY_SCOOTER_RECEIVED, KEY_SCOOTER_BACKGROUND).map { key ->
+            if (prefs.contains(key)) prefs.getInt(key, 0) else null
+        }
+        set(value) {
+            prefs.edit().apply {
+                listOf(KEY_SCOOTER_SENT, KEY_SCOOTER_RECEIVED, KEY_SCOOTER_BACKGROUND).forEachIndexed { i, key ->
+                    val color = value.getOrNull(i)
+                    if (color == null) remove(key) else putInt(key, color)
+                }
+            }.apply()
+        }
+
+    /**
+     * Once: if all chats still wear the old ready-made Scooter colours, they go back to the look the
+     * app came with, which is what "Scooter" means now.
+     */
+    fun restoreOldScooterOnce() {
+        if (prefs.getBoolean(KEY_SCOOTER_RESTORED, false)) return
+        val look = defaultLook
+        if (look.sentColor == OLD_SCOOTER_SENT && look.receivedColor == OLD_SCOOTER_RECEIVED && look.backgroundColor == OLD_SCOOTER_BACKGROUND) {
+            defaultLook = look.copy(sentColor = null, receivedColor = null, backgroundColor = null)
+        }
+        prefs.edit().putBoolean(KEY_SCOOTER_RESTORED, true).apply()
+    }
+
     fun lookFor(threadId: Long): ChatLook = read(KEY_THREAD + threadId)
 
     fun setLookFor(threadId: Long, look: ChatLook) = write(KEY_THREAD + threadId, look)
@@ -277,6 +307,13 @@ class ChatLooks(private val context: Context) {
         private const val KEY_DEFAULT = "default"
         private const val KEY_THREAD = "thread_"
         private const val KEY_SAVED = "saved"
+        private const val KEY_SCOOTER_SENT = "scooter_sent"
+        private const val KEY_SCOOTER_RECEIVED = "scooter_received"
+        private const val KEY_SCOOTER_BACKGROUND = "scooter_background"
+        private const val KEY_SCOOTER_RESTORED = "scooter_restored"
+        private val OLD_SCOOTER_SENT = 0xFFF57C00.toInt()
+        private val OLD_SCOOTER_RECEIVED = 0xFFFFE0B2.toInt()
+        private val OLD_SCOOTER_BACKGROUND = 0xFFFFF8F0.toInt()
         private const val TAIL_CORNER_DP = 4
         private const val PERCENT = 100f
     }

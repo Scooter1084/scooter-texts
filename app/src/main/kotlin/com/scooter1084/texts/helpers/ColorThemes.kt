@@ -26,10 +26,45 @@ object ColorThemes {
         ColorTheme(R.string.app_theme_night, 0xFF17171F.toInt(), 0xFFF2F2F7.toInt(), 0xFFFF7A1A.toInt()),
     )
 
+    private const val PREFS = "scooter_app_look"
+    private const val KEY_BACKGROUND = "background"
+    private const val KEY_TEXT = "text"
+    private const val KEY_MAIN = "main"
+
+    /**
+     * The looks to offer. "Scooter" comes first and is yours: it starts as the app's own orange look
+     * and follows the colours you pick one by one.
+     */
+    fun all(context: Context): List<ColorTheme> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val start = ALL.first()
+        val scooter = ColorTheme(
+            start.name,
+            prefs.getInt(KEY_BACKGROUND, start.background),
+            prefs.getInt(KEY_TEXT, start.text),
+            prefs.getInt(KEY_MAIN, start.main),
+        )
+        return listOf(scooter) + ALL.drop(1)
+    }
+
+    /** Makes the app's colours right now the Scooter look, unless they are one of the other ready-made looks. */
+    fun rememberAsScooter(context: Context) {
+        val config = context.config
+        val matchesOther = ALL.drop(1).any {
+            it.background == config.backgroundColor && it.text == config.textColor && it.main == config.primaryColor
+        }
+        if (matchesOther) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_BACKGROUND, config.backgroundColor)
+            .putInt(KEY_TEXT, config.textColor)
+            .putInt(KEY_MAIN, config.primaryColor)
+            .apply()
+    }
+
     /** The look that matches the app's colours right now, or null if colours were picked one by one. */
     fun current(context: Context): ColorTheme? {
         val config = context.config
-        return ALL.firstOrNull {
+        return all(context).firstOrNull {
             it.background == config.backgroundColor && it.text == config.textColor && it.main == config.primaryColor
         }
     }

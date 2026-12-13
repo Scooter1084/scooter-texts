@@ -669,6 +669,10 @@
     <string name="weekly_backup_password_saved">Password saved</string>
     <string name="weekly_backup_now">Back up now</string>
     <string name="weekly_backup_running">Backing up…</string>
+    <string name="weekly_backup_running_count">%,d texts saved…</string>
+    <string name="weekly_backup_running_detail">Texts with lots of photos and videos take a while. You can leave this screen; it keeps going.</string>
+    <string name="weekly_backup_failed_because">The last backup didn\'t work: %s.</string>
+    <string name="weekly_backup_failed_short">The backup didn\'t work. The reason is on this screen.</string>
     <string name="weekly_backup_never">Never</string>
     <string name="weekly_backup_saved">Backup saved</string>
     <string name="weekly_backup_failed">The last backup didn\'t work. Check the folder and try Back up now.</string>
