@@ -2,6 +2,7 @@ package com.scooter1084.texts.helpers
 
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
+import android.widget.RemoteViews
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager.IMPORTANCE_HIGH
@@ -52,9 +53,10 @@ class NotificationHelper(private val context: Context) {
         alertOnlyOnce: Boolean = false,
         fullNow: Boolean = false,
     ) {
-        // "When a text pops up, show": the pop-up banner shows only that much; a few seconds later,
-        // once the banner is gone, the notification quietly shows the whole text in the pull-down
-        val shows = if (fullNow) LOCK_SCREEN_SENDER_MESSAGE else context.config.lockScreenVisibilitySetting
+        // "When a text pops up, show": only the pop-up banner is kept to that much (its own small layout);
+        // the pull-down and the watch show the whole text straight away
+        val bannerShows = context.config.lockScreenVisibilitySetting
+        val privateBanner = !fullNow && bannerShows != LOCK_SCREEN_SENDER_MESSAGE
         val flags = ChatFlags(context)
         // a muted chat still gets its texts, just without a notification
         if (flags.isMuted(threadId)) {
@@ -152,7 +154,8 @@ class NotificationHelper(private val context: Context) {
         val statusBarIcon = notificationLooks.statusBarIcon(notificationLook, threadId, sender ?: address)
         // a locked chat never shows its text; "hide on lock screen" hides it while the phone is locked
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val hideText = flags.isLocked(threadId) ||
+        // a hidden chat's words stay out of the pull-down too
+        val hideText = flags.isLocked(threadId) || (isHidden && privateBanner) ||
             (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
         val shownBody = if (hideText) context.getString(R.string.new_message) else body
         val photosAllowed = isMms && !isHidden && notificationLook.photoPreviews != false && !hideText
@@ -176,7 +179,7 @@ class NotificationHelper(private val context: Context) {
             // notification must not appear on the lock screen at all once the phone locks.
             if (notificationLook.hideOnLockScreen == true && !hideText) {
                 setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            } else if (fullNow && context.config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) {
+            } else if ((fullNow || privateBanner) && context.config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) {
                 // the whole text is for the pull-down of an unlocked phone; the lock screen keeps
                 // showing only what was picked ("Who only" or just "New message")
                 setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -192,23 +195,8 @@ class NotificationHelper(private val context: Context) {
                         .build()
                 )
             }
-            when (shows) {
-                LOCK_SCREEN_NOTHING -> {
-                    setContentTitle(context.getString(R.string.new_message))
-                    setLargeIcon(null as Bitmap?)
-                }
-
-                LOCK_SCREEN_SENDER_MESSAGE -> {
-                    setLargeIcon(largeIcon)
-                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture))
-                }
-
-                LOCK_SCREEN_SENDER -> {
-                    setContentTitle(if (isHidden) context.getString(R.string.hidden_chat_sender) else sender ?: address)
-                    setLargeIcon(largeIcon)
-                    setContentText(context.getString(R.string.new_message))
-                }
-            }
+            setLargeIcon(largeIcon)
+            setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture))
 
             color = context.getProperPrimaryColor()
             if (statusBarIcon != null && !isHidden) setSmallIcon(statusBarIcon) else setSmallIcon(R.drawable.ic_messenger)
@@ -222,6 +210,15 @@ class NotificationHelper(private val context: Context) {
         }
 
         builder.setChannelId(notificationChannelId)
+        if (privateBanner) {
+            // the banner that pops up: "Who only" shows who, "Nothing" just "New message"
+            val banner = RemoteViews(context.packageName, R.layout.notification_banner)
+            val bannerWho = if (bannerShows == LOCK_SCREEN_SENDER && !isHidden) sender ?: address
+            else context.getString(R.string.new_message)
+            banner.setTextViewText(R.id.banner_title, bannerWho)
+            banner.setTextViewText(R.id.banner_text, if (bannerShows == LOCK_SCREEN_SENDER) context.getString(R.string.new_message) else "")
+            builder.setCustomHeadsUpContentView(banner)
+        }
         // the first button: copy a sign-in code when there is one, otherwise "remind me" (picks when)
         val code = VerificationCodes.find(if (hideText) "" else body)
         if (code == null && !isNoReplySms) {
@@ -243,7 +240,7 @@ class NotificationHelper(private val context: Context) {
                 copyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val label = if (shows == LOCK_SCREEN_SENDER_MESSAGE) {
+            val label = if (!hideText) {
                 context.getString(R.string.copy_code_with_number, code)
             } else {
                 context.getString(R.string.copy_code)
@@ -270,22 +267,6 @@ class NotificationHelper(private val context: Context) {
         }
 
         UnreadWidget.update(context)
-        if (shows != LOCK_SCREEN_SENDER_MESSAGE) {
-            // the private banner: no conversation shortcut, which would show the name and picture
-            // keep this text with the earlier ones, so a second text during the banner doesn't push it out
-            val earlier = getOldMessages(notificationId)
-            val who = (if (isHidden) context.getString(R.string.hidden_chat_sender) else sender)?.let {
-                Person.Builder().setName(it).setKey(address).build()
-            }
-            history[notificationId] = earlier + NotificationCompat.MessagingStyle.Message(shownBody, System.currentTimeMillis(), who)
-            // the private version stays on the phone; the watch gets the whole text a few seconds
-            // later, when the full version replaces it (and buzzes there then)
-            builder.setLocalOnly(true)
-            notificationManager.notify(notificationId, builder.build())
-            // Android wakes the app for this even if it was paused or closed meanwhile
-            FullTextJob.schedule(context, BANNER_MILLIS, messageId, isMms, address, body, threadId, sender)
-            return
-        }
         // a hidden chat gets no conversation shortcut, because that would show its name
         if (isHidden) {
             notificationManager.notify(notificationId, builder.build())
@@ -431,8 +412,6 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
-        /** How long the private pop-up banner shows before the pull-down gets the whole text. */
-        private const val BANNER_MILLIS = 6_000L
         private val history = java.util.concurrent.ConcurrentHashMap<Int, List<NotificationCompat.MessagingStyle.Message>>()
     }
 }

@@ -1352,38 +1352,44 @@ else
     fail "the buzz picked for all texts is not shown as picked"
 fi
 
-# Settings > Notifications: "Who only" pops up without the text, then the pull-down shows the whole text
+# Settings > Notifications: "Who only" pops up without the text, while the pull-down shows the whole text at once
 if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     adb shell input keyevent KEYCODE_HOME
     sleep 1
     adb shell cmd notification cancel_all > /dev/null 2>&1 || true
     # a number of its own: the friend's chat is locked by now, and a locked chat never shows its text
     adb emu sms send "5550166" "Private banner words" || true
-    if wait_for_notification "New message" 45; then
-        for _ in 1 2 3; do
-            adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
-            [ -s "$OUT/notifications-private.txt" ] && break
-            sleep 2
-        done
-        if grep -q "Private banner words" "$OUT/notifications-private.txt"; then
-            fail "the pop-up showed the text with Who only chosen (see notifications-private.txt)"
-        else
-            pass "with Who only, the pop-up does not show the text"
-        fi
-        # the private version stays on the phone; the watch gets the full one a few seconds later
-        if grep -q "flags=[A-Z_|]*LOCAL_ONLY" "$OUT/notifications-private.txt"; then
-            pass "the private pop-up is kept off the watch"
-        else
-            fail "the private pop-up is not marked phone-only (see notifications-private.txt)"
-        fi
-        if wait_for_notification "Private banner words" 30; then
-            pass "a few seconds later the pull-down shows the whole text"
-        else
-            adb logcat -d -s ScooterBanner > "$OUT/banner-log.txt" 2>/dev/null || true
-            fail "the pull-down never showed the whole text (see banner-log.txt)"
-        fi
+    # watch the screen while the banner is up: it must not show the words
+    BANNER_SEEN=0
+    BANNER_LEAK=0
+    for _ in $(seq 1 20); do
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'Private banner words'; then BANNER_LEAK=1; break; fi
+        if screen_has 'text="5550166"' || screen_has 'text="New message"'; then BANNER_SEEN=1; break; fi
+        sleep 1
+    done
+    snap "private-banner"
+    if [ "$BANNER_LEAK" = 1 ]; then
+        fail "the pop-up banner showed the words with Who only chosen"
+    elif [ "$BANNER_SEEN" = 1 ]; then
+        pass "with Who only, the pop-up banner shows who but not the words"
     else
-        fail "no notification came for the private banner check"
+        fail "no pop-up banner was seen for the Who only check"
+    fi
+    if wait_for_notification "Private banner words" 10; then
+        pass "the pull-down shows the whole text straight away"
+    else
+        fail "the pull-down did not show the whole text straight away"
+    fi
+    for _ in 1 2 3; do
+        adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
+        [ -s "$OUT/notifications-private.txt" ] && break
+        sleep 2
+    done
+    if grep -q "headsUpContentView=com.scooter1084" "$OUT/notifications-private.txt"; then
+        pass "the banner has its own private layout"
+    else
+        fail "the banner has no private layout of its own (see notifications-private.txt)"
     fi
     open_setting "Who and what" || true
     sleep 1
