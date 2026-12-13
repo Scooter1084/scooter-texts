@@ -1235,7 +1235,7 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     sleep 1
     adb shell cmd notification cancel_all > /dev/null 2>&1 || true
     # a number of its own: the friend's chat is locked by now, and a locked chat never shows its text
-    adb emu sms send "5550177" "Private banner words" || true
+    adb emu sms send "5550166" "Private banner words" || true
     if wait_for_notification "New message" 45; then
         adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
         if grep -q "Private banner words" "$OUT/notifications-private.txt"; then
