@@ -281,13 +281,14 @@ abstract class BaseConversationsAdapter(
         washes.getOrElse(position) { Math.floorMod(threadId, CARD_WASHES.size.toLong()).toInt() }
 
     /**
-     * Each chat is a rounded card with a little space around it, in its own shade of orange, from
-     * soft apricot to deep tangerine. Chats with new texts are a little stronger, with an outline.
+     * Each chat is a rounded card with a little space around it, all in one soft tint of the app colour,
+     * so the list looks even whatever colours he picks. Chats with new texts are a little stronger, with an outline.
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun cardBackground(shade: Int, isUnread: Boolean): RippleDrawable {
         val density = resources.displayMetrics.density
-        val strength = CARD_STRENGTHS[shade] + if (isUnread) UNREAD_EXTRA else 0f
-        val fill = ColorUtils.blendARGB(backgroundColor, CARD_WASHES[shade], strength)
+        val strength = CARD_TINT + if (isUnread) UNREAD_EXTRA else 0f
+        val fill = ColorUtils.blendARGB(backgroundColor, properPrimaryColor, strength)
         fun card(color: Int) = GradientDrawable().apply {
             cornerRadius = CARD_CORNER_DP * density
             setColor(color)
@@ -339,7 +340,9 @@ abstract class BaseConversationsAdapter(
     companion object {
         private const val MAX_UNREAD_BADGE_COUNT = 99
         private const val CARD_CORNER_DP = 22f
-        private const val UNREAD_EXTRA = 0.12f
+        private const val UNREAD_EXTRA = 0.08f
+        // every chat card: this much of the app colour over the background
+        private const val CARD_TINT = 0.14f
         private const val SELECTED_TINT = 0.45f
         private const val UNREAD_STROKE_DP = 2f
         private const val UNREAD_STROKE_ALPHA = 0xCC
