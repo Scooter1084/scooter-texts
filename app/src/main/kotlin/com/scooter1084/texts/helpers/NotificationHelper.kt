@@ -406,7 +406,7 @@ class NotificationHelper(private val context: Context) {
                 style.addMessage(it)
             }
             // a picture text with no words still says something if the picture can't be shown
-            val words = if (bigPicture != null && body.isBlank()) context.getString(R.string.notification_picture) else body
+            val words = if (bigPicture != null && body.isBlank()) context.getString(R.string.picture_text_words) else body
             val newMessage =
                 NotificationCompat.MessagingStyle.Message(words, System.currentTimeMillis(), sender)
             if (bigPicture != null) newMessage.setData("image/jpeg", bigPicture)
