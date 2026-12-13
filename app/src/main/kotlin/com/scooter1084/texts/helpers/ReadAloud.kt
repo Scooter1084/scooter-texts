@@ -1,6 +1,7 @@
 package com.scooter1084.texts.helpers
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,13 @@ class ReadAloud(context: Context) {
                 }
             }
         }.apply {
+            // the phone's own voice follows the AI assistant volume too, same as the built-in voices
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     main.post { this@ReadAloud.isSpeaking = true }
