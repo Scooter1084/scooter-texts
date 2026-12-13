@@ -190,6 +190,11 @@ class Config(context: Context) : BaseConfig(context) {
 
     /** When a text with a sign-in code arrives, put the code on the clipboard straight away. */
     /** A row of favourite people as big round photos above the chat list. Off until switched on. */
+    /** Scooter Household may send texts after a spoken "yes" (it can always save drafts). */
+    var householdMaySend: Boolean
+        get() = prefs.getBoolean("scooter_household_may_send", true)
+        set(value) = prefs.edit().putBoolean("scooter_household_may_send", value).apply()
+
     var showFavourites: Boolean
         get() = prefs.getBoolean("scooter_show_favourites", false)
         set(value) = prefs.edit().putBoolean("scooter_show_favourites", value).apply()

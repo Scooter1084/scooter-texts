@@ -391,6 +391,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receivers.HouseholdSendReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receivers.ReminderReceiver"
             android:exported="false" />
 

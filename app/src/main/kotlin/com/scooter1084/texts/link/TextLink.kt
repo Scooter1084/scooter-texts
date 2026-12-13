@@ -62,7 +62,7 @@ class TextLink : ContentProvider() {
     private fun answer(context: Context, method: String, extras: Bundle?): Bundle {
         val now = System.currentTimeMillis()
         if (method == TextLinkRules.HELLO) {
-            return if (limits.allowCall(now)) hello() else no(TextLinkRules.BUSY)
+            return if (limits.allowCall(now)) hello(context) else no(TextLinkRules.BUSY)
         }
         if (method != TextLinkRules.DRAFT && method != TextLinkRules.SEND) {
             return no(TextLinkRules.FAILED)
@@ -87,10 +87,11 @@ class TextLink : ContentProvider() {
         return fromCode(code)
     }
 
-    private fun hello() = Bundle().apply {
+    private fun hello(context: Context) = Bundle().apply {
         putBoolean(KEY_OK, true)
         putBoolean(TextLinkRules.DRAFT, true)
-        putBoolean(TextLinkRules.SEND, true)
+        // "Let Household send texts" in Settings, Handy extras
+        putBoolean(TextLinkRules.SEND, context.config.householdMaySend)
         putString(KEY_APP, TextLinkRules.APP_NAME)
     }
 
@@ -115,7 +116,7 @@ class TextLink : ContentProvider() {
         }
 
         context.draftsDB.insertOrUpdate(Draft(threadId = threadId, body = body, date = System.currentTimeMillis()))
-        marks.edit().putString(markKey(threadId), TextLinkRules.fingerprint(body)).apply()
+        markHouseholdDraft(context, threadId, body)
         refreshConversations()
         return TextLinkRules.OK
     }
@@ -124,6 +125,8 @@ class TextLink : ContentProvider() {
 
     @SuppressLint("MissingPermission")
     private fun send(context: Context, extras: Bundle?, now: Long): String {
+        // Sending only while "Let Household send texts" is on (Settings, Handy extras); drafts always work.
+        if (!context.config.householdMaySend) return TextLinkRules.NOT_ALLOWED
         val number = TextLinkRules.cleanNumber(extras?.getString(EXTRA_NUMBER)) ?: return TextLinkRules.BAD_NUMBER
         val body = TextLinkRules.cleanBody(extras?.getString(EXTRA_BODY)) ?: return TextLinkRules.FAILED
         // A locked, hidden or spam chat: the same as the watch's send, nothing goes there from outside the app.
@@ -143,6 +146,9 @@ class TextLink : ContentProvider() {
             sims?.getOrNull(context.config.getUseSIMIdAtNumber(number))?.let { subscriptionId = it.subscriptionId }
         }
 
+        // It waits for his Undo time first, with an Undo button on a notification (none set: it goes now).
+        if (HouseholdSends.hold(context, number, text, subscriptionId)) return TextLinkRules.OK
+
         // The Send button's own sending code: SMS, or MMS when his settings say so (long texts).
         val outcome = context.sendMessageForOutcome(
             text = text,
@@ -153,9 +159,7 @@ class TextLink : ContentProvider() {
         )
         return when (outcome) {
             SendOutcome.HANDED_OFF -> {
-                val threadId = context.getThreadId(number)
-                removeHouseholdDraft(context, threadId, body)
-                ensureBackgroundThread { showInConversation(context, threadId) }
+                afterSent(context, number, body)
                 TextLinkRules.OK
             }
 
@@ -167,33 +171,7 @@ class TextLink : ContentProvider() {
     private fun isPrivateOrSpam(context: Context, threadId: Long): Boolean {
         if (threadId == 0L) return false
         val flags = context.chatFlags
-        return flags.isLocked(threadId) || flags.isSpam(threadId)
-    }
-
-    private fun removeHouseholdDraft(context: Context, threadId: Long, sentBody: String) {
-        if (threadId == 0L) return
-        val marks = prefs(context)
-        val fingerprint = marks.getString(markKey(threadId), null) ?: return
-        val draft = context.draftsDB.getDraftById(threadId)?.body
-        if (TextLinkRules.removeDraftAfterSend(draft, fingerprint, sentBody)) {
-            context.draftsDB.delete(threadId)
-            marks.edit().remove(markKey(threadId)).apply()
-        }
-    }
-
-    /** Like the notification's Reply: the sent text shows in the conversation and the list like any he sent. */
-    private fun showInConversation(context: Context, threadId: Long) {
-        try {
-            if (threadId != 0L) {
-                context.getMessages(threadId = threadId, includeScheduledMessages = false, limit = 1)
-                    .lastOrNull()?.let { context.messagesDB.insertOrUpdate(it) }
-                context.updateLastConversationMessage(threadId)
-            }
-        } catch (_: Exception) {
-            // The text is already on its way; the list catches up the next time it opens.
-        }
-        refreshMessages()
-        refreshConversations()
+        return flags.isLocked(threadId) || flags.isHidden(threadId) || flags.isSpam(threadId)
     }
 
     // ---- who may call ----
@@ -288,6 +266,45 @@ class TextLink : ContentProvider() {
         private const val PREFS = "scooter_text_link"
         private const val PREF_ANSWERS = "answers"
         private const val PREF_MARK_PREFIX = "household_draft_"
+
+        /** After a Household text was handed to the phone: its draft goes, and it shows in the chat. */
+        fun afterSent(context: Context, number: String, sentBody: String) {
+            val threadId = context.getThreadId(number)
+            removeHouseholdDraft(context, threadId, sentBody)
+            ensureBackgroundThread { showInConversation(context, threadId) }
+        }
+
+        /** Remembers that Household saved this draft (by fingerprint, never the words). */
+        fun markHouseholdDraft(context: Context, threadId: Long, body: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(PREF_MARK_PREFIX + threadId, TextLinkRules.fingerprint(body)).apply()
+        }
+
+        private fun removeHouseholdDraft(context: Context, threadId: Long, sentBody: String) {
+            if (threadId == 0L) return
+            val marks = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val fingerprint = marks.getString(PREF_MARK_PREFIX + threadId, null) ?: return
+            val draft = context.draftsDB.getDraftById(threadId)?.body
+            if (TextLinkRules.removeDraftAfterSend(draft, fingerprint, sentBody)) {
+                context.draftsDB.delete(threadId)
+                marks.edit().remove(PREF_MARK_PREFIX + threadId).apply()
+            }
+        }
+
+        /** Like the notification's Reply: the sent text shows in the conversation and the list like any he sent. */
+        private fun showInConversation(context: Context, threadId: Long) {
+            try {
+                if (threadId != 0L) {
+                    context.getMessages(threadId = threadId, includeScheduledMessages = false, limit = 1)
+                        .lastOrNull()?.let { context.messagesDB.insertOrUpdate(it) }
+                    context.updateLastConversationMessage(threadId)
+                }
+            } catch (_: Exception) {
+                // The text is already on its way; the list catches up the next time it opens.
+            }
+            refreshMessages()
+            refreshConversations()
+        }
 
         /** Is this the draft Household saved in that conversation? (Used when a conversation opens.) */
         fun isHouseholdDraft(context: Context, threadId: Long, draftBody: String?): Boolean {

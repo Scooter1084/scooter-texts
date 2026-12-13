@@ -1,0 +1,187 @@
+package com.scooter1084.texts.link
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.AlarmManagerCompat
+import androidx.core.app.NotificationCompat
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.notificationManager
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.SimpleContactsHelper
+import com.scooter1084.texts.R
+import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.draftsDB
+import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.extensions.notificationHelper
+import com.scooter1084.texts.helpers.refreshConversations
+import com.scooter1084.texts.messaging.SendOutcome
+import com.scooter1084.texts.messaging.sendMessageForOutcome
+import com.scooter1084.texts.models.Draft
+import com.scooter1084.texts.receivers.HouseholdSendReceiver
+
+/**
+ * A text Household was told "yes" to waits for the Undo time first (Settings, Sending), with a notification
+ * that says who it's going to and has an Undo button. Undo keeps the words as a draft in that chat; nothing goes.
+ * If the phone restarts while a text is waiting, it is not sent: it becomes a draft.
+ */
+object HouseholdSends {
+    private const val PREFS = "scooter_household_sends"
+    private const val CHANNEL = "household_sending"
+    private const val NOTIFICATION_BASE = 86_000_000
+    const val EXTRA_ID = "household_send_id"
+    const val ACTION_SEND_NOW = "com.scooter1084.texts.HOUSEHOLD_SEND_NOW"
+    const val ACTION_UNDO = "com.scooter1084.texts.HOUSEHOLD_UNDO"
+
+    private class Waiting(val number: String, val body: String, val subId: Int?, val at: Long)
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Holds the text for the Undo time. Returns false when there is no Undo time, so it is sent straight away. */
+    fun hold(context: Context, number: String, body: String, subId: Int?): Boolean {
+        val seconds = context.config.undoSendSeconds
+        if (seconds <= 0) return false
+        val id = (System.currentTimeMillis() % 1_000_000).toInt()
+        val at = System.currentTimeMillis() + seconds * 1000L
+        prefs(context).edit()
+            .putString("${id}_number", number)
+            .putString("${id}_body", body)
+            .putInt("${id}_sub", subId ?: -1)
+            .putLong("${id}_at", at)
+            .commit()
+        arm(context, id, at)
+        showWaiting(context, id, number, body, seconds)
+        return true
+    }
+
+    private fun read(context: Context, id: Int): Waiting? {
+        val p = prefs(context)
+        val number = p.getString("${id}_number", null) ?: return null
+        val body = p.getString("${id}_body", null) ?: return null
+        val sub = p.getInt("${id}_sub", -1)
+        return Waiting(number, body, sub.takeIf { it != -1 }, p.getLong("${id}_at", 0L))
+    }
+
+    private fun forget(context: Context, id: Int) {
+        prefs(context).edit()
+            .remove("${id}_number").remove("${id}_body").remove("${id}_sub").remove("${id}_at")
+            .commit()
+    }
+
+    private fun waitingIds(context: Context) =
+        prefs(context).all.keys.filter { it.endsWith("_number") }.mapNotNull { it.substringBefore('_').toIntOrNull() }
+
+    /** The Undo time is up: send it now (unless the switch was turned off meanwhile; then it becomes a draft). */
+    fun sendNow(context: Context, id: Int) {
+        val waiting = read(context, id) ?: return
+        forget(context, id)
+        context.notificationManager.cancel(NOTIFICATION_BASE + id)
+        if (!context.config.householdMaySend) {
+            keepAsDraft(context, waiting)
+            return
+        }
+        val outcome = context.sendMessageForOutcome(
+            text = waiting.body,
+            addresses = listOf(waiting.number),
+            subId = waiting.subId,
+            attachments = emptyList(),
+            showErrors = false
+        )
+        if (outcome == SendOutcome.HANDED_OFF) {
+            TextLink.afterSent(context, waiting.number, waiting.body)
+        } else {
+            keepAsDraft(context, waiting)
+            val threadId = context.getThreadId(waiting.number)
+            context.notificationHelper.showSendingFailedNotification(waiting.number, threadId)
+        }
+    }
+
+    /** Undo: nothing is sent, and the words wait as a draft in that chat. */
+    fun undo(context: Context, id: Int) {
+        val waiting = read(context, id) ?: return
+        forget(context, id)
+        alarmManager(context).cancel(alarmIntent(context, id))
+        context.notificationManager.cancel(NOTIFICATION_BASE + id)
+        keepAsDraft(context, waiting)
+        context.toast(R.string.household_send_undone)
+    }
+
+    /** After a restart nothing waiting is sent; after an update or a clock change the wait carries on. */
+    fun afterRestartOrUpdate(context: Context, phoneRestarted: Boolean) {
+        waitingIds(context).forEach { id ->
+            val waiting = read(context, id) ?: return@forEach
+            if (phoneRestarted) {
+                forget(context, id)
+                keepAsDraft(context, waiting)
+            } else {
+                arm(context, id, waiting.at)
+            }
+        }
+    }
+
+    private fun keepAsDraft(context: Context, waiting: Waiting) {
+        val threadId = context.getThreadId(waiting.number)
+        if (threadId == 0L) return
+        val existing = context.draftsDB.getDraftById(threadId)?.body.orEmpty()
+        if (existing.isNotBlank() && existing != waiting.body) return // his own draft stays
+        context.draftsDB.insertOrUpdate(Draft(threadId = threadId, body = waiting.body, date = System.currentTimeMillis()))
+        TextLink.markHouseholdDraft(context, threadId, waiting.body)
+        refreshConversations()
+    }
+
+    private fun alarmManager(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private fun receiverIntent(context: Context, id: Int, action: String): PendingIntent {
+        val intent = Intent(context, HouseholdSendReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id)
+        val code = if (action == ACTION_UNDO) id * 2 + 1 else id * 2
+        return PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun alarmIntent(context: Context, id: Int) = receiverIntent(context, id, ACTION_SEND_NOW)
+
+    private fun arm(context: Context, id: Int, at: Long) {
+        val whenAt = maxOf(at, System.currentTimeMillis() + 500)
+        val pending = alarmIntent(context, id)
+        try {
+            AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager(context), AlarmManager.RTC_WAKEUP, whenAt, pending)
+        } catch (_: SecurityException) {
+            alarmManager(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pending)
+        }
+    }
+
+    private fun showWaiting(context: Context, id: Int, number: String, body: String, seconds: Int) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, context.getString(R.string.household_send_channel), NotificationManager.IMPORTANCE_HIGH)
+        )
+        val who = try {
+            SimpleContactsHelper(context).getNameFromPhoneNumber(number)
+        } catch (_: Exception) {
+            number
+        }
+        val title = context.getString(R.string.household_send_title, who, seconds)
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setContentTitle(context.getString(R.string.household_send_title_private))
+            .build()
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setColor(context.getProperPrimaryColor())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setTimeoutAfter(seconds * 1000L + 2000L)
+            .setOngoing(true)
+            .addAction(0, context.getString(R.string.undo), receiverIntent(context, id, ACTION_UNDO))
+            .build()
+        manager.notify(NOTIFICATION_BASE + id, notification)
+    }
+}

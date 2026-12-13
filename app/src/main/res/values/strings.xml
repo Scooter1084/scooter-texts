@@ -639,6 +639,12 @@
     <string name="mute_8_hours">8 hours</string>
     <string name="mute_until_tomorrow">Until tomorrow morning</string>
     <string name="mute_for_good">Until I turn them back on</string>
+    <string name="household_may_send">🏠  Let Household send texts</string>
+    <string name="household_may_send_detail">After you say yes to \"Send it?\", it waits for your Undo time with an Undo button first. Off: Household can only leave drafts.</string>
+    <string name="household_send_channel">Texts Household is sending</string>
+    <string name="household_send_title">Sending to %1$s in %2$d s</string>
+    <string name="household_send_title_private">Sending a text…</string>
+    <string name="household_send_undone">Not sent. It\'s saved as a draft.</string>
     <string name="chat_muted">Muted. Texts still arrive, just quietly.</string>
     <string name="chat_unmuted">Notifications are back on for this chat</string>
 

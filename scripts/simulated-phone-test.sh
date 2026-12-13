@@ -1270,6 +1270,25 @@ else
     fail "the Swipes screen did not open"
 fi
 
+# Settings > Handy extras: the switch that lets Household send texts (on, unless he turns it off)
+if open_setting "Watch" && adb shell input keyevent KEYCODE_BACK && sleep 2 && dump_ui "$OUT/current.xml"; then
+    for i in 1 2 3; do
+        if screen_has 'Let Household send texts'; then break; fi
+        adb shell input swipe 540 1700 540 900 300
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+    done
+    if screen_has 'Let Household send texts'; then
+        pass "Handy extras has the Let Household send texts switch"
+    else
+        snap "no-household-switch"
+        fail "the Let Household send texts switch is missing from Handy extras"
+    fi
+else
+    fail "could not open Handy extras"
+fi
+go_to_chat_list || true
+
 # Settings > Read it voice: pick another voice and hear the sample
 if open_setting "Read it voice" && wait_for 'text="Luna"' 15; then
     pass "the Read it voice screen opens"

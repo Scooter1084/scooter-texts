@@ -248,6 +248,9 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
                     startActivity(Intent(this, WatchActivity::class.java))
                 }
+                onOff(card, R.string.household_may_send, R.string.household_may_send_detail, config.householdMaySend) {
+                    config.householdMaySend = it
+                }
             }
 
             SECTION_CHAT_LIST -> {

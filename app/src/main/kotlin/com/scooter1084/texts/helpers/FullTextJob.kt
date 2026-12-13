@@ -96,5 +96,14 @@ class FullTextJob : JobService() {
         }
 
         private const val LATEST_EXTRA_MILLIS = 4_000L
+
+        /** He answered or read the chat: the full text must not come back afterwards. */
+        fun cancel(context: Context, threadId: Long) {
+            val id = FIRST_JOB_ID + Math.floorMod(threadId, JOB_ID_RANGE.toLong()).toInt()
+            try {
+                (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancel(id)
+            } catch (_: Exception) {
+            }
+        }
     }
 }

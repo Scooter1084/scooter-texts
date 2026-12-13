@@ -11,6 +11,7 @@ import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.extensions.*
+import com.scooter1084.texts.helpers.FullTextJob
 import com.scooter1084.texts.helpers.REPLY
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.THREAD_NUMBER
@@ -25,7 +26,12 @@ class DirectReplyReceiver : BroadcastReceiver() {
 
         body = context.removeDiacriticsIfNeeded(body)
 
-        if (address != null) {
+        if (address == null) return
+        // Android may pause the app as soon as this returns: keep it awake until the notification is gone
+        val pendingResult = goAsync()
+        // the private banner's full-text repost must not bring the notification back after this reply
+        FullTextJob.cancel(context, threadId)
+        run {
             var subscriptionId: Int? = null
             val availableSIMs = context.subscriptionManagerCompat().activeSubscriptionInfoList
             if ((availableSIMs?.size ?: 0) > 1) {
@@ -62,19 +68,21 @@ class DirectReplyReceiver : BroadcastReceiver() {
                     context.showErrorToast(e)
                 }
 
-                if (sent) {
-                    // once the reply is sent, the notification goes away and the chat counts as read
-                    Handler(Looper.getMainLooper()).post {
+                try {
+                    if (sent) {
+                        // once the reply is sent, the notification goes away and the chat counts as read
                         context.notificationManager.cancel(threadId.hashCode())
-                    }
-                    context.markThreadMessagesRead(threadId)
-                    context.conversationsDB.markRead(threadId)
-                } else {
-                    // not sent: the chat stays unread, and a "not sent" notice says so
-                    Handler(Looper.getMainLooper()).post {
+                        context.markThreadMessagesRead(threadId)
+                        context.conversationsDB.markRead(threadId)
+                    } else {
+                        // not sent: the chat stays unread, and a "not sent" notice says so
                         context.notificationManager.cancel(threadId.hashCode())
-                        context.notificationHelper.showSendingFailedNotification(address, threadId)
+                        Handler(Looper.getMainLooper()).post {
+                            context.notificationHelper.showSendingFailedNotification(address, threadId)
+                        }
                     }
+                } finally {
+                    pendingResult.finish()
                 }
             }
         }
