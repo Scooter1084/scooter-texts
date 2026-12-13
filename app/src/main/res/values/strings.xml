@@ -496,10 +496,11 @@
     <string name="picture_size_short">Shrink photos I send</string>
     <string name="notification_sound_short">Sound, vibration and pop-ups</string>
     <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
-    <string name="lock_screen_show">A text\'s notification shows</string>
+    <string name="lock_screen_show">When a text pops up, show</string>
+    <string name="lock_screen_show_note">Pull down your notifications to see the whole text.</string>
     <string name="lock_name_and_text">Who and what</string>
     <string name="lock_name_only">Who only</string>
-    <string name="lock_nothing">Just \"New text\"</string>
+    <string name="lock_nothing">Just \"New message\"</string>
     <string name="default_buzz">Buzz for texts</string>
     <string name="own_buzz_hint">Want someone to buzz differently? Open their chat, tap ⋮, then Sound and buzz for this chat.</string>
     <string name="auto_copy_codes_detail">Ready to paste. Never from locked chats.</string>

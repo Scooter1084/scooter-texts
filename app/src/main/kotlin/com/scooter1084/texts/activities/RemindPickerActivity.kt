@@ -2,12 +2,21 @@ package com.scooter1084.texts.activities
 
 import android.content.Context
 import android.content.Intent
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
+import android.view.Window
+import android.view.WindowManager
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.toast
 import com.scooter1084.texts.R
-import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.THREAD_ID
 
@@ -29,17 +38,37 @@ class RemindPickerActivity : AppCompatActivity() {
         val names = MINUTES.map { minutes ->
             if (minutes < MINUTES_IN_HOUR) getString(R.string.remind_in_minutes, minutes) else getString(R.string.remind_in_1_hour)
         }
-        val sheet = PillSheet.show(this) { box, ui, close ->
-            ui.note(box, getString(R.string.remind_me_when))
-            ui.choices(box, names, -1) { index ->
-                val at = System.currentTimeMillis() + MINUTES[index] * MILLIS_IN_MINUTE
-                notificationManager.cancel(threadId.hashCode())
-                Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
-                toast(R.string.reminder_set)
-                close()
+        // a small rounded card in the middle of the screen
+        val density = resources.displayMetrics.density
+        val ui = PillUi(this)
+        val dialog = Dialog(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (CARD_PADDING_DP * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(getProperBackgroundColor())
+                cornerRadius = CARD_RADIUS_DP * density
             }
         }
-        sheet.setOnDismissListener { finish() }
+        ui.note(box, getString(R.string.remind_me_when))
+        ui.choices(box, names, -1) { index ->
+            val at = System.currentTimeMillis() + MINUTES[index] * MILLIS_IN_MINUTE
+            notificationManager.cancel(threadId.hashCode())
+            Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
+            toast(R.string.reminder_set)
+            dialog.dismiss()
+        }
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(box)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+            val side = (CARD_SIDE_DP * density).toInt()
+            setLayout(resources.displayMetrics.widthPixels - 2 * side, WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.setOnDismissListener { finish() }
+        dialog.show()
     }
 
     companion object {
@@ -48,6 +77,9 @@ class RemindPickerActivity : AppCompatActivity() {
         private val MINUTES = listOf(5, 20, 30, 60)
         private const val MINUTES_IN_HOUR = 60
         private const val MILLIS_IN_MINUTE = 60_000L
+        private const val CARD_PADDING_DP = 20
+        private const val CARD_RADIUS_DP = 28
+        private const val CARD_SIDE_DP = 24
 
         fun intent(context: Context, threadId: Long, who: String, body: String) =
             Intent(context, RemindPickerActivity::class.java)

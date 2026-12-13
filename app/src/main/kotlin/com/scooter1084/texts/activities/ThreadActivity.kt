@@ -47,7 +47,6 @@ import android.text.format.DateUtils.FORMAT_SHOW_DATE
 import android.text.format.DateUtils.FORMAT_SHOW_TIME
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -304,32 +303,80 @@ open class ThreadActivity : SimpleActivity() {
         }
         ViewCompat.requestApplyInsets(content)
 
-        val minFling = POPUP_FLING_DP * metrics.density
-        val swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                if (kotlin.math.abs(velocityX) < minFling && kotlin.math.abs(velocityY) < minFling) return false
-                swipePopupAway()
-                return true
-            }
-        })
-        popupSwipe = swipe
+        popupDragOn = true
     }
 
-    /** Watches swipes that start on the pop-up's top bar or the dimmed space above it. */
-    private var popupSwipe: GestureDetector? = null
-    private var swipeStartedAtTop = false
+    // Dragging the pop-up away: the card follows the finger from its top bar (or the dimmed space above it).
+    // Let go far enough or with a quick flick and it slides off; otherwise it springs back.
+    private var popupDragOn = false
+    private var dragFromTop = false
+    private var dragging = false
+    private var dragAcross = false
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragSpeed: android.view.VelocityTracker? = null
 
-    // The swipe is seen here, before the chat's own views, which would otherwise take a downward drag for themselves.
+    // The drag is seen here, before the chat's own views, which would otherwise take a downward drag for themselves.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        val swipe = popupSwipe
-        if (swipe != null) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        if (!popupDragOn || isFinishing) return super.dispatchTouchEvent(event)
+        val card = binding.root
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
                 val place = IntArray(2)
                 binding.threadToolbar.getLocationOnScreen(place)
-                swipeStartedAtTop = event.rawY <= place[1] + binding.threadToolbar.height
+                dragFromTop = event.rawY <= place[1] + binding.threadToolbar.height
+                dragging = false
+                dragStartX = event.rawX
+                dragStartY = event.rawY
+                dragSpeed?.recycle()
+                dragSpeed = if (dragFromTop) android.view.VelocityTracker.obtain() else null
             }
-            if (swipeStartedAtTop && swipe.onTouchEvent(event) && isFinishing) return true
+        }
+        if (!dragFromTop) return super.dispatchTouchEvent(event)
+        dragSpeed?.addMovement(event)
+        val dx = event.rawX - dragStartX
+        val dy = event.rawY - dragStartY
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && kotlin.math.hypot(dx, dy) > android.view.ViewConfiguration.get(this).scaledTouchSlop) {
+                    dragging = true
+                    dragAcross = kotlin.math.abs(dx) > kotlin.math.abs(dy)
+                    // the chat's views stop seeing this touch
+                    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                if (dragging) {
+                    if (dragAcross) card.translationX = dx else card.translationY = dy
+                    val moved = kotlin.math.abs(if (dragAcross) dx else dy)
+                    card.alpha = 1f - POPUP_DRAG_FADE * minOf(1f, moved / maxOf(1, card.height))
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val tracker = dragSpeed
+                dragSpeed = null
+                if (dragging) {
+                    dragging = false
+                    tracker?.computeCurrentVelocity(MILLIS_IN_SECOND)
+                    val speed = (if (dragAcross) tracker?.xVelocity else tracker?.yVelocity) ?: 0f
+                    tracker?.recycle()
+                    val moved = if (dragAcross) dx else dy
+                    val size = if (dragAcross) card.width else card.height
+                    val flick = kotlin.math.abs(speed) > POPUP_FLING_DP * resources.displayMetrics.density &&
+                        kotlin.math.sign(speed) == kotlin.math.sign(moved)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && (kotlin.math.abs(moved) > size * POPUP_DRAG_AWAY || flick)) {
+                        val away = kotlin.math.sign(if (moved != 0f) moved else speed) * resources.displayMetrics.heightPixels
+                        card.animate().apply { if (dragAcross) translationX(away) else translationY(away) }
+                            .alpha(0f).setDuration(POPUP_SLIDE_MILLIS).withEndAction { swipePopupAway() }.start()
+                    } else {
+                        card.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(POPUP_SLIDE_MILLIS).start()
+                    }
+                    return true
+                }
+                tracker?.recycle()
+            }
         }
         return super.dispatchTouchEvent(event)
     }
@@ -3165,6 +3212,9 @@ open class ThreadActivity : SimpleActivity() {
         private const val POPUP_GAP_DP = 12
         private const val POPUP_DIM = 0.45f
         private const val POPUP_FLING_DP = 600
+        private const val POPUP_DRAG_FADE = 0.6f
+        private const val POPUP_DRAG_AWAY = 0.3f
+        private const val POPUP_SLIDE_MILLIS = 200L
         private const val VOICE_CANCEL_DISTANCE = 1.5f
         private const val VOICE_TICK_MILLIS = 500L
         private const val SECONDS_IN_MINUTE = 60

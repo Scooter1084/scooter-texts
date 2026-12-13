@@ -112,7 +112,7 @@ settings_page_of() {
         "Clean up texts"|"Weekly backup") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
-        "Triple"|"Normal") echo "Notifications\"" ;;
+        "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
         *) echo "" ;;
     esac
 }
@@ -1227,6 +1227,34 @@ if open_setting "Triple" && wait_for 'Triple, chosen"' 8; then
 else
     snap "buzz-for-texts"
     fail "the buzz picked for all texts is not shown as picked"
+fi
+
+# Settings > Notifications: "Who only" pops up without the text, then the pull-down shows the whole text
+if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+    adb emu sms send "$FRIEND" "Private banner words" || true
+    if wait_for_notification "New message" 45; then
+        adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
+        if grep -q "Private banner words" "$OUT/notifications-private.txt"; then
+            fail "the pop-up showed the text with Who only chosen (see notifications-private.txt)"
+        else
+            pass "with Who only, the pop-up does not show the text"
+        fi
+        if wait_for_notification "Private banner words" 20; then
+            pass "a few seconds later the pull-down shows the whole text"
+        else
+            fail "the pull-down never showed the whole text"
+        fi
+    else
+        fail "no notification came for the private banner check"
+    fi
+    open_setting "Who and what" || true
+    sleep 1
+else
+    snap "who-only"
+    fail "could not choose Who only"
 fi
 
 # Settings > Watch: the quick replies for the watch

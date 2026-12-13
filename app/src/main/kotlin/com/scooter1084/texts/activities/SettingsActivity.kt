@@ -232,6 +232,7 @@ class SettingsActivity : SimpleActivity() {
                     config.lockScreenVisibilitySetting = lockChoices[it]
                     build()
                 }
+                if (config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) ui.note(card, getString(R.string.lock_screen_show_note))
                 onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
             }
 

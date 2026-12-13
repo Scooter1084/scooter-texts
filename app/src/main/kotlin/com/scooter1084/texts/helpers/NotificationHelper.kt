@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -49,8 +51,12 @@ class NotificationHelper(private val context: Context) {
         threadId: Long,
         bitmap: Bitmap?,
         sender: String?,
-        alertOnlyOnce: Boolean = false
+        alertOnlyOnce: Boolean = false,
+        fullNow: Boolean = false,
     ) {
+        // "When a text pops up, show": the pop-up banner shows only that much; a few seconds later,
+        // once the banner is gone, the notification quietly shows the whole text in the pull-down
+        val shows = if (fullNow) LOCK_SCREEN_SENDER_MESSAGE else context.config.lockScreenVisibilitySetting
         val flags = ChatFlags(context)
         // a muted chat still gets its texts, just without a notification
         if (flags.isMuted(threadId)) {
@@ -167,7 +173,7 @@ class NotificationHelper(private val context: Context) {
             // "Hide text on lock screen": if the phone is unlocked now, the text is shown, so this
             // notification must not appear on the lock screen at all once the phone locks.
             if (notificationLook.hideOnLockScreen == true && !hideText) setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            when (context.config.lockScreenVisibilitySetting) {
+            when (shows) {
                 LOCK_SCREEN_NOTHING -> {
                     setContentTitle(context.getString(R.string.new_message))
                     setLargeIcon(null as Bitmap?)
@@ -218,7 +224,7 @@ class NotificationHelper(private val context: Context) {
                 copyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val label = if (context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+            val label = if (shows == LOCK_SCREEN_SENDER_MESSAGE) {
                 context.getString(R.string.copy_code_with_number, code)
             } else {
                 context.getString(R.string.copy_code)
@@ -232,7 +238,7 @@ class NotificationHelper(private val context: Context) {
             markAsReadPendingIntent
         )
 
-        if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+        if (replyAction != null) {
             builder.addAction(replyAction)
         }
 
@@ -245,6 +251,20 @@ class NotificationHelper(private val context: Context) {
         }
 
         UnreadWidget.update(context)
+        if (shows != LOCK_SCREEN_SENDER_MESSAGE) {
+            // the private banner: no conversation shortcut, which would show the name and picture
+            val earlier = getOldMessages(notificationId)
+            if (earlier.isNotEmpty()) history[notificationId] = earlier
+            latestText[notificationId] = messageId
+            notificationManager.notify(notificationId, builder.build())
+            Handler(Looper.getMainLooper()).postDelayed({
+                val stillShowing = notificationManager.activeNotifications.any { it.id == notificationId }
+                if (stillShowing && latestText[notificationId] == messageId) {
+                    showMessageNotification(messageId, isMms, address, body, threadId, bitmap, sender, alertOnlyOnce = true, fullNow = true)
+                }
+            }, BANNER_MILLIS)
+            return
+        }
         // a hidden chat gets no conversation shortcut, because that would show its name
         if (isHidden) {
             notificationManager.notify(notificationId, builder.build())
@@ -369,7 +389,7 @@ class NotificationHelper(private val context: Context) {
     private fun getOldMessages(notificationId: Int): List<NotificationCompat.MessagingStyle.Message> {
         val currentNotification =
             notificationManager.activeNotifications.find { it.id == notificationId }
-        return if (currentNotification != null) {
+        val shown = if (currentNotification != null) {
             val activeStyle =
                 NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(
                     currentNotification.notification
@@ -378,6 +398,15 @@ class NotificationHelper(private val context: Context) {
         } else {
             emptyList()
         }
+        // while a private banner was showing, the earlier texts were kept aside
+        return shown.ifEmpty { if (currentNotification != null) history.remove(notificationId).orEmpty() else emptyList() }
+    }
+
+    companion object {
+        /** How long the private pop-up banner shows before the pull-down gets the whole text. */
+        private const val BANNER_MILLIS = 6_000L
+        private val history = java.util.concurrent.ConcurrentHashMap<Int, List<NotificationCompat.MessagingStyle.Message>>()
+        private val latestText = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     }
 }
 
