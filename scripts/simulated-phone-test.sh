@@ -112,6 +112,7 @@ settings_page_of() {
         "Clean up texts"|"Weekly backup") [ "$1" = "Weekly backup" ] && echo "Backup\"" || echo "Archive and bin\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Swipes on the chat list"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
+        "Triple"|"Normal") echo "Notifications\"" ;;
         *) echo "" ;;
     esac
 }
@@ -1184,6 +1185,16 @@ if open_setting "Read it voice" && wait_for 'text="Try it"' 15; then
     fi
 else
     fail "the Read it voice screen did not open"
+fi
+
+# Settings > Notifications: the buzz for all texts shows the one picked
+if open_setting "Triple" && wait_for 'Triple, chosen"' 8; then
+    pass "picking a buzz for all texts shows it as picked"
+    tap 'text="Normal"' || true
+    sleep 1
+else
+    snap "buzz-for-texts"
+    fail "the buzz picked for all texts is not shown as picked"
 fi
 
 # Settings > Watch: the quick replies for the watch

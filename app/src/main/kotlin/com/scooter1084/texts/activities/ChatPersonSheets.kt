@@ -90,6 +90,7 @@ class ChatPersonSheets(
             val names = PersonSounds.BUZZ_NAMES.map { activity.getString(it) }
             val current = if (hasOwn) PersonSounds.BUZZES.indexOf(sounds.buzzFor(thread)) else 0
             ui.choices(box, names, current) { index ->
+                PersonSounds.tryOut(activity, PersonSounds.BUZZES[index])
                 close()
                 sounds.setBuzz(thread, PersonSounds.BUZZES[index], chatTitle())
                 activity.toast(activity.getString(R.string.buzz_set, names[index]))

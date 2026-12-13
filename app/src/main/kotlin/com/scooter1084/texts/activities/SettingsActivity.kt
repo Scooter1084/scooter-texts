@@ -217,10 +217,12 @@ class SettingsActivity : SimpleActivity() {
                 }
                 ui.caption(card, getString(R.string.default_buzz))
                 val buzzNames = PersonSounds.BUZZ_NAMES.map { getString(it) }
+                // tapping a buzz plays it, so you can feel it, and picks it
                 ui.choices(card, buzzNames, PersonSounds.BUZZES.indexOf(config.defaultBuzz).coerceAtLeast(0)) {
+                    PersonSounds.tryOut(this, PersonSounds.BUZZES[it])
                     config.defaultBuzz = PersonSounds.BUZZES[it]
                     PersonSounds.forgetOldDefaults(applicationContext)
-                    toast(getString(R.string.buzz_set, buzzNames[it]))
+                    build()
                 }
                 ui.note(card, getString(R.string.own_buzz_hint))
                 ui.caption(card, getString(R.string.lock_screen_show))

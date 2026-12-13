@@ -126,8 +126,40 @@ class PersonSounds(private val context: Context) {
         const val BUZZ_LONG = 2
         const val BUZZ_HEARTBEAT = 3
         const val BUZZ_NONE = 4
-        val BUZZES = listOf(BUZZ_NORMAL, BUZZ_SHORT, BUZZ_LONG, BUZZ_HEARTBEAT, BUZZ_NONE)
-        val BUZZ_NAMES = listOf(R.string.buzz_normal, R.string.buzz_short, R.string.buzz_long, R.string.buzz_heartbeat, R.string.buzz_none)
+        const val BUZZ_DOUBLE = 5
+        const val BUZZ_TRIPLE = 6
+        const val BUZZ_SOS = 7
+        const val BUZZ_WAVE = 8
+
+        // shown in this order; the numbers above are what is saved, so they never change
+        val BUZZES = listOf(BUZZ_NORMAL, BUZZ_SHORT, BUZZ_DOUBLE, BUZZ_TRIPLE, BUZZ_LONG, BUZZ_HEARTBEAT, BUZZ_SOS, BUZZ_WAVE, BUZZ_NONE)
+        val BUZZ_NAMES = listOf(
+            R.string.buzz_normal, R.string.buzz_short, R.string.buzz_double, R.string.buzz_triple, R.string.buzz_long,
+            R.string.buzz_heartbeat, R.string.buzz_sos, R.string.buzz_wave, R.string.buzz_none,
+        )
+
+        /** What "Normal" feels like when tried out: the phone's own pattern is close to this. */
+        private val NORMAL_FEEL = longArrayOf(0, 300, 200, 300)
+
+        /** Plays a buzz once, so it can be felt before it is picked. */
+        fun tryOut(context: Context, buzz: Int) {
+            val pattern = patternFor(buzz) ?: return
+            val timings = pattern.ifEmpty { NORMAL_FEEL }
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
+            }
+            if (!vibrator.hasVibrator()) return
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            vibrator.cancel()
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(android.os.VibrationEffect.createWaveform(timings, -1), attributes)
+        }
 
         // empty means the phone's own pattern, null means no buzz
         private val PATTERNS: Map<Int, LongArray?> = mapOf(
@@ -135,6 +167,10 @@ class PersonSounds(private val context: Context) {
             BUZZ_SHORT to longArrayOf(0, 120),
             BUZZ_LONG to longArrayOf(0, 900),
             BUZZ_HEARTBEAT to longArrayOf(0, 120, 120, 120, 500, 120, 120, 120),
+            BUZZ_DOUBLE to longArrayOf(0, 150, 120, 150),
+            BUZZ_TRIPLE to longArrayOf(0, 120, 100, 120, 100, 120),
+            BUZZ_SOS to longArrayOf(0, 100, 100, 100, 100, 100, 250, 350, 120, 350, 120, 350, 250, 100, 100, 100, 100, 100),
+            BUZZ_WAVE to longArrayOf(0, 100, 80, 200, 80, 350, 80, 200, 80, 100),
             BUZZ_NONE to null,
         )
     }

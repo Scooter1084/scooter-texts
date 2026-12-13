@@ -708,6 +708,10 @@
     <string name="buzz_long">Long</string>
     <string name="buzz_heartbeat">Heartbeat</string>
     <string name="buzz_none">No buzz</string>
+    <string name="buzz_double">Double</string>
+    <string name="buzz_triple">Triple</string>
+    <string name="buzz_sos">SOS</string>
+    <string name="buzz_wave">Wave</string>
 
     <!-- Clean up -->
     <string name="clean_up_title">Clean up texts</string>
