@@ -78,7 +78,20 @@ class MmsReceiver : MmsReceivedReceiver() {
         } catch (e: Exception) {
             null
         }
-
+        // the picture itself, screen-sized and uncut, so the notification and watch can show it big
+        try {
+            val first = mms.attachment!!.attachments.first()
+            if (first.mimetype.startsWith("image/")) {
+                val big = Glide.with(context)
+                    .asBitmap()
+                    .load(first.getUri())
+                    .fitCenter()
+                    .into(NOTIFICATION_PICTURE_PX, NOTIFICATION_PICTURE_PX)
+                    .get()
+                com.scooter1084.texts.helpers.NotificationPictures.save(context, mms.id, big)
+            }
+        } catch (_: Exception) {
+        }
 
         val senderName = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use {
             context.getNameFromAddress(address, it)

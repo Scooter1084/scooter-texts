@@ -575,6 +575,7 @@
     <string name="icon_from_picture">Shape from this chat\'s picture</string>
     <string name="icon_letter_hint">One letter or number</string>
     <string name="picture_contact">Contact photo</string>
+    <string name="notification_picture">📷 Picture</string>
     <string name="picture_chat">Picture for this chat</string>
     <string name="picture_emoji">Emoji on a color</string>
     <string name="picture_emoji_hint">One emoji</string>

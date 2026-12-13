@@ -155,7 +155,11 @@ class NotificationHelper(private val context: Context) {
         val hideText = flags.isLocked(threadId) ||
             (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
         val shownBody = if (hideText) context.getString(R.string.new_message) else body
-        val showPhoto = isMms && bitmap != null && notificationLook.photoPreviews != false && !hideText
+        val photosAllowed = isMms && !isHidden && notificationLook.photoPreviews != false && !hideText
+        // the picture itself, shown full width in the notification (and on the watch)
+        val bigPicture = if (photosAllowed) NotificationPictures.find(context, messageId) else null
+        // with the picture shown big, the round icon is the person again, not a tiny copy of the picture
+        val showPhoto = photosAllowed && bitmap != null && bigPicture == null
         // the chat's picture is made once and used for both the icon and the person
         val chatPicture = if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId)
         val largeIcon = (if (showPhoto) bitmap else null)
@@ -196,7 +200,7 @@ class NotificationHelper(private val context: Context) {
 
                 LOCK_SCREEN_SENDER_MESSAGE -> {
                     setLargeIcon(largeIcon)
-                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture))
+                    setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture))
                 }
 
                 LOCK_SCREEN_SENDER -> {
@@ -382,6 +386,7 @@ class NotificationHelper(private val context: Context) {
         notificationId: Int,
         name: String?,
         picture: Bitmap? = null,
+        bigPicture: android.net.Uri? = null,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
@@ -400,8 +405,11 @@ class NotificationHelper(private val context: Context) {
             earlier.forEach {
                 style.addMessage(it)
             }
+            // a picture text with no words still says something if the picture can't be shown
+            val words = if (bigPicture != null && body.isBlank()) context.getString(R.string.notification_picture) else body
             val newMessage =
-                NotificationCompat.MessagingStyle.Message(body, System.currentTimeMillis(), sender)
+                NotificationCompat.MessagingStyle.Message(words, System.currentTimeMillis(), sender)
+            if (bigPicture != null) newMessage.setData("image/jpeg", bigPicture)
             style.addMessage(newMessage)
         }
     }
