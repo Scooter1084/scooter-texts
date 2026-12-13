@@ -18,7 +18,7 @@ class RemindLaterReceiver : BroadcastReceiver() {
         val who = intent.getStringExtra(WHO).orEmpty()
         val body = intent.getStringExtra(BODY).orEmpty()
         context.notificationManager.cancel(threadId.hashCode())
-        Reminders(context.applicationContext).add(threadId, who, body, System.currentTimeMillis() + ONE_HOUR)
+        Reminders(context.applicationContext).add(threadId, who, body, System.currentTimeMillis() + ONE_HOUR, fromNotification = true)
     }
 
     companion object {

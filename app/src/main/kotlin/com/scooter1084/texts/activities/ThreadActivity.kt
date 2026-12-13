@@ -240,6 +240,8 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun cancelChatNotification() {
         notificationManager.cancel(threadId.hashCode())
+        // opening the chat also ends a "Remind in 1 hr" from its notification, and any reminder showing for it
+        Reminders(applicationContext).chatOpened(threadId)
     }
 
     private var popupKeyboardOpened = false

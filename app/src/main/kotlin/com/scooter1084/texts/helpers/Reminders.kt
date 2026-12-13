@@ -15,20 +15,22 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.receivers.ReminderReceiver
 
-data class Reminder(val id: Int, val threadId: Long, val who: String, val body: String, val at: Long)
+data class Reminder(val id: Int, val threadId: Long, val who: String, val body: String, val at: Long, val fromNotification: Boolean = false)
 
 /** "Remind me about this text later": a notification at a time the user picked. Kept on the phone only. */
 class Reminders(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun add(threadId: Long, who: String, body: String, at: Long): Reminder {
+    /** [fromNotification]: set with "Remind in 1 hr" on a notification; opening the chat before then cancels it. */
+    fun add(threadId: Long, who: String, body: String, at: Long, fromNotification: Boolean = false): Reminder {
         val id = prefs.getInt(KEY_NEXT_ID, FIRST_ID)
-        val reminder = Reminder(id, threadId, who, body.take(MAX_BODY), at)
+        val reminder = Reminder(id, threadId, who, body.take(MAX_BODY), at, fromNotification)
         val json = JSONObject()
             .put("threadId", threadId)
             .put("who", who)
             .put("body", reminder.body)
             .put("at", at)
+            .put("fromNotification", fromNotification)
         prefs.edit().putString(KEY_REMINDER + id, json.toString()).putInt(KEY_NEXT_ID, id + 1).apply()
         schedule(reminder)
         return reminder
@@ -36,7 +38,7 @@ class Reminders(private val context: Context) {
 
     fun get(id: Int): Reminder? = try {
         prefs.getString(KEY_REMINDER + id, null)?.let { JSONObject(it) }?.let {
-            Reminder(id, it.getLong("threadId"), it.optString("who"), it.optString("body"), it.getLong("at"))
+            Reminder(id, it.getLong("threadId"), it.optString("who"), it.optString("body"), it.getLong("at"), it.optBoolean("fromNotification"))
         }
     } catch (_: Exception) {
         null
@@ -48,14 +50,37 @@ class Reminders(private val context: Context) {
 
     fun remove(id: Int) = prefs.edit().remove(KEY_REMINDER + id).apply()
 
+    /**
+     * The chat was opened: a "Remind in 1 hr" from its notification is no longer needed, and any
+     * reminder already showing for this chat goes away. Reminders set inside the chat stay.
+     */
+    fun chatOpened(threadId: Long) {
+        all().filter { it.threadId == threadId && it.fromNotification }.forEach {
+            alarmManager().cancel(alarmIntent(it.id))
+            remove(it.id)
+        }
+        val manager = context.notificationManager
+        try {
+            manager.activeNotifications
+                .filter { it.notification.channelId == CHANNEL_ID && it.notification.extras.getLong(EXTRA_THREAD, -1L) == threadId }
+                .forEach { manager.cancel(it.id) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun alarmManager() = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private fun alarmIntent(id: Int): PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java).putExtra(REMINDER_ID, id)
+        return PendingIntent.getBroadcast(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
     /** Sets the alarms again, after the phone restarts or the app is updated. */
     fun rescheduleAll() = all().forEach { schedule(it) }
 
     private fun schedule(reminder: Reminder) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, ReminderReceiver::class.java).putExtra(REMINDER_ID, reminder.id)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val pendingIntent = PendingIntent.getBroadcast(context, reminder.id, intent, flags)
+        val alarmManager = alarmManager()
+        val pendingIntent = alarmIntent(reminder.id)
         val at = maxOf(reminder.at, System.currentTimeMillis() + 1000)
         try {
             AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, AlarmManager.RTC_WAKEUP, at, pendingIntent)
@@ -92,6 +117,7 @@ class Reminders(private val context: Context) {
             .setContentIntent(PendingIntent.getActivity(context, notificationId, open, flags))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
+            .addExtras(android.os.Bundle().apply { putLong(EXTRA_THREAD, threadId) })
             .build()
         try {
             manager.notify(notificationId, notification)
@@ -102,6 +128,7 @@ class Reminders(private val context: Context) {
 
     companion object {
         const val REMINDER_ID = "reminder_id"
+        private const val EXTRA_THREAD = "scooter_reminder_thread"
         private const val PREFS = "reminders"
         private const val KEY_REMINDER = "reminder_"
         private const val KEY_NEXT_ID = "next_id"

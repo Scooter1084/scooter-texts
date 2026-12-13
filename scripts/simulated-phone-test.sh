@@ -1404,6 +1404,19 @@ if wait_for "Button check" 10; then
         else
             fail "Remind in 1 hr marked the text read"
         fi
+        # opening the chat before the hour is up cancels the reminder
+        close_shade || true
+        if open_visitor_chat; then
+            sleep 2
+            if app_prefs reminders | grep -q "Button check"; then
+                fail "the reminder stayed after opening the chat"
+            else
+                pass "opening the chat cancels its Remind in 1 hr"
+            fi
+            adb shell input keyevent KEYCODE_BACK
+        else
+            fail "could not open the chat after Remind in 1 hr"
+        fi
     else
         fail "could not tap Remind in 1 hr"
     fi
