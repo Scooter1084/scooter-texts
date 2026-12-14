@@ -6,7 +6,8 @@
 <title>What's new</title>
 <!--
   The shared Scooter "What's new" kit page (from outputs/whats-new-kit), loaded in a WebView by ScooterWhatsNew.kt.
-  Add new notes at the TOP with update = WHATS_NEW_VERSION (in ScooterWhatsNew.kt), and bump that number.
+  Add new notes at the TOP with update = the next number, and set WHATS_NEW_VERSION (ScooterLook.kt) to it.
+  Any change to this page makes the card check again, and each note shows only once.
   Don't restyle the kit.
 -->
 <link rel="stylesheet" href="whats-new.css">
@@ -18,7 +19,14 @@
   var APP = "Scooter Texts";
   var KEY = "scooter-texts-whats-new";
   var NOTES = [
-    { id: "2026-12-13-hey-scooter-texts", update: 3, icon: "⌚", text: "**Texts you say to Hey Scooter.** Tell your watch or locked phone to text someone and the words wait as a draft in that conversation. Say **yes** to \"Send it?\" and it waits for your Undo time, with an **Undo** button, then goes. Turn it off in **Settings, Handy extras, Let Household send texts**." },
+    { id: "2026-12-14-faster", update: 4, icon: "⚡", text: "**Quicker texting.** A chat opens faster from a notification, and **Send** clears the box straight away while the text goes in the background." },
+    { id: "2026-12-14-pictures", update: 4, icon: "🖼️", text: "**Pictures open right away.** Tap one, then swipe sideways for the others in that chat. **Pinch** or **double-tap** to zoom, and drag to look around." },
+    { id: "2026-12-14-reply-thread", update: 4, icon: "💬", text: "**Notification replies show up.** Your reply appears in the notification for a moment, then it clears. The notification also shows the last few texts, yours included." },
+    { id: "2026-12-14-undo", update: 4, icon: "⏳", text: "**Undo waits for you.** Tap Send, then leave the chat, and the Undo timer keeps counting. Come back in time and **Undo** is still there." },
+    { id: "2026-12-14-blocked-words", update: 4, icon: "🚫", text: "**Blocked words go to Spam.** A stranger's text with one of your blocked words lands in **Spam** instead of being thrown away. Texts from your contacts always come through." },
+    { id: "2026-12-14-look", update: 4, icon: "🎨", text: "**One even colour** for the chat list cards, matching the colour you picked. Plus pill choices that never get cut off, and **Quiet this chat** instead of \"Mute\"." },
+    { id: "2026-12-14-locked", update: 4, icon: "🔒", text: "**Locked chats stay locked** on notifications: no Reply button, and with an app password on, nothing goes to your watch." },
+    { id: "2026-12-13-hey-scooter-texts", update: 3, icon: "⌚", text: "**Texts you say to Hey Scooter.** Tell your watch or locked phone to text someone and the words wait as a draft in that conversation. Say **yes** to \"Send it?\" and it waits for your Undo time, with an **Undo** button, then goes. Turn it off in **Settings › Sending › Let Household send texts**." },
     { id: "2026-12-13-pull-down-text", update: 3, icon: "👀", text: "**The pull-down shows the whole text right away.** With **Who only** or **Nothing**, only the pop-up banner keeps the words hidden." },
     { id: "2026-12-13-reply-clears", update: 3, icon: "✅", text: "**Replying from a notification clears it.** Once your reply goes, the notification goes too." },
     { id: "2026-12-13-pictures", update: 2, icon: "🖼️", text: "**Swipe through pictures.** Tap a picture or video in a chat, then swipe sideways for the others in that chat. Pinch or double-tap to zoom." },

@@ -18,13 +18,15 @@ import com.scooter1084.texts.extensions.config
 import java.io.File
 
 /**
- * The update number of the newest note in assets/whats-new/whatsnew.html.
- * When adding notes there (at the top, with this update number), bump this too.
+ * The update number of the newest note in assets/whats-new/whatsnew.html. The card no longer depends
+ * on bumping it (any change to the notes shows the card), but new notes should still use the next number
+ * so Settings › What's new groups them as "Latest update".
  */
-const val WHATS_NEW_VERSION = 3
+const val WHATS_NEW_VERSION = 4
 
 private const val SCOOTER_FONT = "scooter_nunito.ttf"
 private const val WHATS_NEW_LOAD_TIMEOUT_MS = 4000L
+private const val WHATS_NEW_PAGE = "whats-new/whatsnew.html"
 
 /**
  * The Scooter look (same as Household, Weather and Alarm): the orange, cream and navy colors are the defaults in
@@ -59,10 +61,19 @@ fun Context.applyScooterLookOnce() {
 @SuppressLint("SetJavaScriptEnabled")
 fun Activity.showScooterWhatsNew(all: Boolean = false) {
     val root = findViewById<ViewGroup>(android.R.id.content) ?: return
+    // the notes page itself is the "version": any new note changes it, so the card can never be
+    // forgotten by not bumping a number (the page still shows each note only once)
+    val notesStamp = try {
+        assets.open(WHATS_NEW_PAGE).use { it.readBytes().contentHashCode().toString() }
+    } catch (_: Exception) {
+        return
+    }
     val seenVersion = config.whatsNewSeenVersion
-    if (!all && seenVersion >= WHATS_NEW_VERSION) return // nothing new since the last card
-    val existing = all || seenVersion > 0
+    val seenStamp = config.whatsNewSeenNotes
+    if (!all && seenStamp == notesStamp) return // nothing new since the last card
+    val existing = all || seenVersion > 0 || seenStamp.isNotEmpty()
     config.whatsNewSeenVersion = WHATS_NEW_VERSION
+    config.whatsNewSeenNotes = notesStamp
 
     val web = try {
         WebView(this)
@@ -117,5 +128,5 @@ fun Activity.showScooterWhatsNew(all: Boolean = false) {
         if (existing) add("existing=1")
         if (all) add("all=1")
     }.joinToString("&")
-    web.loadUrl("file:///android_asset/whats-new/whatsnew.html" + if (query.isEmpty()) "" else "?$query")
+    web.loadUrl("file:///android_asset/$WHATS_NEW_PAGE" + if (query.isEmpty()) "" else "?$query")
 }

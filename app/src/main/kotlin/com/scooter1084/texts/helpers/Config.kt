@@ -232,6 +232,11 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt("scooter_clean_up_old_months", 12)
         set(value) = prefs.edit().putInt("scooter_clean_up_old_months", value).apply()
 
+    /** A stamp of the What's new notes last checked; a changed page means there may be new notes. */
+    var whatsNewSeenNotes: String
+        get() = prefs.getString("scooter_whats_new_seen_notes", "").orEmpty()
+        set(value) = prefs.edit().putString("scooter_whats_new_seen_notes", value).apply()
+
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)
         set(value) = prefs.edit().putInt("scooter_whats_new_seen_version", value).apply()
