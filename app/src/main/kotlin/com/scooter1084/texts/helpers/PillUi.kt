@@ -158,34 +158,66 @@ class PillUi(private val context: Context) {
 
     /** A line of pills to pick one of. The chosen one is filled in. */
     fun choices(parent: ViewGroup, options: List<String>, selected: Int, onPick: (Int) -> Unit): View {
-        val lines = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        // pills that do not fit on a line move down to the next one, measured against the room really
+        // there (a pop-up card is narrower than the screen), so none is ever squeezed or cut off
+        val lines = PillFlow(context, dp(SMALL_GAP_DP)).apply {
             setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), 0)
         }
-        // pills that do not fit on a line move down to the next one, so none is ever cut off
-        val room = context.resources.displayMetrics.widthPixels - dp(SCREEN_SIDE_SPACE_DP)
-        var line: LinearLayout? = null
-        var used = 0
         options.forEachIndexed { index, option ->
             val chip = pill(option, selected = index == selected)
             chip.setOnClickListener { onPick(index) }
-            chip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-            val width = chip.measuredWidth + dp(SMALL_GAP_DP)
-            val current = line
-            val target = if (current == null || used + width > room) {
-                used = 0
-                LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also {
-                    lines.addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(SMALL_GAP_DP) })
-                    line = it
-                }
-            } else {
-                current
-            }
-            used += width
-            target.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(SMALL_GAP_DP) })
+            lines.addView(chip, ViewGroup.LayoutParams(WRAP, WRAP))
         }
         parent.addView(lines, LinearLayout.LayoutParams(MATCH, WRAP))
         return lines
+    }
+
+    /** Lays pills out left to right, starting a new line when the next one would not fit. */
+    private class PillFlow(context: Context, private val gap: Int) : ViewGroup(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxWidth = MeasureSpec.getSize(widthMeasureSpec)
+            val room = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+            else maxWidth - paddingLeft - paddingRight
+            var x = 0
+            var y = 0
+            var lineHeight = 0
+            var widest = 0
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                child.measure(MeasureSpec.makeMeasureSpec(room.coerceAtLeast(0), MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+                if (x > 0 && x + child.measuredWidth > room) {
+                    x = 0
+                    y += lineHeight + gap
+                    lineHeight = 0
+                }
+                x += child.measuredWidth + gap
+                widest = maxOf(widest, x - gap)
+                lineHeight = maxOf(lineHeight, child.measuredHeight)
+            }
+            val height = y + lineHeight + gap + paddingTop + paddingBottom
+            val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) maxWidth else widest + paddingLeft + paddingRight
+            setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val room = r - l - paddingLeft - paddingRight
+            var x = 0
+            var y = 0
+            var lineHeight = 0
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                if (x > 0 && x + child.measuredWidth > room) {
+                    x = 0
+                    y += lineHeight + gap
+                    lineHeight = 0
+                }
+                child.layout(paddingLeft + x, paddingTop + y, paddingLeft + x + child.measuredWidth, paddingTop + y + child.measuredHeight)
+                x += child.measuredWidth + gap
+                lineHeight = maxOf(lineHeight, child.measuredHeight)
+            }
+        }
     }
 
     /** One pill. Filled with the app's colour when [selected], outlined otherwise. */
