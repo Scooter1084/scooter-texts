@@ -530,7 +530,7 @@
     <string name="filter_spam_detail">Only strangers\' texts with a link and a junk phrase</string>
     <string name="blocked_numbers_short">Blocked numbers</string>
     <string name="blocked_words_short">Blocked words</string>
-    <string name="blocked_words_detail">Texts with these words are thrown away</string>
+    <string name="blocked_words_detail">Texts from strangers with these words go to Spam</string>
     <string name="keep_archived_short">Keep archived chats archived</string>
     <string name="keep_archived_detail">Even when a new text comes in</string>
     <string name="recycle_bin_short">Deleted texts go to the bin first</string>

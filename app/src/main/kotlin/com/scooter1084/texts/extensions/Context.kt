@@ -106,10 +106,10 @@ val Context.chatFlags: ChatFlags
  * True when a text that just arrived belongs in the Spam folder: its chat is already there,
  * or the spam setting is on and the text looks like junk from a stranger (the chat is then moved there).
  */
-fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: String, body: String): Boolean {
+fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: String, body: String, hasBlockedWord: Boolean = false): Boolean {
     val flags = chatFlags
     if (flags.isSpam(threadId)) return true
-    if (!config.filterSpam) return false
+    if (!config.filterSpam && !hasBlockedWord) return false
     val userHasTextedThem = try {
         val selection = "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} = ?"
         val args = arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_SENT.toString())
@@ -117,7 +117,11 @@ fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: Strin
     } catch (_: Exception) {
         true
     }
-    val isSpam = SpamFilter.looksLikeSpam(body, senderIsContact = senderName != address, userHasTextedThem = userHasTextedThem)
+    val senderIsContact = senderName != address
+    // a blocked word moves a stranger's chat to Spam; people in his contacts or that he's texted are never moved
+    val blockedWordSpam = hasBlockedWord && !senderIsContact && !userHasTextedThem
+    val isSpam = blockedWordSpam ||
+        (config.filterSpam && SpamFilter.looksLikeSpam(body, senderIsContact = senderIsContact, userHasTextedThem = userHasTextedThem))
     if (isSpam) flags.setSpam(threadId, true)
     return isSpam
 }

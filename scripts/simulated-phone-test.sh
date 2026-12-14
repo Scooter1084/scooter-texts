@@ -669,6 +669,29 @@ else
 fi
 snap "starred-texts"
 adb shell input keyevent KEYCODE_BACK
+
+# Leaving the chat during the Undo countdown: the text still goes once the time is up (not at once)
+if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    tap "$PKG:id/thread_type_message" || true
+    adb shell input text "Left%sduring%sundo"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    tap "$PKG:id/thread_send_message" || true
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-leave-early.txt" 2>&1 || true
+    sleep 10
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-leave-late.txt" 2>&1 || true
+    if grep -F "body=Left during undo" "$OUT/sms-leave-early.txt" | grep -q "type=2"; then
+        fail "leaving the chat sent the text at once instead of waiting for the Undo time"
+    elif grep -F "body=Left during undo" "$OUT/sms-leave-late.txt" | grep -q "type=2"; then
+        pass "leaving the chat keeps the Undo countdown, then the text goes"
+    else
+        fail "the text was never sent after leaving the chat during Undo (see sms-leave-late.txt)"
+    fi
+else
+    fail "could not open the chat for the leave-during-Undo check"
+fi
 check_no_freeze_or_crash "after the everyday tools"
 fi
 

@@ -47,7 +47,8 @@ class SmsReceiver : BroadcastReceiver() {
                 val status = parts.last().status
                 val body = buildString { parts.forEach { append(it.messageBody.orEmpty()) } }
 
-                if (isMessageFilteredOut(appContext, body)) return@ensureBackgroundThread
+                // a blocked word sends the text to Spam (it's kept there, not thrown away)
+                val hasBlockedWord = isMessageFilteredOut(appContext, body)
                 if (appContext.isNumberBlocked(address)) return@ensureBackgroundThread
                 if (appContext.baseConfig.blockUnknownNumbers) {
                     val privateCursor =
@@ -68,6 +69,7 @@ class SmsReceiver : BroadcastReceiver() {
                     date = date,
                     threadId = threadId,
                     subscriptionId = subscriptionId,
+                    hasBlockedWord = hasBlockedWord,
                     status = status
                 )
             } finally {
@@ -86,7 +88,8 @@ class SmsReceiver : BroadcastReceiver() {
         threadId: Long,
         type: Int = Telephony.Sms.MESSAGE_TYPE_INBOX,
         subscriptionId: Int,
-        status: Int
+        status: Int,
+        hasBlockedWord: Boolean = false,
     ) {
         val photoUri = SimpleContactsHelper(context).getPhotoUriFromPhoneNumber(address)
         val bitmap = context.getNotificationBitmap(photoUri)
@@ -146,7 +149,7 @@ class SmsReceiver : BroadcastReceiver() {
         refreshMessages()
         refreshConversations()
         com.scooter1084.texts.watch.WatchLink.unreadChanged(context)
-        if (context.shouldTreatAsSpam(threadId, address, senderName, body)) {
+        if (context.shouldTreatAsSpam(threadId, address, senderName, body, hasBlockedWord)) {
             // spam makes no sound and shows no text, but a quiet note says something landed in Spam
             com.scooter1084.texts.helpers.SpamNotice.tell(context)
             refreshConversations()

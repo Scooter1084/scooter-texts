@@ -563,7 +563,8 @@ open class ThreadActivity : SimpleActivity() {
 
     override fun onPause() {
         super.onPause()
-        sendPendingMessageNow()
+        // a text waiting to go keeps counting down while he's away: coming back in time, Undo is still
+        // there; otherwise it goes when the time is up (or at once if the chat is closed for good)
         stopVoiceNote(keep = false)
         readAloud?.stop()
         if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
@@ -590,6 +591,8 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     override fun onDestroy() {
+        // the chat is closing for good: a text still waiting goes now, never lost
+        sendPendingMessageNow(closing = true)
         super.onDestroy()
         readAloud?.shutdown()
         readAloud = null
@@ -2128,15 +2131,15 @@ open class ThreadActivity : SimpleActivity() {
         undo?.invoke()
     }
 
-    /** Sends the waiting text now: when its time is up, when the chat is left, or before the next text. */
-    private fun sendPendingMessageNow() {
+    /** Sends the waiting text now: when its time is up, when the chat closes for good, or before the next text. */
+    private fun sendPendingMessageNow(closing: Boolean = false) {
         val action = pendingSend ?: return
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
         pendingSend = null
         pendingUndo = null
         waitingPreview = null
-        if (!isDestroyed) action.invoke()
-        showWaitingChange()
+        if (closing || !isDestroyed) action.invoke()
+        if (!closing) showWaitingChange()
     }
 
     // ------------------------------------------------------------------ Read it
