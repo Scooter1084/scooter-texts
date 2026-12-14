@@ -514,7 +514,7 @@
     <string name="notification_sound_short">Sound, vibration and pop-ups</string>
     <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
     <string name="lock_screen_show">On pop-ups and the lock screen, show</string>
-    <string name="lock_screen_show_note">Pull down your notifications to see the whole text.</string>
+    <string name="lock_screen_show_note">Once the phone is unlocked, pull down your notifications to see the whole text.</string>
     <string name="lock_name_and_text">Who and what</string>
     <string name="lock_name_only">Who only</string>
     <string name="lock_nothing">Just \"New message\"</string>

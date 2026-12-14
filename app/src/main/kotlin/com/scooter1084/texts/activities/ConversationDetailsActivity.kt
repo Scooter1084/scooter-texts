@@ -123,6 +123,8 @@ class ConversationDetailsActivity : SimpleActivity() {
             .build()
 
         NotificationChannel(threadId.toString(), name, NotificationManager.IMPORTANCE_HIGH).apply {
+            // like every text: the lock screen shows only what Settings allows
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             setBypassDnd(false)
             enableLights(true)
             setSound(

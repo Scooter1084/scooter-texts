@@ -28,7 +28,13 @@ fun Context.scheduleMessage(message: Message) {
     val triggerAtMillis = message.millis()
 
     val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+    try {
+        AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+    } catch (_: SecurityException) {
+        // "Alarms & reminders" is off for the app: Android can't promise the exact minute then, but it still
+        // sends it (within a few minutes of the time) instead of never
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+    }
 }
 
 fun Context.cancelScheduleSendPendingIntent(messageId: Long) {

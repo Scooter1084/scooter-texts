@@ -15,6 +15,9 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.CodeClipboard
+import com.scooter1084.texts.helpers.ChatSends
+import com.scooter1084.texts.helpers.DraftFiles
+import com.scooter1084.texts.helpers.KeptFiles
 import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.ChatLock
 import com.scooter1084.texts.helpers.OpenChat
@@ -214,6 +217,7 @@ import com.scooter1084.texts.link.TextLinkRules
 import com.scooter1084.texts.messaging.cancelScheduleSendPendingIntent
 import com.scooter1084.texts.messaging.isLongMmsMessage
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import com.scooter1084.texts.messaging.SendOutcome
 import com.scooter1084.texts.messaging.scheduleMessage
 import com.scooter1084.texts.messaging.sendMessageCompat
 import com.scooter1084.texts.models.Attachment
@@ -266,7 +270,7 @@ open class ThreadActivity : SimpleActivity() {
     private fun closePopupAfterSending() {
         if (!isPopup) return
         binding.root.postDelayed({
-            if (isDestroyed || isFinishing || pendingSend != null) return@postDelayed
+            if (isDestroyed || isFinishing || waitingId != null) return@postDelayed
             finish()
         }, POPUP_CLOSE_DELAY_MILLIS)
     }
@@ -406,13 +410,13 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private var threadId = 0L
-    private var pendingSend: (() -> Unit)? = null
-    private var pendingUndo: (() -> Unit)? = null
+
+    /** The text waiting its Undo time in this chat (kept by [ChatSends], so it outlasts this screen); null when none. */
+    private var waitingId: Int? = null
 
     /** What a text waiting its Undo time looks like at the bottom of the chat; null when none waits. */
     @Volatile
     private var waitingPreview: String? = null
-    private var pendingSendDeadline = 0L
     private val sendTimer = android.os.Handler(android.os.Looper.getMainLooper())
     private val sendWhenTimeIsUp = Runnable { sendPendingMessageNow() }
     private var readItBar: Snackbar? = null
@@ -531,6 +535,8 @@ open class ThreadActivity : SimpleActivity() {
         if (isChatShown) OpenChat.shown(threadId)
         if (isChatShown) cancelChatNotification()
         if (isChatShown) openKeyboardInPopup()
+        // a text still waiting its Undo time (sent before Back, turning the phone or closing the app) shows again
+        restoreWaiting()
 
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
@@ -551,6 +557,13 @@ open class ThreadActivity : SimpleActivity() {
                         binding.messageHolder.threadTypeMessage.setText(smsDraft)
                         binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
                     }
+                }
+            }
+            // the draft's photos and files come back too
+            val draftFiles = DraftFiles.load(applicationContext, threadId)
+            if (draftFiles.isNotEmpty()) {
+                runOnUiThread {
+                    if (!isDestroyed) putFilesInBox(draftFiles)
                 }
             }
 
@@ -592,8 +605,9 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     override fun onDestroy() {
-        // the chat is closing for good: a text still waiting goes now, never lost
-        sendPendingMessageNow(closing = true)
+        // A text still waiting is not sent early: it keeps waiting in ChatSends, which sends it when its time
+        // is up (even with the app closed). Opening the chat again in time shows it with Undo.
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
         super.onDestroy()
         readAloud?.shutdown()
         readAloud = null
@@ -601,14 +615,19 @@ open class ThreadActivity : SimpleActivity() {
         bus?.unregister(this)
     }
 
+    /** The words and the photos left in the box are both kept as the chat's draft (the photos are copied). */
     private fun saveDraftMessage() {
         val draftMessage = binding.messageHolder.threadTypeMessage.value
+        val files = getAttachmentSelections().map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) }
+        val thread = threadId
+        val app = applicationContext
         ensureBackgroundThread {
-            if (draftMessage.isNotEmpty() && getAttachmentSelections().isEmpty()) {
-                saveSmsDraft(draftMessage, threadId)
+            if (draftMessage.isNotEmpty()) {
+                saveSmsDraft(draftMessage, thread)
             } else {
-                deleteSmsDraft(threadId)
+                deleteSmsDraft(thread)
             }
+            DraftFiles.save(app, thread, files)
         }
     }
 
@@ -1915,6 +1934,38 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun getAttachmentSelections() = getAttachmentsAdapter()?.attachments ?: emptyList()
 
+    private fun getOrCreateAttachmentsAdapter(): AttachmentsAdapter {
+        getAttachmentsAdapter()?.let { return it }
+        val adapter = AttachmentsAdapter(
+            activity = this,
+            recyclerView = binding.messageHolder.threadAttachmentsRecyclerview,
+            onAttachmentsRemoved = {
+                binding.messageHolder.threadAttachmentsRecyclerview.beGone()
+                checkSendMessageAvailability()
+            },
+            onReady = { checkSendMessageAvailability() },
+            onEditPhoto = { photo -> editPhoto(photo) },
+        )
+        binding.messageHolder.threadAttachmentsRecyclerview.adapter = adapter
+        return adapter
+    }
+
+    /** Kept photos and files go (back) into the box; ones already there are left alone. */
+    private fun putFilesInBox(files: List<KeptFiles.Kept>) {
+        val inBox = getAttachmentSelections().map { it.uri.toString() }.toSet()
+        val toAdd = files.filter { it.uri !in inBox && it.source !in inBox }
+        if (toAdd.isEmpty()) return
+        val adapter = getOrCreateAttachmentsAdapter()
+        binding.messageHolder.threadAttachmentsRecyclerview.beVisible()
+        toAdd.forEach { file ->
+            val uri = Uri.parse(file.uri)
+            // a photo is made small enough for a picture message again (quick if it already is)
+            val shrink = file.mimetype.isImageMimeType() && !file.mimetype.isGifMimeType()
+            adapter.addAttachment(AttachmentSelection(id = file.uri, uri = uri, mimetype = file.mimetype, filename = file.filename, isPending = shrink))
+        }
+        checkSendMessageAvailability()
+    }
+
     private fun addAttachment(uri: Uri) {
         val id = uri.toString()
         if (getAttachmentSelections().any { it.id == id }) {
@@ -1939,20 +1990,7 @@ open class ThreadActivity : SimpleActivity() {
             }
         }
 
-        var adapter = getAttachmentsAdapter()
-        if (adapter == null) {
-            adapter = AttachmentsAdapter(
-                activity = this,
-                recyclerView = binding.messageHolder.threadAttachmentsRecyclerview,
-                onAttachmentsRemoved = {
-                    binding.messageHolder.threadAttachmentsRecyclerview.beGone()
-                    checkSendMessageAvailability()
-                },
-                onReady = { checkSendMessageAvailability() },
-                onEditPhoto = { photo -> editPhoto(photo) },
-            )
-            binding.messageHolder.threadAttachmentsRecyclerview.adapter = adapter
-        }
+        val adapter = getOrCreateAttachmentsAdapter()
         if (isImage && !isGif && !config.photoEditHintShown) {
             config.photoEditHintShown = true
             toast(R.string.photo_edit_hint, Toast.LENGTH_LONG)
@@ -2041,7 +2079,7 @@ open class ThreadActivity : SimpleActivity() {
         val selections = getAttachmentSelections().toList()
         if (typed.isEmpty() && selections.isEmpty()) {
             // a second tap on send, after the text already moved into the chat, does nothing
-            if (pendingSend == null) sendMessage()
+            if (waitingId == null) sendMessage()
             return
         }
         if (isScheduledMessage || config.undoSendSeconds <= 0) {
@@ -2062,50 +2100,79 @@ open class ThreadActivity : SimpleActivity() {
             if (selections.isEmpty()) null else resources.getQuantityString(R.plurals.waiting_attachments, selections.size, selections.size),
         ).joinToString("\n")
 
+        val waiting = ChatSends.Waiting(
+            id = 0,
+            kind = ChatSends.KIND_TEXT,
+            threadId = threadId,
+            addresses = participants.getAddresses(),
+            text = text,
+            typed = typed,
+            subId = subscriptionId,
+            resend = resend,
+            preview = preview,
+            files = selections.map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) },
+            at = 0L,
+        )
         clearCurrentMessage()
-        startSendCountdown(preview, undo = { putBackInBox(typed, selections, resend) }) {
+        startSendCountdown(waiting) {
             sendNormalMessage(text, subscriptionId, selections, resend, clearBox = false)
         }
     }
 
     /** Undo: the text and its photos go back into the message box, ahead of anything typed since. */
-    private fun putBackInBox(typed: String, selections: List<AttachmentSelection>, resend: Long?) {
+    private fun putBackInBox(typed: String, files: List<KeptFiles.Kept>, resend: Long?) {
         val box = binding.messageHolder.threadTypeMessage
         val now = box.value
-        box.setText(if (now.isEmpty()) typed else "$typed $now")
-        box.setSelection(box.text?.length ?: 0)
-        messageToResend = resend
-        if (selections.isNotEmpty()) {
-            getAttachmentsAdapter()?.let { adapter ->
-                binding.messageHolder.threadAttachmentsRecyclerview.beVisible()
-                selections.forEach { adapter.addAttachment(it) }
-            }
+        if (typed.isNotEmpty()) {
+            box.setText(if (now.isEmpty()) typed else "$typed $now")
+            box.setSelection(box.text?.length ?: 0)
         }
+        messageToResend = resend
+        putFilesInBox(files)
         checkSendMessageAvailability()
     }
 
     /**
-     * Waits the Undo time before [send] really runs. The waiting text shows as [preview] at the
-     * bottom of the chat, with a small "Sending…" and Undo under it. The line stays still (no
-     * ticking countdown), so the chat is calm while the text waits.
+     * Waits the Undo time before [waiting] really goes. It shows as its preview at the bottom of the chat,
+     * with a small "Sending…" and Undo under it. The line stays still (no ticking countdown), so the chat is
+     * calm while the text waits. It is kept by [ChatSends], not just this screen, so Back, turning the phone
+     * or closing the app neither sends it early nor loses it. With no Undo time, [sendAtOnce] runs instead.
      */
-    private fun startSendCountdown(preview: String, undo: (() -> Unit)? = null, send: () -> Unit) {
+    private fun startSendCountdown(waiting: ChatSends.Waiting, sendAtOnce: () -> Unit) {
         // one thing waits at a time; whatever is tapped while it waits is ignored, never sent early
-        if (pendingSend != null) return
+        if (waitingId != null) return
         val seconds = config.undoSendSeconds
         if (seconds <= 0) {
-            send()
+            sendAtOnce()
             return
         }
+        val held = ChatSends.hold(applicationContext, waiting.copy(at = System.currentTimeMillis() + seconds * MILLIS_IN_SECOND))
+        showWaiting(held)
+    }
 
+    /** Shows a waiting text at the bottom of the chat and sends it from here when its time is up. */
+    private fun showWaiting(waiting: ChatSends.Waiting) {
         // The wait is timed here, not by anything on screen, so scrolling the text out of sight
         // can neither send it early nor lose it.
-        pendingSend = send
-        pendingUndo = undo
-        pendingSendDeadline = android.os.SystemClock.elapsedRealtime() + seconds * MILLIS_IN_SECOND
-        waitingPreview = preview
-        sendTimer.postDelayed(sendWhenTimeIsUp, seconds * MILLIS_IN_SECOND.toLong())
+        waitingId = waiting.id
+        waitingPreview = waiting.preview
+        sendTimer.removeCallbacks(sendWhenTimeIsUp)
+        sendTimer.postDelayed(sendWhenTimeIsUp, maxOf(0L, waiting.at - System.currentTimeMillis()))
         showWaitingChange()
+    }
+
+    /** Back in the chat: a text still waiting shows again with Undo; one that went meanwhile is no longer shown waiting. */
+    private fun restoreWaiting() {
+        val waiting = ChatSends.waitingIn(applicationContext, threadId)
+        if (waiting?.id == waitingId) return
+        if (waiting != null) {
+            showWaiting(waiting)
+        } else {
+            sendTimer.removeCallbacks(sendWhenTimeIsUp)
+            waitingId = null
+            waitingPreview = null
+            showWaitingChange()
+        }
     }
 
     /** Redraws the chat so a waiting text appears at the bottom, or goes away. */
@@ -2122,25 +2189,47 @@ open class ThreadActivity : SimpleActivity() {
 
     /** Undo: stops the waiting text at once. Nothing can send it after this. */
     private fun cancelPendingSend() {
-        if (pendingSend == null) return
+        val id = waitingId ?: return
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
-        val undo = pendingUndo
-        pendingSend = null
-        pendingUndo = null
+        waitingId = null
         waitingPreview = null
+        val waiting = ChatSends.undo(applicationContext, id)
         showWaitingChange()
-        undo?.invoke()
+        // a reaction just doesn't go; a text goes back in the box
+        if (waiting != null && waiting.kind == ChatSends.KIND_TEXT) {
+            putBackInBox(waiting.typed, waiting.files, waiting.resend)
+        }
     }
 
-    /** Sends the waiting text now: when its time is up, when the chat closes for good, or before the next text. */
-    private fun sendPendingMessageNow(closing: Boolean = false) {
-        val action = pendingSend ?: return
+    /** Sends the waiting text now: when its time is up, or before the next text (so they go in order). */
+    private fun sendPendingMessageNow() {
+        val id = waitingId ?: return
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
-        pendingSend = null
-        pendingUndo = null
+        waitingId = null
         waitingPreview = null
-        if (closing || !isDestroyed) action.invoke()
-        if (!closing) showWaitingChange()
+        refreshedSinceSent = false
+        val app = applicationContext
+        // one at a time, in the order they were sent, off the screen's thread
+        SEND_QUEUE.execute {
+            val onScreen = !isDestroyed
+            val result = ChatSends.sendNow(app, id, onScreen) ?: return@execute
+            val failed = result.outcome != SendOutcome.HANDED_OFF
+            if (isDestroyed) {
+                // the chat closed meanwhile: a text that couldn't go waits as a draft instead
+                if (failed && onScreen) ChatSends.keepAsDraft(app, result.waiting)
+                return@execute
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (!failed) {
+                    if (result.waiting.kind == ChatSends.KIND_TEXT) closePopupAfterSending()
+                } else if (result.waiting.kind == ChatSends.KIND_TEXT) {
+                    // it couldn't go: it's back in the box, nothing lost
+                    putBackInBox(result.waiting.typed, result.waiting.files, result.waiting.resend)
+                }
+            }
+        }
+        showWaitingChange()
     }
 
     // ------------------------------------------------------------------ Read it
@@ -2151,7 +2240,7 @@ open class ThreadActivity : SimpleActivity() {
      * out or sent without that tap.
      */
     private fun offerReadIt(message: Message) {
-        if (pendingSend != null) return
+        if (waitingId != null) return
         readItBar?.dismiss()
         textPills?.dismiss()
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -2178,7 +2267,7 @@ open class ThreadActivity : SimpleActivity() {
             ui.note(box, getString(R.string.text_pills_title))
             ui.choices(box, actions.map { it.first }, -1) { index ->
                 close()
-                if (pendingSend == null || index == 0) actions[index].second()
+                if (waitingId == null || index == 0) actions[index].second()
             }
         }
     }
@@ -2193,7 +2282,7 @@ open class ThreadActivity : SimpleActivity() {
         voice.speak(message.body) { wasRead ->
             if (isDestroyed) return@speak
             if (readItBar === bar) bar.dismiss()
-            if (!wasRead && pendingSend == null) {
+            if (!wasRead && waitingId == null) {
                 val problem = Snackbar.make(binding.threadCoordinator, R.string.no_reading_voice, Snackbar.LENGTH_LONG)
                 problem.anchorView = binding.messageHolder.root
                 readItBar = problem
@@ -2520,11 +2609,26 @@ open class ThreadActivity : SimpleActivity() {
         val emoji = Reactions.quickSet(config.quickReactions)
         pillSheet(getString(R.string.react), emoji) { choice ->
             val picked = emoji[choice]
-            if (pendingSend != null) {
+            if (waitingId != null) {
                 toast(R.string.wait_for_sending)
                 return@pillSheet
             }
-            startSendCountdown(picked) { sendReaction(message, picked) }
+            val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
+                ?: SmsManager.getDefaultSmsSubscriptionId()
+            val waiting = ChatSends.Waiting(
+                id = 0,
+                kind = ChatSends.KIND_REACTION,
+                threadId = threadId,
+                addresses = participants.getAddresses(),
+                text = Reactions.textFor(picked, message.body),
+                typed = "",
+                subId = subscriptionId,
+                resend = null,
+                preview = picked,
+                files = emptyList(),
+                at = 0L,
+            )
+            startSendCountdown(waiting) { sendReaction(message, picked) }
         }
     }
 

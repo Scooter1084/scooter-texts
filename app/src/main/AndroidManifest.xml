@@ -395,6 +395,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receivers.ChatSendReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receivers.ReminderReceiver"
             android:exported="false" />
 

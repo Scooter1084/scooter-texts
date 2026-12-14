@@ -23,6 +23,7 @@ import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
 import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
+import com.scooter1084.texts.helpers.ReceiveProblems
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.models.Message
@@ -32,36 +33,62 @@ private const val NOTIFICATION_PICTURE_PX = 1080
 
 class MmsReceiver : MmsReceivedReceiver() {
 
-    override fun isAddressBlocked(context: Context, address: String): Boolean {
-        if (context.isNumberBlocked(address)) return true
-        if (context.baseConfig.blockUnknownNumbers) {
-            val privateCursor = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-            val result = SimpleContactsHelper(context).existsSync(address, privateCursor)
-            return result == ContactLookupResult.NotFound
+    /** A failed check never blocks a text. */
+    override fun isAddressBlocked(context: Context, address: String): Boolean = try {
+        when {
+            context.isNumberBlocked(address) -> true
+            context.baseConfig.blockUnknownNumbers -> {
+                val privateCursor = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
+                SimpleContactsHelper(context).existsSync(address, privateCursor) == ContactLookupResult.NotFound
+            }
+            else -> false
         }
-
-        return false
+    } catch (e: Exception) {
+        ReceiveProblems.note(context, "mms-block-check", e)
+        false
     }
 
-    override fun isContentBlocked(context: Context, content: String): Boolean {
-        return isMessageFilteredOut(context, content)
+    override fun isContentBlocked(context: Context, content: String): Boolean = try {
+        isMessageFilteredOut(context, content)
+    } catch (_: Exception) {
+        false
     }
 
+    // The picture text is already stored by the time this runs; a problem here must not crash the app
+    // (that would also stop the next text's notification).
     override fun onMessageReceived(context: Context, messageUri: Uri?) {
-        val mms = if (messageUri != null) {
-            context.getMMS(messageUri)
-        } else {
-            context.getLatestMMS()
-        } ?: return
+        try {
+            val mms = if (messageUri != null) {
+                context.getMMS(messageUri)
+            } else {
+                context.getLatestMMS()
+            }
+            if (mms == null) {
+                ReceiveProblems.note(context, "mms-not-found")
+                refreshMessages()
+                refreshConversations()
+                return
+            }
 
-        val address = mms.getSender()?.phoneNumbers?.firstOrNull()?.normalizedNumber ?: mms.senderPhoneNumber
-        val size = context.resources.getDimension(R.dimen.notification_large_icon_size).toInt()
-        ensureBackgroundThread {
-            handleMmsMessage(context, mms, size, address)
+            val address = mms.getSender()?.phoneNumbers?.firstOrNull()?.normalizedNumber ?: mms.senderPhoneNumber
+            val size = context.resources.getDimension(R.dimen.notification_large_icon_size).toInt()
+            ensureBackgroundThread {
+                try {
+                    handleMmsMessage(context, mms, size, address)
+                } catch (e: Throwable) {
+                    ReceiveProblems.note(context, "mms-after-stored", e)
+                    refreshMessages()
+                    refreshConversations()
+                }
+            }
+        } catch (e: Throwable) {
+            ReceiveProblems.note(context, "mms-receive", e)
         }
     }
 
     override fun onError(context: Context, error: String) {
+        // usually mobile data: a picture or group text needs it to download, even on Wi-Fi
+        ReceiveProblems.note(context, "mms-download-failed $error")
         context.showErrorToast(context.getString(R.string.couldnt_download_mms))
     }
 

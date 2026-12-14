@@ -24,6 +24,8 @@ class App : FossifyApp() {
         com.scooter1084.texts.helpers.ChatLooks(this).restoreOldScooterOnce()
         com.scooter1084.texts.helpers.ChatLooks(this).adoptCurrentAsScooterOnce()
         com.scooter1084.texts.helpers.AutoBackup(this).keepScheduleUpToDate()
+        // before any text arrives: the lock screen shows only "New message" (or who), every time
+        com.scooter1084.texts.helpers.PersonSounds.makePrivateOnce(this)
         if (hasPermission(PERMISSION_READ_CONTACTS)) {
             listOf(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -39,6 +41,8 @@ class App : FossifyApp() {
 
         ensureBackgroundThread {
             rescheduleAllScheduledMessages()
+            // copies of photos from drafts and waiting texts that nothing needs any more
+            com.scooter1084.texts.helpers.KeptFiles.tidy(this)
         }
     }
 

@@ -692,6 +692,35 @@ if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_fo
 else
     fail "could not open the chat for the leave-during-Undo check"
 fi
+
+# Back during the Undo countdown, then the app closed (as when it's swiped away): the text is not sent at
+# once, and it still goes when the time is up, with the app no longer running
+if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    tap "$PKG:id/thread_type_message" || true
+    adb shell input text "Closed%sduring%sundo"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    tap "$PKG:id/thread_send_message" || true
+    # the first Back may only close the keyboard
+    adb shell input keyevent KEYCODE_BACK
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-closed-early.txt" 2>&1 || true
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell am kill "$PKG" > /dev/null 2>&1 || true
+    sleep 20
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-closed-late.txt" 2>&1 || true
+    if grep -F "body=Closed during undo" "$OUT/sms-closed-early.txt" | grep -q "type=2"; then
+        fail "Back sent the waiting text at once instead of waiting for the Undo time"
+    elif grep -F "body=Closed during undo" "$OUT/sms-closed-late.txt" | grep -q "type=2"; then
+        pass "after Back and the app being closed, the waiting text still goes when the time is up"
+    else
+        fail "the waiting text was lost when the app was closed during Undo (see sms-closed-late.txt)"
+    fi
+else
+    fail "could not open the chat for the close-during-Undo check"
+fi
 check_no_freeze_or_crash "after the everyday tools"
 fi
 
@@ -1189,11 +1218,34 @@ if [ "$HIDE_ON" = 1 ]; then
     sleep 4
     adb shell cmd notification cancel_all > /dev/null 2>&1 || true
     adb emu sms send "$VISITOR" "Hidden words here" || true
-    if wait_for_notification "New message" 45; then
-        if notifications_show "Hidden words here"; then
-            fail "the notification showed the text while the phone was locked"
+    # the notification itself has the whole text; only the lock screen's copy leaves it out
+    if wait_for_notification "Hidden words here" 45; then
+        pass "a text that arrives while the phone is locked has its whole text for later"
+        # Android uses the lock screen copy whatever the phone's own setting is, because texts'
+        # channels are made "private on the lock screen" (visibility 0)
+        # (a channel the app took away is still listed, with mDeleted=true)
+        if grep -E "mId='(texts_private|person_)" "$OUT/notifications.txt" | grep "mDeleted=false" > "$OUT/text-channels.txt" \
+            && ! grep -v -q "mLockscreenVisibility=0" "$OUT/text-channels.txt"; then
+            pass "texts' notification channels keep the words off the lock screen"
         else
-            pass "while the phone is locked, the notification hides the text"
+            fail "a texts' notification channel is not private on the lock screen (see text-channels.txt)"
+        fi
+        if grep -E "mId='(fossify_messages|texts_buzz_)" "$OUT/notifications.txt" | grep -q "mDeleted=false"; then
+            fail "the old notification channels were not taken away"
+        else
+            pass "the old notification channels are gone"
+        fi
+        # the lock screen itself: awake, still locked
+        adb shell input keyevent KEYCODE_WAKEUP
+        sleep 3
+        dump_ui "$OUT/current.xml" || true
+        snap "lock-screen-notification"
+        if screen_has "Hidden words here"; then
+            fail "the lock screen showed the text"
+        elif screen_has "New message"; then
+            pass "the lock screen shows New message, not the text"
+        else
+            echo "note: the lock screen showed no notification to read (see lock-screen-notification.png)" >> "$OUT/results.txt"
         fi
     else
         fail "no notification arrived while the phone was locked"
@@ -1201,6 +1253,16 @@ if [ "$HIDE_ON" = 1 ]; then
     adb shell input keyevent KEYCODE_WAKEUP
     remove_test_pin
     sleep 2
+    # unlocked now: the same notification shows the whole text in the pull-down
+    open_shade
+    dump_ui "$OUT/current.xml" || true
+    snap "unlocked-pull-down"
+    if screen_has "Hidden words here"; then
+        pass "once the phone is unlocked, the pull-down shows the whole text"
+    else
+        fail "after unlocking, the pull-down did not show the text"
+    fi
+    close_shade
 fi
 fi
 
@@ -1232,12 +1294,13 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
         snap "no-call-prompt"
     fi
 
-    # left to right: flips read / unread, and back again
+    # left to right: flips read / unread, and back again. A short, thumb-length swipe starting on the
+    # name (about a third of the way across), like a real one, not a long one from the edge.
     go_to_chat_list || true
     BEFORE=$(unread_count)
-    swipe_chat 120 950 || true
+    swipe_chat 300 650 || true
     AFTER=$(unread_count)
-    swipe_chat 120 950 || true
+    swipe_chat 300 650 || true
     AGAIN=$(unread_count)
     snap "after-read-swipes"
     if { [ "$BEFORE" = 0 ] && [ "$AFTER" != 0 ] && [ "$AGAIN" = 0 ]; } || { [ "$BEFORE" != 0 ] && [ "$AFTER" = 0 ] && [ "$AGAIN" != 0 ]; }; then
@@ -2106,6 +2169,14 @@ fi
 
 go_to_chat_list || true
 check_no_freeze_or_crash "at the end"
+
+# every text that arrived during the run got stored and notified without trouble
+app_prefs receive_problems > "$OUT/receive-problems.txt" 2>/dev/null || true
+if grep -q "sms-not-stored\|sms-receive\|sms-after-stored\|mms-receive\|mms-after-stored\|notification" "$OUT/receive-problems.txt"; then
+    fail "something went wrong while texts were arriving (see receive-problems.txt)"
+else
+    pass "every text that arrived was stored and notified without trouble"
+fi
 
 # ---------------------------------------------------------------- wrap up
 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true

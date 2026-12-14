@@ -1182,15 +1182,26 @@ fun Context.showReceivedMessageNotification(
             com.scooter1084.texts.helpers.UnreadWidget.update(this)
             return@post
         }
-        notificationHelper.showMessageNotification(
-            messageId = messageId,
-            isMms = isMms,
-            address = address,
-            body = body,
-            threadId = threadId,
-            bitmap = bitmap,
-            sender = senderName
-        )
+        try {
+            notificationHelper.showMessageNotification(
+                messageId = messageId,
+                isMms = isMms,
+                address = address,
+                body = body,
+                threadId = threadId,
+                bitmap = bitmap,
+                sender = senderName
+            )
+        } catch (e: Throwable) {
+            // the full notification failed (a picture too big, a shortcut problem...): a plain one instead,
+            // so a text never arrives without one
+            com.scooter1084.texts.helpers.ReceiveProblems.note(this, "notification", e)
+            try {
+                notificationHelper.showPlainMessageNotification(threadId, senderName, body)
+            } catch (e2: Throwable) {
+                com.scooter1084.texts.helpers.ReceiveProblems.note(this, "notification-plain", e2)
+            }
+        }
     }
 }
 
@@ -1270,6 +1281,10 @@ fun Context.getAllDrafts(): HashMap<Long, String> {
     try {
         draftsDB.getAll().forEach {
             drafts[it.threadId] = it.body
+        }
+        // a draft can be just a photo, with no words
+        com.scooter1084.texts.helpers.DraftFiles.threads(this).forEach {
+            if (drafts[it].isNullOrEmpty()) drafts[it] = "📎"
         }
     } catch (e: Exception) {
         e.printStackTrace()

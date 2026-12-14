@@ -72,7 +72,19 @@ class DirectReplyReceiver : BroadcastReceiver() {
                     finishLater = true
                     Handler(Looper.getMainLooper()).postDelayed({ pendingResult.finish() }, FINISH_AFTER_MILLIS)
                 } else {
-                    // not sent: the chat stays unread, and a "not sent" notice says so
+                    // not sent: what was typed waits as the chat's draft (ahead of a draft already there),
+                    // the chat stays unread, and a "not sent" notice says so
+                    try {
+                        val existing = context.getSmsDraft(threadId)
+                        val draft = when {
+                            existing.isBlank() -> typed
+                            existing.contains(typed) -> existing
+                            else -> "$typed $existing"
+                        }
+                        context.saveSmsDraft(draft, threadId)
+                        com.scooter1084.texts.helpers.refreshConversations()
+                    } catch (_: Exception) {
+                    }
                     Handler(Looper.getMainLooper()).post {
                         context.notificationManager.cancel(threadId.hashCode())
                         context.notificationHelper.showSendingFailedNotification(address, threadId)

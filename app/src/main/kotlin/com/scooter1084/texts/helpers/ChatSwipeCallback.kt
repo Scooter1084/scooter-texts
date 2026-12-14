@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.view.HapticFeedbackConstants
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.extensions.getContrastColor
@@ -29,6 +30,9 @@ class ChatSwipeCallback(
         textSize = LABEL_SP * context.resources.displayMetrics.scaledDensity
     }
     private val pill = RectF()
+
+    /** True while the row being swiped is far enough over that letting go runs the action. */
+    private var pastThreshold = false
 
     private fun actionFor(direction: Int) = if (direction == ItemTouchHelper.RIGHT) swipes.leftToRight else swipes.rightToLeft
 
@@ -65,6 +69,12 @@ class ChatSwipeCallback(
         val position = viewHolder.bindingAdapterPosition
         val direction = if (dX > 0) ItemTouchHelper.RIGHT else ItemTouchHelper.LEFT
         val label = if (dX == 0f || position == RecyclerView.NO_POSITION) null else labelFor(position, actionFor(direction))
+        // a small tick the moment the swipe is far enough, so it's clear letting go will do it
+        if (isCurrentlyActive && actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+            val past = label != null && kotlin.math.abs(dX) >= recyclerView.width * SWIPE_THRESHOLD
+            if (past && !pastThreshold) viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            pastThreshold = past
+        }
         if (label != null) {
             val item = viewHolder.itemView
             val inset = INSET_DP * density
@@ -92,8 +102,19 @@ class ChatSwipeCallback(
         super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
     }
 
+    override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+        super.clearView(recyclerView, viewHolder)
+        pastThreshold = false
+    }
+
+    // a quick flick counts too, not only a long drag
+    override fun getSwipeEscapeVelocity(defaultValue: Float) = defaultValue * FLICK_EASIER
+
     companion object {
-        private const val SWIPE_THRESHOLD = 0.4f
+        // A quarter of the way across is enough. It was 0.4, which a thumb swiping left to right from the
+        // name often didn't reach (right to left has the whole row to sweep), so the chat just slid back.
+        private const val SWIPE_THRESHOLD = 0.25f
+        private const val FLICK_EASIER = 0.6f
         private const val INSET_DP = 6
         private const val LABEL_PADDING_DP = 28
         private const val LABEL_SP = 17f
