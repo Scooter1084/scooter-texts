@@ -57,7 +57,7 @@ class MediaViewerActivity : SimpleActivity() {
         if (ChatFlags(applicationContext).isLocked(threadId)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        list = RecyclerView(this).apply {
+        list = PagesView(this).apply {
             layoutManager = LinearLayoutManager(this@MediaViewerActivity, RecyclerView.HORIZONTAL, false)
             PagerSnapHelper().attachToRecyclerView(this)
         }
@@ -118,9 +118,20 @@ class MediaViewerActivity : SimpleActivity() {
         if (isDestroyed || isFinishing || found.isEmpty()) return
         // a video already playing is left alone
         if (playing != null) return
-        val index = found.indexOfFirst { it.uri.toString() == start }
+        // the chat's list may name the tapped picture differently (a sent picture kept as a file, say):
+        // match it by name too, and if it still isn't there it goes on the end so it's never lost
+        val tapped = items.getOrNull(shownIndex)
+        var all = found
+        var index = found.indexOfFirst { it.uri.toString() == start }
+        if (index < 0 && tapped != null && tapped.filename.isNotEmpty()) {
+            index = found.indexOfFirst { it.filename == tapped.filename && it.mimetype == tapped.mimetype }
+        }
+        if (index < 0 && tapped != null) {
+            all = found + tapped
+            index = all.lastIndex
+        }
         if (index < 0) return
-        items = found
+        items = all
         shownIndex = index
         list.adapter?.notifyDataSetChanged()
         list.scrollToPosition(index)
@@ -269,10 +280,25 @@ class MediaViewerActivity : SimpleActivity() {
     }
 }
 
+/**
+ * The sideways pages. Two fingers on the screen, or a zoomed-in picture under the finger, always
+ * belong to the picture (pinch, drag) and never turn the page.
+ */
+private class PagesView(context: Context) : RecyclerView(context) {
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (e.pointerCount > 1) return false
+        val under = findChildViewUnder(e.x, e.y) as? ViewGroup
+        val zoomed = (0 until (under?.childCount ?: 0)).any { (under?.getChildAt(it) as? ZoomImageView)?.isZoomed == true }
+        if (zoomed) return false
+        return super.onInterceptTouchEvent(e)
+    }
+}
+
 /** A picture you can pinch or double-tap to zoom and drag around; swiping sideways still moves on when not zoomed. */
 @SuppressLint("ClickableViewAccessibility")
 class ZoomImageView(context: Context) : androidx.appcompat.widget.AppCompatImageView(context) {
     var zoomable = true
+    val isZoomed get() = scale > 1f
     private val drawMatrix = Matrix()
     private var scale = 1f
     private var dx = 0f
