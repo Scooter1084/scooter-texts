@@ -200,6 +200,8 @@ class NotificationHelper(private val context: Context) {
             setAutoCancel(true)
             setOnlyAlertOnce(alertOnlyOnce)
             setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
+            // its own group from the start, so the quiet re-post that ends the banner changes nothing else
+            setGroup(bannerGroup(notificationId))
         }
 
         builder.setChannelId(notificationChannelId)
@@ -420,6 +422,14 @@ class NotificationHelper(private val context: Context) {
      * or a reply came, or the chat [threadId] was read anywhere (the phone's message store has no unread
      * text left in it). A null [threadId] (a reminder) skips that last check.
      */
+    /**
+     * The group a notification with the 2-second banner is in from its first post. Ending the banner needs a
+     * silent re-post, and Android only silences a re-post by making it a group member that leaves alerts to
+     * its group. Moving a showing notification into a group then (rather than having it there from the start)
+     * left it unable to be swiped away on Android 15.
+     */
+    internal fun bannerGroup(notificationId: Int) = QUIET_GROUP_PREFIX + notificationId
+
     internal fun endBannerSoon(notificationId: Int, builder: NotificationCompat.Builder, threadId: Long? = null) {
         val token = Any()
         bannerTokens[notificationId] = token
@@ -435,7 +445,7 @@ class NotificationHelper(private val context: Context) {
                     if (stillShowing && (threadId == null || hasUnread(threadId)) && bannerTokens.remove(notificationId, token)) {
                         builder.setOnlyAlertOnce(true)
                         builder.setSilent(true)
-                        builder.setGroup(QUIET_GROUP_PREFIX + notificationId)
+                        builder.setGroup(bannerGroup(notificationId))
                         notificationManager.notify(notificationId, builder.build())
                     }
                 } catch (_: Throwable) {
@@ -495,6 +505,7 @@ class NotificationHelper(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setGroup(bannerGroup(notificationId))
         val bannerShows = context.config.lockScreenVisibilitySetting
         if (bannerShows != LOCK_SCREEN_SENDER_MESSAGE) {
             builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else who))
@@ -654,6 +665,7 @@ class NotificationHelper(private val context: Context) {
                     .setSmallIcon(R.drawable.ic_messenger)
                     .setColor(context.getProperPrimaryColor())
                     .setStyle(style)
+                    .setGroup(bannerGroup(notificationId))
                     .setOnlyAlertOnce(true)
                     .setSilent(true)
                     .setVisibility(active.notification.visibility)

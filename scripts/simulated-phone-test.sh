@@ -763,6 +763,8 @@ if wait_for "Notify one" 10; then
     adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
     if notifications_show "Notify one"; then
         fail "could not swipe the notification away"
+        cp "$OUT/notifications.txt" "$OUT/notifications-swipe-failed.txt" 2>/dev/null || true
+        adb shell dumpsys activity service com.android.systemui > "$OUT/systemui-swipe-failed.txt" 2>/dev/null || true
     elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
         pass "swiping a notification away leaves the text unread"
     else
@@ -1813,7 +1815,19 @@ else
     fail "could not switch the chat list to Unread only"
 fi
 
-# Settings > Chat list > Favorites row: big round photos along the bottom
+# Settings > Chat list > Favorites row: big round photos along the bottom.
+# The row has people with a name (contacts and nicknames) and pinned chats, not bare numbers: save a contact who texts.
+FAVE="5550177"
+adb shell content insert --uri content://com.android.contacts/raw_contacts --bind account_type:s:local --bind account_name:s:local > /dev/null 2>&1 || true
+FAVE_RAW=$(adb shell content query --uri content://com.android.contacts/raw_contacts --projection _id 2>/dev/null | tr -d '\r' | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | tail -1)
+if [ -n "$FAVE_RAW" ]; then
+    adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$FAVE_RAW" --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:FavePal > /dev/null 2>&1 || true
+    adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$FAVE_RAW" --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:"$FAVE" > /dev/null 2>&1 || true
+    sleep 3
+fi
+adb emu sms send "$FAVE" "Hi from a favorite" || true
+# let the text arrive and its pop-up banner go
+sleep 10
 if open_setting "Favorites row"; then
     sleep 1
     if go_to_chat_list && wait_for 'Open the chat with' 10; then

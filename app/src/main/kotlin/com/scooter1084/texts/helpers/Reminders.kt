@@ -134,6 +134,7 @@ class Reminders(private val context: Context) {
             .setContentIntent(PendingIntent.getActivity(context, notificationId, open, flags))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
+            .setGroup(texts.bannerGroup(notificationId))
             .addExtras(android.os.Bundle().apply { putLong(EXTRA_THREAD, threadId) })
         // "Who only": the title (who it is about) and "Open the chat to see it"; "Nothing": just "Reminder"
         val nothing = context.getString(R.string.reminder_private_title)
