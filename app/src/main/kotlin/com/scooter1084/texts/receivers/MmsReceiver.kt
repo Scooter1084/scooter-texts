@@ -81,17 +81,22 @@ class MmsReceiver : MmsReceivedReceiver() {
         } catch (e: Exception) {
             null
         }
-        // the picture itself, screen-sized and uncut, so the notification and watch can show it big
+        // the first picture (or a still from the first video), screen-sized and uncut, so the notification
+        // can show it small and, opened up, big (and the watch too). Glide takes the still from a video.
         try {
-            val first = mms.attachment!!.attachments.first()
-            if (first.mimetype.startsWith("image/")) {
+            val shown = mms.attachment?.attachments?.firstOrNull {
+                it.mimetype.startsWith("image/") || it.mimetype.startsWith("video/")
+            }
+            if (shown != null) {
                 val big = Glide.with(context)
                     .asBitmap()
-                    .load(first.getUri())
+                    .load(shown.getUri())
                     .fitCenter()
                     .into(NOTIFICATION_PICTURE_PX, NOTIFICATION_PICTURE_PX)
                     .get()
-                com.scooter1084.texts.helpers.NotificationPictures.save(context, mms.id, big)
+                com.scooter1084.texts.helpers.NotificationPictures.save(
+                    context, mms.id, big, isVideo = shown.mimetype.startsWith("video/")
+                )
             }
         } catch (_: Exception) {
         }

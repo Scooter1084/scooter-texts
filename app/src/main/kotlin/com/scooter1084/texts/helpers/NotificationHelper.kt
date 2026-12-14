@@ -160,8 +160,9 @@ class NotificationHelper(private val context: Context) {
             (notificationLook.hideOnLockScreen == true && keyguard.isKeyguardLocked)
         val shownBody = if (hideText) context.getString(R.string.new_message) else body
         val photosAllowed = isMms && !isHidden && notificationLook.photoPreviews != false && !hideText
-        // the picture itself, shown full width in the notification (and on the watch)
+        // the picture (or a still from the video): small on the right, full width when opened up (and on the watch)
         val bigPicture = if (photosAllowed) NotificationPictures.find(context, messageId) else null
+        val bigIsVideo = bigPicture != null && NotificationPictures.isVideo(context, messageId)
         // with the picture shown big, the round icon is the person again, not a tiny copy of the picture
         val showPhoto = photosAllowed && bitmap != null && bigPicture == null
         // the chat's picture is made once and used for both the icon and the person
@@ -197,7 +198,7 @@ class NotificationHelper(private val context: Context) {
                 )
             }
             setLargeIcon(largeIcon)
-            setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture))
+            setStyle(getMessagesStyle(if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture, bigIsVideo))
 
             color = context.getProperPrimaryColor()
             if (statusBarIcon != null && !isHidden) setSmallIcon(statusBarIcon) else setSmallIcon(R.drawable.ic_messenger)
@@ -250,15 +251,16 @@ class NotificationHelper(private val context: Context) {
             builder.addAction(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent)
         }
 
+        // Reply comes before Mark as read
+        if (replyAction != null) {
+            builder.addAction(replyAction)
+        }
+
         builder.addAction(
             org.fossify.commons.R.drawable.ic_check_vector,
             context.getString(R.string.mark_as_read),
             markAsReadPendingIntent
         )
-
-        if (replyAction != null) {
-            builder.addAction(replyAction)
-        }
         // On the watch: only Mark as read. Replies there go through the Scooter watch app, which shows
         // the text first with a Send button and an Undo wait (a bridged Reply would send at once).
         builder.extend(
@@ -285,6 +287,7 @@ class NotificationHelper(private val context: Context) {
         // a hidden chat gets no conversation shortcut, because that would show its name
         if (isHidden) {
             notificationManager.notify(notificationId, builder.build())
+            endBannerSoon(notificationId, builder)
             return
         }
 
@@ -296,15 +299,44 @@ class NotificationHelper(private val context: Context) {
                 shortcut = context.shortcutHelper.createOrUpdateShortcut(threadId)
                 builder.setShortcutInfo(shortcut)
                 notificationManager.notify(notificationId, builder.build())
+                endBannerSoon(notificationId, builder)
                 context.shortcutHelper.reportReceiveMessageUsage(threadId)
             }
         } else {
             builder.setShortcutInfo(shortcut)
             notificationManager.notify(notificationId, builder.build())
+            endBannerSoon(notificationId, builder)
             ensureBackgroundThread {
                 context.shortcutHelper.reportReceiveMessageUsage(threadId)
             }
         }
+    }
+
+    /**
+     * The pop-up banner stays about [BANNER_MILLIS], not Android's usual five seconds or so. Then the same
+     * notification is posted again, quietly, in a group of its own: Android never pops a quiet group member
+     * up, nor sounds or buzzes for it, so it takes the banner away. While Android still counts a text as
+     * popped up, the pull-down can keep showing the banner's private layout ("Who only"), so this is also
+     * what makes the whole text show there. The private layout is kept in the quiet copy, so even a phone
+     * that left the banner up would never show the words in it.
+     * A newer text in the chat, a reply, or the notification being read or swiped away in the meantime
+     * leaves it alone.
+     */
+    private fun endBannerSoon(notificationId: Int, builder: NotificationCompat.Builder) {
+        val token = Any()
+        bannerTokens[notificationId] = token
+        mainHandler.postDelayed({
+            if (!bannerTokens.remove(notificationId, token)) return@postDelayed
+            try {
+                if (notificationManager.activeNotifications.none { it.id == notificationId }) return@postDelayed
+                builder.setOnlyAlertOnce(true)
+                builder.setGroup(QUIET_GROUP_PREFIX + notificationId)
+                builder.setSilent(true)
+                notificationManager.notify(notificationId, builder.build())
+            } catch (_: Exception) {
+                // the banner just stays its usual time; the text is still in the notification
+            }
+        }, BANNER_MILLIS)
     }
 
     @SuppressLint("NewApi")
@@ -383,6 +415,7 @@ class NotificationHelper(private val context: Context) {
         name: String?,
         picture: Bitmap? = null,
         bigPicture: android.net.Uri? = null,
+        bigIsVideo: Boolean = false,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
@@ -398,12 +431,26 @@ class NotificationHelper(private val context: Context) {
             getOldMessages(notificationId).forEach {
                 style.addMessage(it)
             }
-            // a picture text with no words still says something if the picture can't be shown
-            val words = if (bigPicture != null && body.isBlank()) context.getString(R.string.picture_text_words) else body
-            val newMessage =
-                NotificationCompat.MessagingStyle.Message(words, System.currentTimeMillis(), sender)
-            if (bigPicture != null) newMessage.setData("image/jpeg", bigPicture)
-            style.addMessage(newMessage)
+            val now = System.currentTimeMillis()
+            if (bigPicture != null) {
+                // Android shows a picture message as just the picture (in a small box on the right, big
+                // when the notification is opened up); its words only stand in when it can't be shown.
+                // So words sent with it go first, as a text of their own, and a video says it is one.
+                val words = when {
+                    bigIsVideo && body.isBlank() -> context.getString(R.string.video_text_words)
+                    bigIsVideo -> "🎥 $body"
+                    else -> body
+                }
+                if (words.isNotBlank()) {
+                    style.addMessage(NotificationCompat.MessagingStyle.Message(words, now, sender))
+                }
+                val standIn = context.getString(if (bigIsVideo) R.string.video_text_words else R.string.picture_text_words)
+                style.addMessage(
+                    NotificationCompat.MessagingStyle.Message(standIn, now, sender).setData("image/jpeg", bigPicture)
+                )
+            } else {
+                style.addMessage(NotificationCompat.MessagingStyle.Message(body, now, sender))
+            }
             remember(notificationId, style.messages)
         }
     }
@@ -414,6 +461,8 @@ class NotificationHelper(private val context: Context) {
      */
     fun showReplyThenClear(threadId: Long, reply: String) {
         val notificationId = threadId.hashCode()
+        // the banner's quiet re-post must not bring back the notification without this reply
+        bannerTokens.remove(notificationId)
         val mine = NotificationCompat.MessagingStyle.Message(reply, System.currentTimeMillis(), null as Person?)
         val earlier = getOldMessages(notificationId)
         remember(notificationId, earlier + mine)
@@ -448,6 +497,7 @@ class NotificationHelper(private val context: Context) {
     /** He read the chat: the earlier texts are no longer carried into its next notification. */
     fun forgetChat(threadId: Long) {
         history.remove(threadId.hashCode())
+        bannerTokens.remove(threadId.hashCode())
     }
 
     private fun remember(notificationId: Int, messages: List<NotificationCompat.MessagingStyle.Message>) {
@@ -473,6 +523,12 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
+        /** How long a text's pop-up banner stays before it is quietly taken away (the text stays in the pull-down). */
+        private const val BANNER_MILLIS = 2_000L
+        private const val QUIET_GROUP_PREFIX = "scooter_quiet_"
+        /** The latest text waiting to have its banner taken away, per notification. */
+        private val bannerTokens = java.util.concurrent.ConcurrentHashMap<Int, Any>()
+        private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
         private const val REPLY_SHOWN_MILLIS = 1_500L
         private const val HISTORY_MAX_MESSAGES = 8
         private const val HISTORY_MAX_AGE_MILLIS = 12 * 60 * 60 * 1000L

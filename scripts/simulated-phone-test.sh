@@ -1400,6 +1400,7 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     sleep 1
     adb shell cmd notification cancel_all > /dev/null 2>&1 || true
     # a number of its own: the friend's chat is locked by now, and a locked chat never shows its text
+    SENT_AT=$(date +%s)
     adb emu sms send "5550166" "Private banner words" || true
     # watch the screen while the banner is up: it must not show the words
     BANNER_SEEN=0
@@ -1411,27 +1412,49 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
         sleep 1
     done
     snap "private-banner"
+    # after about 2 seconds the banner is taken away by a quiet copy of the notification; that copy must
+    # never pop up again with the words in it
+    BANNER_GONE_AFTER=""
+    if [ "$BANNER_SEEN" = 1 ]; then
+        for _ in $(seq 1 10); do
+            dump_ui "$OUT/current.xml" || true
+            if screen_has 'Private banner words'; then BANNER_LEAK=1; break; fi
+            if ! screen_has 'text="5550166"' && ! screen_has 'text="New message"'; then
+                BANNER_GONE_AFTER=$(( $(date +%s) - SENT_AT ))
+                break
+            fi
+        done
+    fi
     if [ "$BANNER_LEAK" = 1 ]; then
+        snap "private-banner-leak"
         fail "the pop-up banner showed the words with Who only chosen"
     elif [ "$BANNER_SEEN" = 1 ]; then
         pass "with Who only, the pop-up banner shows who but not the words"
     else
         echo "note: the pop-up banner was gone before the screen could be read" >> "$OUT/results.txt"
     fi
-    if wait_for_notification "Private banner words" 10; then
-        pass "the pull-down shows the whole text straight away"
-    else
-        fail "the pull-down did not show the whole text straight away"
+    if [ -n "$BANNER_GONE_AFTER" ] && [ "$BANNER_GONE_AFTER" -le 5 ]; then
+        pass "the pop-up banner goes after a couple of seconds (gone ${BANNER_GONE_AFTER}s after the text was sent)"
+    elif [ "$BANNER_SEEN" = 1 ]; then
+        echo "note: the pop-up banner was still up ${BANNER_GONE_AFTER:-10+}s after the text was sent (the simulator's timing is rough)" >> "$OUT/results.txt"
     fi
+    if wait_for_notification "Private banner words" 10; then
+        pass "the pull-down shows the whole text"
+    else
+        fail "the pull-down did not show the whole text"
+    fi
+    sleep 2
     for _ in 1 2 3; do
         adb shell dumpsys notification --noredact > "$OUT/notifications-private.txt" 2>/dev/null || true
         [ -s "$OUT/notifications-private.txt" ] && break
         sleep 2
     done
-    if grep -q "headsUpContentView=com.scooter1084" "$OUT/notifications-private.txt"; then
-        pass "the banner has its own private layout"
+    # once the banner time is over, the notification is posted again in its own quiet group (so Android
+    # takes the banner away and it never pops up or buzzes again), still with the private banner layout
+    if grep -q "scooter_quiet_" "$OUT/notifications-private.txt" && grep -q "headsUpContentView=com.scooter1084" "$OUT/notifications-private.txt"; then
+        pass "after the banner time, the notification is quietly posted again, banner still private"
     else
-        fail "the banner has no private layout of its own (see notifications-private.txt)"
+        fail "the notification was not quietly posted again with its private banner (see notifications-private.txt)"
     fi
     open_setting "Who and what" || true
     sleep 1
@@ -1585,10 +1608,11 @@ if wait_for "Button check" 10; then
         pass "a text's notification has Reply, Mark as read and Remind me"
         REMIND_X=$(center_of "$OUT/current.xml" 'text="Remind me"' | cut -d' ' -f1)
         REPLY_X=$(center_of "$OUT/current.xml" 'text="Reply"' | cut -d' ' -f1)
-        if [ -n "$REMIND_X" ] && [ -n "$REPLY_X" ] && [ "$REMIND_X" -lt "$REPLY_X" ]; then
-            pass "Remind me comes first and Reply last"
+        READ_X=$(center_of "$OUT/current.xml" 'text="Mark as read"' | cut -d' ' -f1)
+        if [ -n "$REMIND_X" ] && [ -n "$REPLY_X" ] && [ -n "$READ_X" ] && [ "$REMIND_X" -lt "$REPLY_X" ] && [ "$REPLY_X" -lt "$READ_X" ]; then
+            pass "the buttons go Remind me, Reply, Mark as read"
         else
-            fail "the notification buttons are not in the order Remind, Mark as read, Reply"
+            fail "the notification buttons are not in the order Remind me, Reply, Mark as read"
         fi
     else
         fail "the notification is missing Reply, Mark as read or Remind me"
