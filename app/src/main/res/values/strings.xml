@@ -513,7 +513,7 @@
     <string name="picture_size_short">Shrink photos I send</string>
     <string name="notification_sound_short">Sound, vibration and pop-ups</string>
     <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
-    <string name="lock_screen_show">When a text pops up, show</string>
+    <string name="lock_screen_show">On pop-ups and the lock screen, show</string>
     <string name="lock_screen_show_note">Pull down your notifications to see the whole text.</string>
     <string name="lock_name_and_text">Who and what</string>
     <string name="lock_name_only">Who only</string>
@@ -530,7 +530,7 @@
     <string name="filter_spam_detail">Only strangers\' texts with a link and a junk phrase</string>
     <string name="blocked_numbers_short">Blocked numbers</string>
     <string name="blocked_words_short">Blocked words</string>
-    <string name="blocked_words_detail">Texts with these words are hidden</string>
+    <string name="blocked_words_detail">Texts with these words are thrown away</string>
     <string name="keep_archived_short">Keep archived chats archived</string>
     <string name="keep_archived_detail">Even when a new text comes in</string>
     <string name="recycle_bin_short">Deleted texts go to the bin first</string>
@@ -628,24 +628,24 @@
     <string name="hidden_chat_sender">Someone</string>
 
     <!-- mute a chat -->
-    <string name="mute_chat">Mute this chat</string>
+    <string name="mute_chat">Quiet this chat</string>
     <string name="quiet_for_a_while">Quiet for a while</string>
     <string name="swipe_action_quiet">Quiet for a while</string>
     <string name="swipe_quiet">Quiet</string>
     <string name="swipe_unquiet">Notifications on</string>
-    <string name="unmute_chat">Unmute this chat</string>
+    <string name="unmute_chat">Notifications back on</string>
     <string name="mute_title">No notifications from this chat for…</string>
     <string name="mute_1_hour">1 hour</string>
     <string name="mute_8_hours">8 hours</string>
     <string name="mute_until_tomorrow">Until tomorrow morning</string>
     <string name="mute_for_good">Until I turn them back on</string>
     <string name="household_may_send">🏠  Let Household send texts</string>
-    <string name="household_may_send_detail">After you say yes to \"Send it?\", it waits for your Undo time with an Undo button first. Off: Household can only leave drafts.</string>
+    <string name="household_may_send_detail">Only after you say yes, with an Undo button first. Off: drafts only.</string>
     <string name="household_send_channel">Texts Household is sending</string>
     <string name="household_send_title">Sending to %1$s in %2$d s</string>
     <string name="household_send_title_private">Sending a text…</string>
     <string name="household_send_undone">Not sent. It\'s saved as a draft.</string>
-    <string name="chat_muted">Muted. Texts still arrive, just quietly.</string>
+    <string name="chat_muted">Quiet. Texts still arrive, just without a sound.</string>
     <string name="chat_unmuted">Notifications are back on for this chat</string>
 
     <!-- remind me if no reply -->
@@ -905,7 +905,7 @@
     <string name="checkup_private_chats_detail">%1$d locked, %2$d hidden</string>
     <!-- settings home page -->
     <string name="settings_home_look">Colors, chat style, text size, language</string>
-    <string name="settings_home_sending">Undo, quick reactions, picture size</string>
+    <string name="settings_home_sending">Undo, quick reactions, Household</string>
     <string name="settings_home_notifications">Sound, buzz, what pops up, pop-up chat</string>
     <string name="settings_home_chat_list">Favourites row, swipes</string>
     <string name="settings_home_privacy">App lock, spam, sign-in codes, blocked numbers</string>

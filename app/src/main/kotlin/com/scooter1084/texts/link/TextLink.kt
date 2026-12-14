@@ -147,7 +147,9 @@ class TextLink : ContentProvider() {
         }
 
         // It waits for his Undo time first, with an Undo button on a notification (none set: it goes now).
-        if (HouseholdSends.hold(context, number, text, subscriptionId)) return TextLinkRules.OK
+        if (HouseholdSends.hold(context, number, text, subscriptionId, said = body)) return TextLinkRules.OK
+        // no Undo button could be shown: it waits as a draft instead of going unseen
+        if (!HouseholdSends.undoCanShow(context)) return draft(context, extras).let { TextLinkRules.NOT_ALLOWED }
 
         // The Send button's own sending code: SMS, or MMS when his settings say so (long texts).
         val outcome = context.sendMessageForOutcome(

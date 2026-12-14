@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -42,7 +43,8 @@ class PillUi(private val context: Context) {
         if (title != null) {
             parent.addView(TextView(context).apply {
                 this.text = title
-                setTextColor(primary)
+                // a pale app colour would be hard to read as text: lean it toward the text colour
+                setTextColor(ColorUtils.blendARGB(primary, this@PillUi.text, TITLE_TEXT_BLEND))
                 textSize = TITLE_SP
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(CARD_PADDING_DP), dp(SECTION_GAP_DP), dp(CARD_PADDING_DP), dp(SMALL_GAP_DP))
@@ -97,6 +99,10 @@ class PillUi(private val context: Context) {
                 text = value
                 setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
                 textSize = DETAIL_SP
+                // a long value (a ringtone name, say) never squeezes the label away
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = (context.resources.displayMetrics.widthPixels * VALUE_MAX_SHARE).toInt()
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(SMALL_GAP_DP) })
         } else if (value != null) {
             // a value is shown softly; only "On" is filled in, so an "Off" never looks switched on
@@ -285,6 +291,8 @@ class PillUi(private val context: Context) {
         private const val PILL_MIN_HEIGHT_DP = 48
         private const val PILL_PADDING_DP = 18
         private const val TITLE_SP = 15f
+        private const val TITLE_TEXT_BLEND = 0.4f
+        private const val VALUE_MAX_SHARE = 0.4f
         private const val LABEL_SP = 17f
         private const val DETAIL_SP = 14f
         private const val PILL_SP = 15f

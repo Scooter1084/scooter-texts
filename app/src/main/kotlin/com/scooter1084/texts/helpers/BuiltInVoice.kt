@@ -237,7 +237,8 @@ object BuiltInVoice {
                     if (head != lastHead) {
                         lastHead = head
                         stillSince = now
-                    } else if (now - stillSince >= STILL_MILLIS) {
+                    } else if (head > 0 && now - stillSince >= STILL_MILLIS) {
+                        // only once playing has begun (over Bluetooth a short clip can start late)
                         break
                     }
                     Thread.sleep(DRAIN_POLL_MILLIS)

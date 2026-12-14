@@ -1287,10 +1287,10 @@ else
     fail "the Swipes screen did not open"
 fi
 
-# Settings > Handy extras: the switch that lets Household send texts (on, unless he turns it off)
+# Settings > Sending: the switch that lets Household send texts
 HOUSEHOLD_SEEN=0
 if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Settings"' 8 && tap 'text="Settings"' \
-    && wait_for 'Handy extras"' 10 && tap 'Handy extras"'; then
+    && wait_for 'Sending"' 10 && tap 'Sending"'; then
     for i in 1 2 3 4; do
         sleep 1
         dump_ui "$OUT/current.xml" || true
@@ -1298,13 +1298,13 @@ if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Setti
         adb shell input swipe 540 1700 540 900 300
     done
     if [ "$HOUSEHOLD_SEEN" = 1 ]; then
-        pass "Handy extras has the Let Household send texts switch"
+        pass "Sending has the Let Household send texts switch"
     else
         snap "no-household-switch"
-        fail "the Let Household send texts switch is missing from Handy extras"
+        fail "the Let Household send texts switch is missing from Sending"
     fi
 else
-    fail "could not open Handy extras"
+    fail "could not open the Sending settings"
 fi
 go_to_chat_list || true
 
@@ -1616,7 +1616,7 @@ fi
 # ---------------------------------------------------------------- 18. mute, no-reply reminder, draft
 if in_part 18; then
 log "Checking mute"
-if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
+if open_visitor_chat && chat_menu "Quiet this chat" && wait_for 'text="1 hour"' 8 && tap 'text="1 hour"'; then
     sleep 2
     pass "a chat can be muted for an hour"
     adb shell input keyevent KEYCODE_HOME
@@ -1636,7 +1636,7 @@ if open_visitor_chat && chat_menu "Mute this chat" && wait_for 'text="1 hour"' 8
     wait_for "${VISITOR}\"" 15 || true
     if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a muted chat shows a bell mark in the chat list"; else fail "the muted chat has no bell mark"; fi
     snap "muted-chat-in-list"
-    if open_visitor_chat && chat_menu "Unmute this chat"; then
+    if open_visitor_chat && chat_menu "Notifications back on"; then
         pass "a chat can be unmuted"
     else
         fail "could not unmute the chat"
@@ -1673,7 +1673,7 @@ if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" &&
     wait_for "${VISITOR}\"" 15 || true
     if grep -E -q "text=\"[^\"]+ ${VISITOR}\"" "$OUT/current.xml"; then pass "a chat can be quieted from the chat list"; else fail "quieting from the chat list left no bell mark"; fi
     snap "quieted-from-list"
-    if long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap_last 'content-desc="More options"' && wait_for 'text="Unmute this chat"' 8 && tap 'text="Unmute this chat"'; then
+    if long_press "${VISITOR}\"" && sleep 2 && wait_for 'content-desc="Archive"' 8 && tap_last 'content-desc="More options"' && wait_for 'text="Notifications back on"' 8 && tap 'text="Notifications back on"'; then
         pass "a quieted chat can be switched back on from the chat list"
     else
         fail "could not switch notifications back on from the chat list"

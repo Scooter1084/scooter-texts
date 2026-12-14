@@ -102,7 +102,7 @@ data class ChatLook(
 data class SavedChatLook(val name: String, val look: ChatLook)
 
 /** A chat look with every value filled in, ready to draw with. */
-class ResolvedChatLook(
+data class ResolvedChatLook(
     val sentColor: Int,
     val sentTextColor: Int,
     val receivedColor: Int,

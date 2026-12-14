@@ -90,7 +90,7 @@ class NotificationHelper(private val context: Context) {
                 context,
                 notificationId,
                 contentIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
         val markAsReadIntent = Intent(context, MarkAsReadReceiver::class.java).apply {
@@ -120,7 +120,8 @@ class NotificationHelper(private val context: Context) {
 
         var replyAction: NotificationCompat.Action? = null
         val isNoReplySms = isShortCodeWithLetters(address)
-        if (!isNoReplySms) {
+        // a locked chat is answered inside the app, behind its lock
+        if (!isNoReplySms && !flags.isLocked(threadId)) {
             val replyLabel = context.getString(R.string.reply)
             val remoteInput = RemoteInput.Builder(REPLY)
                 .setLabel(replyLabel)
@@ -240,7 +241,8 @@ class NotificationHelper(private val context: Context) {
                 copyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val label = if (!hideText) {
+            // the private banner keeps the code to itself; the full notification may show it
+            val label = if (!hideText && !privateBanner) {
                 context.getString(R.string.copy_code_with_number, code)
             } else {
                 context.getString(R.string.copy_code)
@@ -257,6 +259,19 @@ class NotificationHelper(private val context: Context) {
         if (replyAction != null) {
             builder.addAction(replyAction)
         }
+        // On the watch: only Mark as read. Replies there go through the Scooter watch app, which shows
+        // the text first with a Send button and an Undo wait (a bridged Reply would send at once).
+        builder.extend(
+            NotificationCompat.WearableExtender().addAction(
+                NotificationCompat.Action.Builder(
+                    org.fossify.commons.R.drawable.ic_check_vector,
+                    context.getString(R.string.mark_as_read),
+                    markAsReadPendingIntent
+                ).build()
+            )
+        )
+        // with the app lock on, texts stay off the watch (it can't ask for the lock)
+        if (context.config.isAppPasswordProtectionOn) builder.setLocalOnly(true)
 
         if (isNoReplySms) {
             builder.addAction(
@@ -310,7 +325,7 @@ class NotificationHelper(private val context: Context) {
             context,
             notificationId,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val summaryText =
@@ -380,10 +395,7 @@ class NotificationHelper(private val context: Context) {
         }
 
         return NotificationCompat.MessagingStyle(user).also { style ->
-            val old = getOldMessages(notificationId)
-            // after a private banner the newest text is already in the kept list: don't show it twice
-            val earlier = if (old.lastOrNull()?.text?.toString() == body) old.dropLast(1) else old
-            earlier.forEach {
+            getOldMessages(notificationId).forEach {
                 style.addMessage(it)
             }
             // a picture text with no words still says something if the picture can't be shown
@@ -392,7 +404,55 @@ class NotificationHelper(private val context: Context) {
                 NotificationCompat.MessagingStyle.Message(words, System.currentTimeMillis(), sender)
             if (bigPicture != null) newMessage.setData("image/jpeg", bigPicture)
             style.addMessage(newMessage)
+            remember(notificationId, style.messages)
         }
+    }
+
+    /**
+     * He answered from the notification: his reply shows in it for a moment (Android expects this, and
+     * otherwise keeps the old notification up), then it goes away. The next text in this chat shows it too.
+     */
+    fun showReplyThenClear(threadId: Long, reply: String) {
+        val notificationId = threadId.hashCode()
+        val mine = NotificationCompat.MessagingStyle.Message(reply, System.currentTimeMillis(), null as Person?)
+        val earlier = getOldMessages(notificationId)
+        remember(notificationId, earlier + mine)
+        val active = notificationManager.activeNotifications.find { it.id == notificationId }
+        if (active != null) {
+            try {
+                val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(active.notification)
+                    ?: NotificationCompat.MessagingStyle(user)
+                style.addMessage(mine)
+                val updated = NotificationCompat.Builder(context, active.notification.channelId)
+                    .setSmallIcon(R.drawable.ic_messenger)
+                    .setColor(context.getProperPrimaryColor())
+                    .setStyle(style)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setVisibility(active.notification.visibility)
+                    .setPublicVersion(active.notification.publicVersion)
+                    .setContentIntent(active.notification.contentIntent)
+                    .setAutoCancel(true)
+                    .build()
+                notificationManager.notify(notificationId, updated)
+            } catch (_: Exception) {
+                // the clear below still happens
+            }
+        }
+        // a moment later it goes, once Android has taken the update
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            notificationManager.cancel(notificationId)
+        }, REPLY_SHOWN_MILLIS)
+    }
+
+    /** He read the chat: the earlier texts are no longer carried into its next notification. */
+    fun forgetChat(threadId: Long) {
+        history.remove(threadId.hashCode())
+    }
+
+    private fun remember(notificationId: Int, messages: List<NotificationCompat.MessagingStyle.Message>) {
+        val cutoff = System.currentTimeMillis() - HISTORY_MAX_AGE_MILLIS
+        history[notificationId] = messages.filter { it.timestamp >= cutoff }.takeLast(HISTORY_MAX_MESSAGES)
     }
 
     private fun getOldMessages(notificationId: Int): List<NotificationCompat.MessagingStyle.Message> {
@@ -407,11 +467,15 @@ class NotificationHelper(private val context: Context) {
         } else {
             emptyList()
         }
-        // while a private banner was showing, the earlier texts were kept aside
-        return shown.ifEmpty { if (currentNotification != null) history.remove(notificationId).orEmpty() else emptyList() }
+        // after a reply cleared the notification, the conversation so far is kept here
+        val cutoff = System.currentTimeMillis() - HISTORY_MAX_AGE_MILLIS
+        return shown.ifEmpty { history[notificationId].orEmpty().filter { it.timestamp >= cutoff } }
     }
 
     companion object {
+        private const val REPLY_SHOWN_MILLIS = 1_500L
+        private const val HISTORY_MAX_MESSAGES = 8
+        private const val HISTORY_MAX_AGE_MILLIS = 12 * 60 * 60 * 1000L
         private val history = java.util.concurrent.ConcurrentHashMap<Int, List<NotificationCompat.MessagingStyle.Message>>()
     }
 }

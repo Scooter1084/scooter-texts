@@ -87,6 +87,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     var secondsLeft by mutableIntStateOf(0)
         private set
     private var countdown: Job? = null
+    private var threadJob: Job? = null
 
     fun start(demo: Boolean) {
         started = true
@@ -161,12 +162,17 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     fun reloadThread() {
         val chat = openChat ?: return
         if (demo || chat.locked) return
-        viewModelScope.launch {
+        // only the chat on screen may fill the screen: a slow answer for the chat before is dropped
+        threadJob?.cancel()
+        threadJob = viewModelScope.launch {
             load({
-                threadLoad = it
-                if (it == Load.APP_LOCK) messages = emptyList()
+                if (openChat?.id == chat.id) {
+                    threadLoad = it
+                    if (it == Load.APP_LOCK) messages = emptyList()
+                }
             }) {
                 val json = link.ask(PhoneLink.PATH_THREAD, chat.id.toString())
+                if (openChat?.id != chat.id) return@load
                 if (!json.optBoolean("ok")) error(json.optString("error"))
                 threadLocked = json.optBoolean("locked")
                 messages = json.optJSONArray("messages").mapObjects {

@@ -242,6 +242,7 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun cancelChatNotification() {
         notificationManager.cancel(threadId.hashCode())
+        notificationHelper.forgetChat(threadId)
         // opening the chat also ends a "Remind in 1 hr" from its notification, and any reminder showing for it
         Reminders(applicationContext).chatOpened(threadId)
     }
@@ -785,11 +786,13 @@ open class ThreadActivity : SimpleActivity() {
                 if (isRecycleBin) {
                     messagesDB.getThreadMessagesFromRecycleBin(threadId)
                 } else {
-                    if (config.useRecycleBin) {
-                        messagesDB.getNonRecycledThreadMessages(threadId)
+                    // only the newest texts are read (a long chat used to load every text it ever had)
+                    val newest = if (config.useRecycleBin) {
+                        messagesDB.getNewestNonRecycledThreadMessages(threadId, MESSAGES_LIMIT * 2)
                     } else {
-                        messagesDB.getThreadMessages(threadId)
+                        messagesDB.getNewestThreadMessages(threadId, MESSAGES_LIMIT * 2)
                     }
+                    (newest + messagesDB.getScheduledThreadMessages(threadId)).distinctBy { it.id }
                 }
             } catch (e: Exception) {
                 emptyList()
@@ -829,8 +832,8 @@ open class ThreadActivity : SimpleActivity() {
             finish()
             return
         }
-        val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
         ensureBackgroundThread {
+            val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
             privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
 
             val cachedMessagesCode = messages.hashCode()
@@ -990,6 +993,8 @@ open class ThreadActivity : SimpleActivity() {
             ?.updateLook(look, useChatPhoto = participants.size == 1)
     }
 
+    private var contactsForAddLoaded = false
+
     private fun setupAdapter() {
         val latestThreadItems = getThreadItems()
 
@@ -1007,6 +1012,9 @@ open class ThreadActivity : SimpleActivity() {
             }
         }
 
+        // the people list for "add someone" is loaded once per chat, not on every refresh
+        if (contactsForAddLoaded) return
+        contactsForAddLoaded = true
         SimpleContactsHelper(this).getAvailableContacts(false) { contacts ->
             contacts.addAll(privateContacts)
             runOnUiThread {
@@ -2655,27 +2663,28 @@ open class ThreadActivity : SimpleActivity() {
         val addresses = participants.getAddresses()
         val attachments = buildMessageAttachments(selections = selections)
 
-        try {
-            refreshedSinceSent = false
-            sendMessageCompat(text, addresses, subscriptionId, attachments, resend)
-            ensureBackgroundThread {
+        refreshedSinceSent = false
+        // the sending itself (phone's message store, the radio, a picture message's packing) happens
+        // off the screen's thread, so the chat never freezes after tapping send
+        val app = applicationContext
+        // one at a time, in the order they were sent
+        SEND_QUEUE.execute {
+            try {
+                app.sendMessageCompat(text, addresses, subscriptionId, attachments, resend)
                 val existingMessages = messages.toSortedMessages()
                 val messages = getMessages(threadId, limit = maxOf(1, attachments.size))
                     .filterNotInByKey(existingMessages) { it.getStableId() }
                 for (message in messages) {
                     insertOrUpdateMessage(message)
                 }
+            } catch (e: Exception) {
+                app.showErrorToast(e)
+            } catch (e: Error) {
+                app.showErrorToast(e.localizedMessage ?: app.getString(org.fossify.commons.R.string.unknown_error_occurred))
             }
-            if (clearBox) clearCurrentMessage()
-            closePopupAfterSending()
-
-        } catch (e: Exception) {
-            showErrorToast(e)
-        } catch (e: Error) {
-            showErrorToast(
-                e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred)
-            )
         }
+        if (clearBox) clearCurrentMessage()
+        closePopupAfterSending()
     }
 
     private fun clearCurrentMessage() {
@@ -3204,6 +3213,7 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         /** The More… sheet's groups, in order. Items that don't apply to a chat are left out. */
         private val MORE_GROUPS = listOf(
             R.string.chat_more_person to listOf(

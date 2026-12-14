@@ -156,6 +156,8 @@ class ThreadAdapter(
     /** [useChatPhoto] is for one-to-one chats: the chat's own picture replaces the sender's contact photo. */
     @SuppressLint("NotifyDataSetChanged")
     fun updateLook(newLook: ResolvedChatLook, useChatPhoto: Boolean) {
+        // coming back to the chat with the same look: nothing to redraw
+        if (newLook == look && useChatPhoto == showChatPhotoOnBubbles && newLook.textSizePx == fontSize) return
         look = newLook
         showChatPhotoOnBubbles = useChatPhoto
         fontSize = newLook.textSizePx

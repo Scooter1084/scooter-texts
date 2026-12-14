@@ -15,6 +15,7 @@ import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.getAddresses
 import com.scooter1084.texts.extensions.getMessages
 import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.messagesDB
@@ -166,7 +167,14 @@ class WatchBridgeService : WearableListenerService() {
             if (chatFlags.isSpam(threadId)) return failed("not available")
             getThreadParticipants(threadId, null).getAddresses()
         } else {
-            listOf(json.optString("address").trim()).filter { it.isNotEmpty() }
+            val address = json.optString("address").trim()
+            // a new text to someone whose chat is locked, hidden or spam: refused, like a reply would be
+            if (address.isNotEmpty()) {
+                val existing = getThreadId(address)
+                if (existing > 0 && (chatFlags.isLocked(existing) || chatFlags.isHidden(existing))) return failed("locked")
+                if (existing > 0 && chatFlags.isSpam(existing)) return failed("not available")
+            }
+            listOf(address).filter { it.isNotEmpty() }
         }
         if (addresses.isEmpty()) return failed("nobody to send to")
 

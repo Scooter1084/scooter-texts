@@ -201,6 +201,9 @@ class SettingsActivity : SimpleActivity() {
                 onOff(card, R.string.send_on_enter_short, null, config.sendOnEnter) { config.sendOnEnter = it }
                 onOff(card, R.string.show_counter_short, null, config.showCharacterCounter) { config.showCharacterCounter = it }
                 ui.row(card, getString(R.string.picture_size_short), value = getMMSFileLimitText()) { pickMmsLimit() }
+                onOff(card, R.string.household_may_send, R.string.household_may_send_detail, config.householdMaySend) {
+                    config.householdMaySend = it
+                }
                 ui.row(card, getString(R.string.sending_more), getString(R.string.sending_more_detail)) { openSection(SECTION_SENDING_MORE) }
             }
 
@@ -247,9 +250,6 @@ class SettingsActivity : SimpleActivity() {
                 }
                 ui.row(card, getString(R.string.watch), getString(R.string.watch_detail)) {
                     startActivity(Intent(this, WatchActivity::class.java))
-                }
-                onOff(card, R.string.household_may_send, R.string.household_may_send_detail, config.householdMaySend) {
-                    config.householdMaySend = it
                 }
             }
 

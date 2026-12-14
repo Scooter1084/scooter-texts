@@ -33,23 +33,43 @@ object HouseholdSends {
     private const val PREFS = "scooter_household_sends"
     private const val CHANNEL = "household_sending"
     private const val NOTIFICATION_BASE = 86_000_000
+    private const val MIN_SECONDS = 5
+    private const val LATE_MILLIS = 60_000L
     const val EXTRA_ID = "household_send_id"
     const val ACTION_SEND_NOW = "com.scooter1084.texts.HOUSEHOLD_SEND_NOW"
     const val ACTION_UNDO = "com.scooter1084.texts.HOUSEHOLD_UNDO"
 
-    private class Waiting(val number: String, val body: String, val subId: Int?, val at: Long)
+    private class Waiting(val number: String, val body: String, val subId: Int?, val at: Long, val said: String)
+
+    private val lock = Any()
+
+    /** True when the Undo notification can really be seen. */
+    fun undoCanShow(context: Context): Boolean {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = manager.getNotificationChannel(CHANNEL)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Reads and forgets a waiting text in one step, so Undo and the timer can't both have it. */
+    private fun take(context: Context, id: Int): Waiting? = synchronized(lock) {
+        read(context, id)?.also { forget(context, id) }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Holds the text for the Undo time. Returns false when there is no Undo time, so it is sent straight away. */
-    fun hold(context: Context, number: String, body: String, subId: Int?): Boolean {
-        val seconds = context.config.undoSendSeconds
-        if (seconds <= 0) return false
+    /** Holds the text for the Undo time (at least [MIN_SECONDS]). Returns true once it is waiting. */
+    fun hold(context: Context, number: String, body: String, subId: Int?, said: String = body): Boolean {
+        // no Undo button could be shown (notifications off): nothing waits to go unseen
+        if (!undoCanShow(context)) return false
+        // never straight out: with Undo off it still waits a few seconds, so there's time to stop it
+        val seconds = maxOf(context.config.undoSendSeconds, MIN_SECONDS)
         val id = (System.currentTimeMillis() % 1_000_000).toInt()
         val at = System.currentTimeMillis() + seconds * 1000L
         prefs(context).edit()
             .putString("${id}_number", number)
             .putString("${id}_body", body)
+            .putString("${id}_said", said)
             .putInt("${id}_sub", subId ?: -1)
             .putLong("${id}_at", at)
             .commit()
@@ -63,12 +83,12 @@ object HouseholdSends {
         val number = p.getString("${id}_number", null) ?: return null
         val body = p.getString("${id}_body", null) ?: return null
         val sub = p.getInt("${id}_sub", -1)
-        return Waiting(number, body, sub.takeIf { it != -1 }, p.getLong("${id}_at", 0L))
+        return Waiting(number, body, sub.takeIf { it != -1 }, p.getLong("${id}_at", 0L), p.getString("${id}_said", null) ?: body)
     }
 
     private fun forget(context: Context, id: Int) {
         prefs(context).edit()
-            .remove("${id}_number").remove("${id}_body").remove("${id}_sub").remove("${id}_at")
+            .remove("${id}_number").remove("${id}_body").remove("${id}_sub").remove("${id}_at").remove("${id}_said")
             .commit()
     }
 
@@ -77,8 +97,7 @@ object HouseholdSends {
 
     /** The Undo time is up: send it now (unless the switch was turned off meanwhile; then it becomes a draft). */
     fun sendNow(context: Context, id: Int) {
-        val waiting = read(context, id) ?: return
-        forget(context, id)
+        val waiting = take(context, id) ?: return
         context.notificationManager.cancel(NOTIFICATION_BASE + id)
         if (!context.config.householdMaySend) {
             keepAsDraft(context, waiting)
@@ -92,7 +111,7 @@ object HouseholdSends {
             showErrors = false
         )
         if (outcome == SendOutcome.HANDED_OFF) {
-            TextLink.afterSent(context, waiting.number, waiting.body)
+            TextLink.afterSent(context, waiting.number, waiting.said)
         } else {
             keepAsDraft(context, waiting)
             val threadId = context.getThreadId(waiting.number)
@@ -102,8 +121,7 @@ object HouseholdSends {
 
     /** Undo: nothing is sent, and the words wait as a draft in that chat. */
     fun undo(context: Context, id: Int) {
-        val waiting = read(context, id) ?: return
-        forget(context, id)
+        val waiting = take(context, id) ?: return
         alarmManager(context).cancel(alarmIntent(context, id))
         context.notificationManager.cancel(NOTIFICATION_BASE + id)
         keepAsDraft(context, waiting)
@@ -114,8 +132,9 @@ object HouseholdSends {
     fun afterRestartOrUpdate(context: Context, phoneRestarted: Boolean) {
         waitingIds(context).forEach { id ->
             val waiting = read(context, id) ?: return@forEach
-            if (phoneRestarted) {
-                forget(context, id)
+            // after a restart, or long past its time (the app was stopped meanwhile): never sent late
+            if (phoneRestarted || System.currentTimeMillis() > waiting.at + LATE_MILLIS) {
+                take(context, id) ?: return@forEach
                 keepAsDraft(context, waiting)
             } else {
                 arm(context, id, waiting.at)
@@ -178,7 +197,6 @@ object HouseholdSends {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
-            .setTimeoutAfter(seconds * 1000L + 2000L)
             .setOngoing(true)
             .addAction(0, context.getString(R.string.undo), receiverIntent(context, id, ACTION_UNDO))
             .build()

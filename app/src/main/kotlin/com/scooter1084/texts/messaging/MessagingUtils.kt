@@ -178,9 +178,12 @@ class MessagingUtils(val context: Context) {
                     message.addMedia(bytes, mimeType, name, name)
                 }
             } catch (e: Exception) {
+                // the picture couldn't be read: send nothing, rather than the words without it
                 context.showErrorToast(e)
+                return
             } catch (e: Error) {
                 context.showErrorToast(e.localizedMessage ?: context.getString(org.fossify.commons.R.string.unknown_error_occurred))
+                return
             }
         }
 

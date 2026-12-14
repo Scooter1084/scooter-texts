@@ -58,7 +58,7 @@ class CleanUpActivity : PillScreenActivity() {
                 build()
             }
         }
-        ui.row(old, getString(R.string.clean_up_older_than))
+        ui.caption(old, getString(R.string.clean_up_older_than))
         ui.choices(old, AGES.map { ageName(it) }, AGES.indexOf(config.cleanUpOldMonths)) { index ->
             config.cleanUpOldMonths = AGES[index]
             countOld()

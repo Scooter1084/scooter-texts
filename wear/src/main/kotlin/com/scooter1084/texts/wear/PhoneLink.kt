@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 class NoPhoneException : Exception("no phone")
@@ -16,9 +17,12 @@ class PhoneLink(private val context: Context) {
     suspend fun ask(path: String, body: String = ""): JSONObject {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
-        val answer = Wearable.getMessageClient(context)
-            .sendRequest(phone.id, path, wrap(body).toByteArray(Charsets.UTF_8))
-            .await()
+        // a phone that drops out mid-answer must not leave the watch waiting forever
+        val answer = withTimeoutOrNull(ANSWER_MILLIS) {
+            Wearable.getMessageClient(context)
+                .sendRequest(phone.id, path, wrap(body).toByteArray(Charsets.UTF_8))
+                .await()
+        } ?: throw NoPhoneException()
         return JSONObject(String(answer, Charsets.UTF_8))
     }
 
@@ -30,6 +34,7 @@ class PhoneLink(private val context: Context) {
 
     companion object {
         const val APP_LOCK = "app_lock"
+        private const val ANSWER_MILLIS = 15_000L
         const val PATH_CHATS = "/scooter/chats"
         const val PATH_THREAD = "/scooter/thread"
         const val PATH_SEND = "/scooter/send"
