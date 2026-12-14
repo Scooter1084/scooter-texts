@@ -21,6 +21,7 @@ import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Sms
 import android.provider.Telephony.Threads
 import android.provider.Telephony.ThreadsColumns
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.text.TextUtils
 import androidx.core.net.toUri
@@ -29,6 +30,7 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 import com.google.android.mms.pdu_alt.PduHeaders
 import org.fossify.commons.extensions.areDigitsOnly
+import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.getBlockedNumbers
 import org.fossify.commons.extensions.getIntValue
 import org.fossify.commons.extensions.getIntValueOr
@@ -43,6 +45,7 @@ import org.fossify.commons.extensions.queryCursor
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.trimToComparableNumber
+import org.fossify.commons.helpers.ContactLookupResult
 import org.fossify.commons.helpers.DAY_SECONDS
 import org.fossify.commons.helpers.MONTH_SECONDS
 import org.fossify.commons.helpers.MyContactsContentProvider
@@ -67,7 +70,9 @@ import com.scooter1084.texts.helpers.FILE_SIZE_NONE
 import com.scooter1084.texts.helpers.MAX_MESSAGE_LENGTH
 import com.scooter1084.texts.helpers.MESSAGES_LIMIT
 import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.deepCopyContacts
 import com.scooter1084.texts.helpers.NotificationHelper
+import com.scooter1084.texts.helpers.ReceiveProblems
 import com.scooter1084.texts.helpers.ShortcutHelper
 import com.scooter1084.texts.helpers.generateRandomId
 import com.scooter1084.texts.interfaces.AttachmentsDao
@@ -103,27 +108,94 @@ val Context.chatFlags: ChatFlags
     get() = ChatFlags(applicationContext)
 
 /**
- * True when a text that just arrived belongs in the Spam folder: its chat is already there,
- * or the spam setting is on and the text looks like junk from a stranger (the chat is then moved there).
+ * True when a text that just arrived belongs in the Spam folder: its chat is already there, or the spam setting
+ * is on and the text looks like junk from a stranger, or a stranger's text has a blocked word (the chat is then
+ * moved there). Someone in the user's contacts, or someone the user has written to, is never spam: a chat the app moved to
+ * Spam comes back out when their next text arrives (one the user moved there themselves stays).
  */
 fun Context.shouldTreatAsSpam(threadId: Long, address: String, senderName: String, body: String, hasBlockedWord: Boolean = false): Boolean {
     val flags = chatFlags
-    if (flags.isSpam(threadId)) return true
+    val senderIsContact = senderName != address
+    // null: the phone couldn't say; then the text is never treated as spam because of it
+    val userHasTextedThem = userHasWrittenTo(threadId)
+    val known = senderIsContact || userHasTextedThem == true
+    if (flags.isSpam(threadId)) {
+        if (known && !flags.isSpamByUser(threadId)) {
+            flags.setSpam(threadId, false)
+            return false
+        }
+        return true
+    }
+    if (known || userHasTextedThem == null) return false
     if (!config.filterSpam && !hasBlockedWord) return false
-    val userHasTextedThem = try {
-        val selection = "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} = ?"
-        val args = arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_SENT.toString())
-        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms._ID), selection, args, null)?.use { it.count > 0 } ?: false
+    // from here on: a stranger the user has never written to. A blocked word moves their chat to Spam.
+    val isSpam = hasBlockedWord ||
+        (config.filterSpam && SpamFilter.looksLikeSpam(body, senderIsContact = false, userHasTextedThem = false))
+    if (isSpam) flags.setSpamAutomatically(threadId)
+    return isSpam
+}
+
+/**
+ * Whether the user has ever sent anything to this chat: a text or a picture text, sent, waiting to go or failed.
+ * Null when the phone couldn't say.
+ */
+fun Context.userHasWrittenTo(threadId: Long): Boolean? {
+    if (threadId <= 0L) return null
+    val args = arrayOf(threadId.toString())
+    val smsTypes = listOf(Sms.MESSAGE_TYPE_SENT, Sms.MESSAGE_TYPE_OUTBOX, Sms.MESSAGE_TYPE_FAILED, Sms.MESSAGE_TYPE_QUEUED)
+        .joinToString(",")
+    val sms = try {
+        contentResolver.query(
+            Sms.CONTENT_URI, arrayOf(Sms._ID), "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} IN ($smsTypes)", args, null
+        )?.use { it.count > 0 }
+    } catch (_: Exception) {
+        null
+    }
+    if (sms == true) return true
+    val mmsBoxes = listOf(Mms.MESSAGE_BOX_SENT, Mms.MESSAGE_BOX_OUTBOX, Mms.MESSAGE_BOX_FAILED).joinToString(",")
+    val mms = try {
+        contentResolver.query(
+            Mms.CONTENT_URI, arrayOf(Mms._ID), "${Mms.THREAD_ID} = ? AND ${Mms.MESSAGE_BOX} IN ($mmsBoxes)", args, null
+        )?.use { it.count > 0 }
+    } catch (_: Exception) {
+        null
+    }
+    if (mms == true) return true
+    return if (sms == null || mms == null) null else false
+}
+
+/** Why a sender's texts are kept out of sight: the number is blocked, or it isn't in contacts and that setting is on. */
+enum class BlockedSender { NONE, BLOCKED, UNKNOWN }
+
+/** Checks a sender against the blocked numbers and the "not in contacts" setting. A failed check never blocks. */
+fun Context.blockedSender(address: String): BlockedSender {
+    return try {
+        when {
+            isNumberBlocked(address) -> BlockedSender.BLOCKED
+            baseConfig.blockUnknownNumbers -> {
+                val notFound = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use { privateCursor ->
+                    SimpleContactsHelper(this).existsSync(address, privateCursor) == ContactLookupResult.NotFound
+                }
+                if (notFound) BlockedSender.UNKNOWN else BlockedSender.NONE
+            }
+
+            else -> BlockedSender.NONE
+        }
+    } catch (e: Exception) {
+        ReceiveProblems.note(this, "block-check", e)
+        BlockedSender.NONE
+    }
+}
+
+/** Whether a number is in the user's contacts (the phone's or the app's own). True when the check fails, so nothing is hidden by mistake. */
+fun Context.isInContacts(address: String): Boolean {
+    return try {
+        getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use { privateCursor ->
+            SimpleContactsHelper(this).existsSync(address, privateCursor) != ContactLookupResult.NotFound
+        }
     } catch (_: Exception) {
         true
     }
-    val senderIsContact = senderName != address
-    // a blocked word moves a stranger's chat to Spam; people in his contacts or that he's texted are never moved
-    val blockedWordSpam = hasBlockedWord && !senderIsContact && !userHasTextedThem
-    val isSpam = blockedWordSpam ||
-        (config.filterSpam && SpamFilter.looksLikeSpam(body, senderIsContact = senderIsContact, userHasTextedThem = userHasTextedThem))
-    if (isSpam) flags.setSpam(threadId, true)
-    return isSpam
 }
 
 fun Context.getMessagesDB() = MessagesDatabase.getInstance(this)
@@ -180,10 +252,16 @@ fun Context.getMessages(
 
     val blockStatus = HashMap<String, Boolean>()
     val blockedNumbers = getBlockedNumbers()
+    // texts from a blocked number are kept (in Spam): in a chat in Spam they show, elsewhere they stay out of sight
+    val showBlocked = try {
+        chatFlags.isSpam(threadId)
+    } catch (_: Exception) {
+        false
+    }
     var messages = ArrayList<Message>()
     queryCursor(uri, projection, selection, selectionArgs, sortOrder, showErrors = true) { cursor ->
         val senderNumber = cursor.getStringValue(Sms.ADDRESS) ?: return@queryCursor
-        val isNumberBlocked = blockStatus.getOrPut(senderNumber) { isNumberBlocked(senderNumber, blockedNumbers) }
+        val isNumberBlocked = !showBlocked && blockStatus.getOrPut(senderNumber) { isNumberBlocked(senderNumber, blockedNumbers) }
         if (isNumberBlocked) {
             return@queryCursor
         }
@@ -289,58 +367,97 @@ fun Context.getMMS(
         selectionArgs = arrayOf(threadId.toString())
     }
 
-    val messages = ArrayList<Message>()
-    val contactsMap = HashMap<Int, SimpleContact>()
+    // The list itself first, in one quick pass. Then, instead of several questions to the phone for every picture
+    // text: the chat's people once per chat, all their parts (words, pictures) in one go, and each sender only
+    // the first time it is seen.
+    val rows = ArrayList<MmsRow>()
     queryCursor(uri, projection, selection, selectionArgs, sortOrder, showErrors = true) { cursor ->
-        val mmsId = cursor.getLongValue(Mms._ID)
-        val type = cursor.getIntValue(Mms.MESSAGE_BOX)
-        val date = cursor.getLongValue(Mms.DATE).toInt()
-        val read = cursor.getIntValue(Mms.READ) == 1
-        val threadId = cursor.getLongValue(Mms.THREAD_ID)
-        val subscriptionId = cursor.getIntValue(Mms.SUBSCRIPTION_ID)
-        val status = cursor.getIntValue(Mms.STATUS)
-        val participants = getThreadParticipants(threadId, contactsMap)
-
-        val isMMS = true
-        val attachment = getMmsAttachment(mmsId)
-        val body = attachment.text
-        var senderNumber = ""
-        var senderName = ""
-        var senderPhotoUri = ""
-
-        if (type != Mms.MESSAGE_BOX_SENT && type != Mms.MESSAGE_BOX_FAILED) {
-            senderNumber = getMMSSender(mmsId)
-            val namePhoto = getNameAndPhotoFromPhoneNumber(senderNumber)
-            senderName = namePhoto.name
-            senderPhotoUri = namePhoto.photoUri ?: ""
-        }
-
-        val message =
-            Message(
-                id = mmsId,
-                body = body,
-                type = type,
-                status = status,
-                participants = participants,
-                date = date,
-                read = read,
-                threadId = threadId,
-                isMMS = isMMS,
-                attachment = attachment,
-                senderPhoneNumber = senderNumber,
-                senderName = senderName,
-                senderPhotoUri = senderPhotoUri,
-                subscriptionId = subscriptionId
+        rows.add(
+            MmsRow(
+                id = cursor.getLongValue(Mms._ID),
+                type = cursor.getIntValue(Mms.MESSAGE_BOX),
+                date = cursor.getLongValue(Mms.DATE).toInt(),
+                read = cursor.getIntValue(Mms.READ) == 1,
+                threadId = cursor.getLongValue(Mms.THREAD_ID),
+                subscriptionId = cursor.getIntValue(Mms.SUBSCRIPTION_ID),
+                status = cursor.getIntValue(Mms.STATUS)
             )
-        messages.add(message)
+        )
+    }
 
-        participants.forEach {
-            contactsMap[it.rawId] = it
+    val messages = ArrayList<Message>(rows.size)
+    if (rows.isEmpty()) return messages
+
+    // null when the phone wouldn't answer all at once: then each one is asked for on its own, as before
+    val attachments = getMmsAttachments(rows.map { it.id })
+    val contactsMap = HashMap<Int, SimpleContact>()
+    val participantsByThread = HashMap<Long, ArrayList<SimpleContact>>()
+    var problemNoted = false
+    for (row in rows) {
+        // one that can't be read is left out, not every one after it
+        try {
+            val threadParticipants = participantsByThread.getOrPut(row.threadId) {
+                getThreadParticipants(row.threadId, contactsMap).also { found ->
+                    found.forEach { contactsMap[it.rawId] = it }
+                }
+            }
+            // each text gets its own copy, so changing one text's people never changes another's
+            val participants = threadParticipants.deepCopyContacts()
+
+            val attachment = attachments?.get(row.id) ?: getMmsAttachment(row.id)
+            val body = attachment.text
+            var senderNumber = ""
+            var senderName = ""
+            var senderPhotoUri = ""
+
+            if (row.type != Mms.MESSAGE_BOX_SENT && row.type != Mms.MESSAGE_BOX_FAILED) {
+                senderNumber = MessagingCache.mmsSender(row.id, row.date, row.threadId)
+                    ?: getMMSSender(row.id).also { MessagingCache.putMmsSender(row.id, row.date, row.threadId, it) }
+                val namePhoto = getNameAndPhotoFromPhoneNumber(senderNumber)
+                senderName = namePhoto.name
+                senderPhotoUri = namePhoto.photoUri ?: ""
+            }
+
+            val message =
+                Message(
+                    id = row.id,
+                    body = body,
+                    type = row.type,
+                    status = row.status,
+                    participants = participants,
+                    date = row.date,
+                    read = row.read,
+                    threadId = row.threadId,
+                    isMMS = true,
+                    attachment = attachment,
+                    senderPhoneNumber = senderNumber,
+                    senderName = senderName,
+                    senderPhotoUri = senderPhotoUri,
+                    subscriptionId = row.subscriptionId
+                )
+            messages.add(message)
+        } catch (e: Exception) {
+            if (!problemNoted) ReceiveProblems.note(this, "mms-read-one", e)
+            problemNoted = true
         }
     }
 
     return messages
 }
+
+/** One picture text as listed by the phone, before its parts, sender and people are added. */
+private class MmsRow(
+    val id: Long,
+    val type: Int,
+    val date: Int,
+    val read: Boolean,
+    val threadId: Long,
+    val subscriptionId: Int,
+    val status: Int,
+)
+
+/** How many picture texts' parts are asked for in one question to the phone. */
+private const val MMS_PARTS_PER_QUERY = 200
 
 fun Context.getMMSSender(msgId: Long): String {
     val uri = "${Mms.CONTENT_URI}/$msgId/addr".toUri()
@@ -391,9 +508,14 @@ fun Context.getUnreadCountsByThread(): Map<Long, Int> {
     return result
 }
 
+/**
+ * The chats, newest first. [onLoadProblem] is told when the list may be missing chats (one chat couldn't be read,
+ * or the phone stopped answering part-way), so nothing is taken as deleted because of it.
+ */
 fun Context.getConversations(
     threadId: Long? = null,
     privateContacts: ArrayList<SimpleContact> = ArrayList(),
+    onLoadProblem: (() -> Unit)? = null,
 ): ArrayList<Conversation> {
     val archiveAvailable = config.isArchiveAvailable
 
@@ -420,8 +542,13 @@ fun Context.getConversations(
     val sortOrder = "${Threads.DATE} DESC"
 
     val conversations = ArrayList<Conversation>()
-    val simpleContactHelper = SimpleContactsHelper(this)
     val blockedNumbers = getBlockedNumbers()
+    // a chat with a blocked number shows only once its texts are kept in Spam (the receivers put it there)
+    val spamThreads = try {
+        chatFlags.spamThreads
+    } catch (_: Exception) {
+        emptySet<Long>()
+    }
     val unreadMap = getUnreadCountsByThread()
     // Loading every chat used to ask the phone several questions per chat. Ask the shared ones once:
     // all phone numbers, all drafts, and each person's name and photo only the first time they come up.
@@ -436,9 +563,11 @@ fun Context.getConversations(
     } else {
         null
     }
+    // each person's name and photo come from the app-wide store (one question to the phone per person, forgotten
+    // when contacts change), not asked for again on every reload of the list
     val names = HashMap<String, String>()
-    val photos = HashMap<String, String>()
     val nicknames = Nicknames(this)
+    var loadProblem = false
     try {
         queryCursorUnsafe(
             uri,
@@ -447,64 +576,76 @@ fun Context.getConversations(
             selectionArgs,
             sortOrder
         ) { cursor ->
-            val id = cursor.getLongValue(Threads._ID)
-            var snippet = cursor.getStringValue(Threads.SNIPPET) ?: ""
-            if (snippet.isEmpty()) {
-                snippet = getThreadSnippet(id)
-            }
-
-            var date = cursor.getLongValue(Threads.DATE)
-            if (date.toString().length > 10) {
-                date /= 1000
-            }
-
-            // drafts are stored locally they take priority over the original date
-            val draft = if (drafts != null) drafts[id] else draftsDB.getDraftById(id)
-            if (draft != null) {
-                date = draft.date / 1000
-            }
-
-            val rawIds = cursor.getStringValue(Threads.RECIPIENT_IDS)
-            val recipientIds =
-                rawIds.split(" ").filter { it.areDigitsOnly() }.map { it.toInt() }.toMutableList()
-            val phoneNumbers = recipientIds.mapTo(ArrayList()) { addresses[it] ?: getPhoneNumberFromAddressId(it) }
-            if (phoneNumbers.isEmpty() || phoneNumbers.any {
-                    isNumberBlocked(
-                        it,
-                        blockedNumbers
-                    )
-                }) {
-                return@queryCursorUnsafe
-            }
-
-            val threadNames = phoneNumbers.map { number ->
-                nicknames.get(number) ?: names.getOrPut(number) {
-                    getThreadContactNames(listOf(number), privateContacts).firstOrNull() ?: number
+            // one chat that can't be read is left out, not every chat after it
+            try {
+                val id = cursor.getLongValue(Threads._ID)
+                var snippet = cursor.getStringValue(Threads.SNIPPET) ?: ""
+                if (snippet.isEmpty()) {
+                    snippet = getThreadSnippet(id)
                 }
+
+                var date = cursor.getLongValue(Threads.DATE)
+                if (date.toString().length > 10) {
+                    date /= 1000
+                }
+
+                // drafts are stored locally they take priority over the original date
+                val draft = if (drafts != null) drafts[id] else draftsDB.getDraftById(id)
+                if (draft != null) {
+                    date = draft.date / 1000
+                }
+
+                val rawIds = cursor.getStringValue(Threads.RECIPIENT_IDS)
+                val recipientIds =
+                    rawIds.split(" ").filter { it.areDigitsOnly() }.map { it.toInt() }.toMutableList()
+                val phoneNumbers = recipientIds.mapTo(ArrayList()) { addresses[it] ?: getPhoneNumberFromAddressId(it) }
+                if (phoneNumbers.isEmpty() || (id !in spamThreads && phoneNumbers.any {
+                        isNumberBlocked(
+                            it,
+                            blockedNumbers
+                        )
+                    })) {
+                    return@queryCursorUnsafe
+                }
+
+                val threadNames = phoneNumbers.map { number ->
+                    nicknames.get(number) ?: names.getOrPut(number) {
+                        // the same name as before: the phone's contact, else a privately stored one, else the number
+                        val name = getNameAndPhotoFromPhoneNumber(number).name
+                        if (name != number) {
+                            name
+                        } else {
+                            privateContacts.firstOrNull { it.doesHavePhoneNumber(number) }?.name ?: number
+                        }
+                    }
+                }
+                val title = TextUtils.join(", ", threadNames.toTypedArray())
+                val photoUri =
+                    if (phoneNumbers.size == 1) {
+                        getNameAndPhotoFromPhoneNumber(phoneNumbers.first()).photoUri ?: ""
+                    } else ""
+                val isGroupConversation = phoneNumbers.size > 1
+                val read = cursor.getIntValue(Threads.READ) == 1
+                val archived =
+                    if (archiveAvailable) cursor.getIntValue(Threads.ARCHIVED) == 1 else false
+                val unreadCount = if (!read) unreadMap[id] ?: 0 else 0
+                val conversation = Conversation(
+                    threadId = id,
+                    snippet = snippet,
+                    date = date.toInt(),
+                    read = read,
+                    title = title,
+                    photoUri = photoUri,
+                    isGroupConversation = isGroupConversation,
+                    phoneNumber = phoneNumbers.first(),
+                    isArchived = archived,
+                    unreadCount = unreadCount,
+                )
+                conversations.add(conversation)
+            } catch (e: Exception) {
+                if (!loadProblem) ReceiveProblems.note(this, "chat-list-row", e)
+                loadProblem = true
             }
-            val title = TextUtils.join(", ", threadNames.toTypedArray())
-            val photoUri =
-                if (phoneNumbers.size == 1) photos.getOrPut(phoneNumbers.first()) {
-                    simpleContactHelper.getPhotoUriFromPhoneNumber(phoneNumbers.first())
-                } else ""
-            val isGroupConversation = phoneNumbers.size > 1
-            val read = cursor.getIntValue(Threads.READ) == 1
-            val archived =
-                if (archiveAvailable) cursor.getIntValue(Threads.ARCHIVED) == 1 else false
-            val unreadCount = if (!read) unreadMap[id] ?: 0 else 0
-            val conversation = Conversation(
-                threadId = id,
-                snippet = snippet,
-                date = date.toInt(),
-                read = read,
-                title = title,
-                photoUri = photoUri,
-                isGroupConversation = isGroupConversation,
-                phoneNumber = phoneNumbers.first(),
-                isArchived = archived,
-                unreadCount = unreadCount,
-            )
-            conversations.add(conversation)
         }
     } catch (sqliteException: SQLiteException) {
         if (
@@ -512,14 +653,17 @@ fun Context.getConversations(
             && archiveAvailable
         ) {
             config.isArchiveAvailable = false
-            return getConversations(threadId, privateContacts)
+            return getConversations(threadId, privateContacts, onLoadProblem)
         } else {
+            loadProblem = true
             showErrorToast(sqliteException)
         }
     } catch (e: Exception) {
+        loadProblem = true
         showErrorToast(e)
     }
 
+    if (loadProblem) onLoadProblem?.invoke()
     conversations.sortByDescending { it.date }
     return conversations
 }
@@ -623,6 +767,110 @@ fun Context.getMmsAttachment(id: Long): MessageAttachment {
     return messageAttachment
 }
 
+/**
+ * The parts (words, pictures, files) of many picture texts, read from the phone in one go instead of one question
+ * per picture text, and put together exactly as [getMmsAttachment] does. Null when the phone wouldn't answer; a
+ * picture text whose parts couldn't be put together is left out (it is then read on its own, as before).
+ */
+@SuppressLint("NewApi")
+private fun Context.getMmsAttachments(ids: List<Long>): Map<Long, MessageAttachment>? {
+    val uri = if (isQPlus()) {
+        Mms.Part.CONTENT_URI
+    } else {
+        "content://mms/part".toUri()
+    }
+    val projection = arrayOf(
+        Mms._ID,
+        Mms.Part.MSG_ID,
+        Mms.Part.CONTENT_TYPE,
+        Mms.Part.TEXT
+    )
+    val builders = HashMap<Long, MmsPartsBuilder>()
+    ids.forEach { id -> builders.getOrPut(id) { MmsPartsBuilder(id, uri) } }
+    try {
+        builders.keys.toList().chunked(MMS_PARTS_PER_QUERY).forEach { chunk ->
+            // only numbers go into the question, never text
+            val selection = "${Mms.Part.MSG_ID} IN (${chunk.joinToString(",")})"
+            val cursor = contentResolver.query(uri, projection, selection, null, null) ?: return null
+            cursor.use {
+                val idColumn = it.getColumnIndexOrThrow(Mms._ID)
+                val messageColumn = it.getColumnIndexOrThrow(Mms.Part.MSG_ID)
+                val typeColumn = it.getColumnIndexOrThrow(Mms.Part.CONTENT_TYPE)
+                val textColumn = it.getColumnIndexOrThrow(Mms.Part.TEXT)
+                while (it.moveToNext()) {
+                    val builder = builders[it.getLong(messageColumn)] ?: continue
+                    builder.add(it.getLong(idColumn), it.getString(typeColumn), it.getString(textColumn))
+                }
+            }
+        }
+    } catch (_: Exception) {
+        return null
+    }
+
+    val found = HashMap<Long, MessageAttachment>(builders.size)
+    builders.forEach { (id, builder) ->
+        builder.result()?.let { found[id] = it }
+    }
+    return found
+}
+
+/** Puts one picture text's parts together, part by part in the phone's order, the same way [getMmsAttachment] does. */
+private class MmsPartsBuilder(private val messageId: Long, private val partsUri: Uri) {
+    private val messageAttachment = MessageAttachment(messageId, "", arrayListOf())
+    private var attachmentNames: List<String>? = null
+    private var attachmentCount = 0
+    private var failed = false
+
+    fun add(partId: Long, mimetype: String?, text: String?) {
+        if (failed) return
+        try {
+            // a part that [getMmsAttachment] would stop at: this picture text is then read on its own instead
+            if (mimetype == null) throw IllegalStateException("part without a type")
+            if (mimetype == "text/plain") {
+                messageAttachment.text = text?.take(MAX_MESSAGE_LENGTH).orEmpty()
+            } else if (mimetype.startsWith("image/") || mimetype.startsWith("video/")) {
+                messageAttachment.attachments.add(
+                    Attachment(
+                        id = partId,
+                        messageId = messageId,
+                        uriString = Uri.withAppendedPath(partsUri, partId.toString()).toString(),
+                        mimetype = mimetype,
+                        width = 0,
+                        height = 0,
+                        filename = ""
+                    )
+                )
+            } else if (mimetype != "application/smil") {
+                val attachmentName = attachmentNames?.getOrNull(attachmentCount) ?: ""
+                messageAttachment.attachments.add(
+                    Attachment(
+                        id = partId,
+                        messageId = messageId,
+                        uriString = Uri.withAppendedPath(partsUri, partId.toString()).toString(),
+                        mimetype = mimetype,
+                        width = 0,
+                        height = 0,
+                        filename = attachmentName
+                    )
+                )
+                attachmentCount++
+            } else {
+                if (text == null) throw IllegalStateException("layout without text")
+                attachmentNames = try {
+                    parseAttachmentNames(text)
+                } catch (e: XmlPullParserException) {
+                    e.printStackTrace()
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+
+    fun result(): MessageAttachment? = if (failed) null else messageAttachment
+}
+
 fun Context.getLatestMMS(): Message? {
     val sortOrder = "${Mms.DATE} DESC LIMIT 1"
     return getMMS(sortOrder = sortOrder).firstOrNull()
@@ -685,6 +933,10 @@ fun Context.getThreadParticipants(
     threadId: Long,
     contactsMap: HashMap<Int, SimpleContact>?,
 ): ArrayList<SimpleContact> {
+    // checked with the phone a short while ago: no need to ask it again (each question is one or more trips to it)
+    MessagingCache.participantsCache.getRecent(threadId)?.let {
+        return withNicknames(it)
+    }
     val recipientIds = getThreadRecipientIds(threadId)
     val phoneNumbers = getThreadPhoneNumbers(recipientIds)
     MessagingCache.participantsCache.get(threadId, phoneNumbers)?.let {
@@ -946,6 +1198,31 @@ fun Context.insertNewSMS(
     }
 }
 
+/** The chat a stored text is in, as the phone filed it; 0 when it can't say. */
+fun Context.getThreadIdOfSms(messageId: Long): Long {
+    if (messageId <= 0L) return 0L
+    return try {
+        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID), "${Sms._ID} = ?", arrayOf(messageId.toString()), null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L } ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+}
+
+/**
+ * The number of a received text already stored with exactly this sender, time and words, or 0. Before storing a
+ * text again (a try that seemed to fail may have worked), so it is never there twice.
+ */
+fun Context.findStoredSms(address: String, date: Long, body: String): Long {
+    return try {
+        val selection = "${Sms.ADDRESS} = ? AND ${Sms.DATE} = ? AND ${Sms.BODY} = ?"
+        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms._ID), selection, arrayOf(address, date.toString(), body), null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L } ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+}
+
 fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
     ensureBackgroundThread {
         try {
@@ -995,6 +1272,118 @@ fun Context.deleteConversation(threadId: Long) {
     }
 }
 
+// ------------------------------------------------------------------ recycle bin
+//
+// The phone numbers texts and picture texts separately: text 5 and picture text 5 are two different texts. The
+// recycle bin (and the app's own copy of each text) keeps only the number, so on its own it can't tell them
+// apart, and could hide, or worse delete for good, the wrong one. So the bin also notes apart which kind of text
+// each entry was and in which chat, and a text dated after its entry was made is never the one put there.
+
+/** Which kind of text a recycle-bin entry was (a picture or group text, or a plain text), and its chat. */
+private data class BinNote(val isMms: Boolean, val threadId: Long)
+
+/** The notes on the recycle bin's entries, by their number. Kept on the phone only. */
+private class RecycleBinNotes(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun all(): Map<Long, List<BinNote>> {
+        val found = HashMap<Long, List<BinNote>>()
+        prefs.all.forEach { (key, value) ->
+            val id = key.toLongOrNull() ?: return@forEach
+            val notes = parse(value as? String)
+            if (notes.isNotEmpty()) found[id] = notes
+        }
+        return found
+    }
+
+    fun get(id: Long): List<BinNote> = parse(prefs.getString(id.toString(), null))
+
+    fun put(id: Long, notes: List<BinNote>) {
+        synchronized(LOCK) {
+            val edit = prefs.edit()
+            if (notes.isEmpty()) {
+                edit.remove(id.toString())
+            } else {
+                edit.putString(id.toString(), notes.distinct().joinToString(",") { (if (it.isMms) "m" else "s") + it.threadId })
+            }
+            edit.apply()
+        }
+    }
+
+    fun forget(id: Long) = put(id, emptyList())
+
+    private fun parse(value: String?): List<BinNote> = value.orEmpty().split(",").mapNotNull { token ->
+        val threadId = token.drop(1).toLongOrNull() ?: return@mapNotNull null
+        when (token.firstOrNull()) {
+            'm' -> BinNote(isMms = true, threadId = threadId)
+            's' -> BinNote(isMms = false, threadId = threadId)
+            else -> null
+        }
+    }
+
+    companion object {
+        private const val PREFS = "recycle_bin_notes"
+        private val LOCK = Any()
+    }
+}
+
+/**
+ * Reads the recycle bin once and gives back a check that tells whether a text is in it. A text only counts when
+ * it is the very text put there: the same kind (text or picture text), the same chat, and not dated after it was
+ * put there (a newer text that got the same number never is). If the bin can't be read, nothing counts as in it.
+ */
+fun Context.recycleBinCheck(): (Message) -> Boolean {
+    val deletedAt = try {
+        messagesDB.getRecycleBinEntries().associate { it.id to it.deletedTS }
+    } catch (_: Exception) {
+        emptyMap()
+    }
+    if (deletedAt.isEmpty()) return { false }
+    val notes = try {
+        RecycleBinNotes(this).all()
+    } catch (_: Exception) {
+        emptyMap()
+    }
+    val copies = try {
+        messagesDB.getCachedCopiesOfRecycled().associateBy { it.id }
+    } catch (_: Exception) {
+        emptyMap()
+    }
+    return check@{ message ->
+        if (message.isScheduled) return@check false
+        val deleted = deletedAt[message.id] ?: return@check false
+        // Message.date is in seconds, the bin's time in milliseconds
+        if (message.date.toLong() * 1000L > deleted) return@check false
+        val noted = notes[message.id]
+        if (!noted.isNullOrEmpty()) {
+            noted.any { it.isMms == message.isMMS && (it.threadId <= 0L || it.threadId == message.threadId) }
+        } else {
+            // put there before the app noted the kind: its own copy of the text says which one it was
+            val copy = copies[message.id]
+            copy != null && copy.isMMS == message.isMMS && copy.threadId == message.threadId
+        }
+    }
+}
+
+/** True when this very text is in the recycle bin (see [recycleBinCheck]; for many texts, use that once). */
+fun Context.isInRecycleBin(message: Message): Boolean = recycleBinCheck()(message)
+
+/** The texts that are not in the recycle bin. */
+fun Context.withoutRecycled(messages: List<Message>): List<Message> {
+    val inBin = recycleBinCheck()
+    return messages.filterNot { inBin(it) }
+}
+
+/** The recycle bin's texts of one chat, for showing it. */
+fun Context.getRecycledThreadMessages(threadId: Long): List<Message> {
+    val inBin = recycleBinCheck()
+    return try {
+        messagesDB.getThreadMessagesFromRecycleBin(threadId).filter { inBin(it) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
 fun Context.checkAndDeleteOldRecycleBinMessages(callback: (() -> Unit)? = null) {
     if (
         config.useRecycleBin
@@ -1003,11 +1392,8 @@ fun Context.checkAndDeleteOldRecycleBinMessages(callback: (() -> Unit)? = null) 
         config.lastRecycleBinCheck = System.currentTimeMillis()
         ensureBackgroundThread {
             try {
-                messagesDB.getOldRecycleBinMessages(
-                    timestamp = System.currentTimeMillis() - MONTH_SECONDS * 1000L
-                ).forEach { message ->
-                    deleteMessage(message.id, message.isMMS)
-                }
+                val old = System.currentTimeMillis() - MONTH_SECONDS * 1000L
+                deleteRecycledForGood(messagesDB.getRecycleBinEntries().filter { it.deletedTS < old })
                 callback?.invoke()
             } catch (_: Exception) {
             }
@@ -1016,25 +1402,135 @@ fun Context.checkAndDeleteOldRecycleBinMessages(callback: (() -> Unit)? = null) 
 }
 
 fun Context.emptyMessagesRecycleBin() {
-    val messages = messagesDB.getAllRecycleBinMessages()
-    for (message in messages) {
-        deleteMessage(message.id, message.isMMS)
+    val entries = try {
+        messagesDB.getRecycleBinEntries()
+    } catch (_: Exception) {
+        return
     }
+    deleteRecycledForGood(entries)
 }
 
 fun Context.emptyMessagesRecycleBinForConversation(threadId: Long) {
-    val messages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
-    for (message in messages) {
-        deleteMessage(message.id, message.isMMS)
+    val entries = try {
+        messagesDB.getRecycleBinEntries()
+    } catch (_: Exception) {
+        return
+    }
+    deleteRecycledForGood(entries, threadId)
+}
+
+/**
+ * Deletes for good, from the phone, the texts of these recycle-bin entries ([threadId]: only that chat's). Never a
+ * text that isn't the one put there: not one of the other kind with the same number, not one in another chat,
+ * and not one dated after it was put there.
+ */
+private fun Context.deleteRecycledForGood(entries: List<RecycleBinMessage>, threadId: Long? = null) {
+    if (entries.isEmpty()) return
+    val notes = RecycleBinNotes(this)
+    for (entry in entries) {
+        try {
+            val noted = notes.get(entry.id)
+            if (noted.isNotEmpty()) {
+                val now = noted.filter { threadId == null || it.threadId == threadId }
+                if (now.isEmpty()) continue
+                now.forEach { deleteFromPhoneIfSame(entry.id, it.isMms, it.threadId, entry.deletedTS) }
+                val left = noted - now.toSet()
+                if (left.isEmpty()) {
+                    messagesDB.delete(entry.id)
+                    notes.forget(entry.id)
+                } else {
+                    notes.put(entry.id, left)
+                }
+            } else {
+                // put there before the app noted which kind it was: the app's own copy of the text says, unless a
+                // text and a picture text with this number are both on the phone from before it was put there.
+                // Then which one it was can't be known, so neither is deleted: the entry just leaves the bin.
+                val copy = messagesDB.getMessageWithId(entry.id)
+                if (threadId != null && copy?.threadId != threadId) continue
+                if (copy != null) {
+                    val other = phoneTextDateAndThread(entry.id, !copy.isMMS)
+                    val unsure = other != null && other.first <= entry.deletedTS
+                    if (!unsure) deleteFromPhoneIfSame(entry.id, copy.isMMS, copy.threadId, entry.deletedTS)
+                }
+                messagesDB.delete(entry.id)
+            }
+        } catch (e: Exception) {
+            // nothing is deleted for this entry; it stays in the bin
+            ReceiveProblems.note(this, "recycle-bin-delete", e)
+        }
+    }
+}
+
+/** Deletes one text from the phone, only if it is the one put in the bin (same chat, not newer than [deletedTS]). */
+private fun Context.deleteFromPhoneIfSame(id: Long, isMms: Boolean, threadId: Long, deletedTS: Long) {
+    val (dateMillis, phoneThreadId) = phoneTextDateAndThread(id, isMms) ?: return
+    if (dateMillis > deletedTS) return
+    if (threadId > 0L && phoneThreadId != threadId) return
+    val uri = if (isMms) Mms.CONTENT_URI else Sms.CONTENT_URI
+    contentResolver.delete(uri, "${Sms._ID} = ?", arrayOf(id.toString()))
+}
+
+/**
+ * A text's date (in milliseconds) and chat as the phone has them, or null when the phone has no such text.
+ * Throws when the phone doesn't answer, so nothing is deleted on a guess.
+ */
+private fun Context.phoneTextDateAndThread(id: Long, isMms: Boolean): Pair<Long, Long>? {
+    val uri = if (isMms) Mms.CONTENT_URI else Sms.CONTENT_URI
+    // the same column names for both; a picture text's date is in seconds, a text's in milliseconds
+    val cursor = contentResolver.query(uri, arrayOf(Sms.DATE, Sms.THREAD_ID), "${Sms._ID} = ?", arrayOf(id.toString()), null)
+        ?: throw IllegalStateException("no answer")
+    return cursor.use {
+        if (!it.moveToFirst()) {
+            null
+        } else {
+            val date = it.getLong(0)
+            Pair(if (isMms) date * 1000L else date, it.getLong(1))
+        }
     }
 }
 
 fun Context.restoreAllMessagesFromRecycleBinForConversation(threadId: Long) {
-    messagesDB.deleteThreadMessagesFromRecycleBin(threadId)
+    val notes = RecycleBinNotes(this)
+    try {
+        notes.all().forEach { (id, noted) ->
+            if (noted.none { it.threadId == threadId }) return@forEach
+            val left = noted.filter { it.threadId != threadId }
+            notes.put(id, left)
+            if (left.isEmpty()) messagesDB.deleteFromRecycleBin(id)
+        }
+    } catch (_: Exception) {
+    }
+    // and the ones put there before the kind was noted, by the app's own copy of each
+    try {
+        messagesDB.getThreadMessagesFromRecycleBin(threadId).forEach { copy ->
+            if (notes.get(copy.id).isEmpty()) messagesDB.deleteFromRecycleBin(copy.id)
+        }
+    } catch (e: Exception) {
+        showErrorToast(e)
+    }
 }
 
+/** Puts a text in the recycle bin, noting which kind of text it is and its chat (see [recycleBinCheck]). */
+fun Context.moveMessageToRecycleBin(message: Message) {
+    try {
+        val notes = RecycleBinNotes(this)
+        // a note left from an entry that is gone is replaced; a text and a picture text with this number can both be in
+        val earlier = if (messagesDB.getRecycleBinEntry(message.id) != null) notes.get(message.id) else emptyList()
+        notes.put(message.id, earlier + BinNote(isMms = message.isMMS, threadId = message.threadId))
+        // the app's own copy under this number becomes this text (one in another chat may have taken its place)
+        messagesDB.insertOrUpdate(message)
+        // never before the text's own date, so the date check can't leave it out
+        val deletedAt = maxOf(System.currentTimeMillis(), message.millis())
+        messagesDB.insertRecycleBinEntry(RecycleBinMessage(message.id, deletedAt))
+    } catch (e: Exception) {
+        showErrorToast(e)
+    }
+}
+
+/** Puts a text in the recycle bin by its number only (which kind it is isn't noted, so it is checked more carefully). */
 fun Context.moveMessageToRecycleBin(id: Long) {
     try {
+        if (messagesDB.getRecycleBinEntry(id) == null) RecycleBinNotes(this).forget(id)
         messagesDB.insertRecycleBinEntry(RecycleBinMessage(id, System.currentTimeMillis()))
     } catch (e: Exception) {
         showErrorToast(e)
@@ -1044,6 +1540,7 @@ fun Context.moveMessageToRecycleBin(id: Long) {
 fun Context.restoreMessageFromRecycleBin(id: Long) {
     try {
         messagesDB.deleteFromRecycleBin(id)
+        RecycleBinNotes(this).forget(id)
     } catch (e: Exception) {
         showErrorToast(e)
     }
@@ -1083,6 +1580,8 @@ fun Context.deleteMessage(id: Long, isMMS: Boolean) {
     try {
         contentResolver.delete(uri, selection, selectionArgs)
         messagesDB.delete(id)
+        // its recycle-bin entry (if any) went with it
+        RecycleBinNotes(this).forget(id)
     } catch (e: Exception) {
         showErrorToast(e)
     }
@@ -1106,6 +1605,36 @@ fun Context.markMessageRead(id: Long, isMMS: Boolean) {
     val selectionArgs = arrayOf(id.toString())
     contentResolver.update(uri, contentValues, selection, selectionArgs)
     messagesDB.markRead(id)
+}
+
+/** How many texts are marked read in one question to the phone. */
+private const val MARK_READ_PER_QUERY = 200
+
+/**
+ * Marks these very texts of one chat read (and seen): on the phone, in the app's own copy, and the chat in the
+ * chat list (the unread widget and the watch are told too). One question to the phone per kind of text instead of
+ * one per text. Only the texts given, so one that arrived meanwhile is never marked read unseen.
+ */
+fun Context.markMessagesRead(threadId: Long, messages: Collection<Message>) {
+    if (messages.isEmpty()) return
+    val values = ContentValues().apply {
+        put(Sms.READ, 1)
+        put(Sms.SEEN, 1)
+    }
+    // a scheduled text isn't on the phone yet: only the app's own copy has it
+    val onPhone = messages.filterNot { it.isScheduled }
+    listOf(
+        Sms.CONTENT_URI to onPhone.filterNot { it.isMMS },
+        Mms.CONTENT_URI to onPhone.filter { it.isMMS },
+    ).forEach { (uri, texts) ->
+        // only numbers go into the question, never text
+        texts.map { it.id }.distinct().chunked(MARK_READ_PER_QUERY).forEach { ids ->
+            contentResolver.update(uri, values, "${Sms._ID} IN (${ids.joinToString(",")})", null)
+        }
+    }
+    messages.forEach { messagesDB.markRead(it.id) }
+    conversationsDB.markRead(threadId)
+    WatchLink.unreadChanged(this)
 }
 
 fun Context.markThreadMessagesRead(threadId: Long) {
@@ -1176,10 +1705,25 @@ fun Context.showReceivedMessageNotification(
     bitmap: Bitmap?,
 ) {
     Handler(Looper.getMainLooper()).post {
-        if (!chatFlags.isLocked(threadId)) copySignInCodeIfWanted(body)
+        // each extra on its own: none of them may stop the notification (or crash the app)
+        try {
+            if (!chatFlags.isLocked(threadId)) copySignInCodeIfWanted(body)
+        } catch (e: Throwable) {
+            ReceiveProblems.note(this, "notification-code", e)
+        }
         // that chat is open on the screen: no pop-up, sound or buzz (the text just shows up in it)
-        if (com.scooter1084.texts.helpers.OpenChat.isOpen(threadId)) {
-            com.scooter1084.texts.helpers.UnreadWidget.update(this)
+        val chatIsOpen = try {
+            com.scooter1084.texts.helpers.OpenChat.isOpen(threadId)
+        } catch (e: Throwable) {
+            ReceiveProblems.note(this, "notification-open-chat", e)
+            false
+        }
+        if (chatIsOpen) {
+            try {
+                com.scooter1084.texts.helpers.UnreadWidget.update(this)
+            } catch (e: Throwable) {
+                ReceiveProblems.note(this, "notification-widget", e)
+            }
             return@post
         }
         try {
@@ -1223,6 +1767,31 @@ fun Context.getNameFromAddress(address: String, privateCursor: Cursor?): String 
         sender = privateContacts.firstOrNull { it.doesHavePhoneNumber(address) }?.name ?: address
     }
     return sender
+}
+
+/**
+ * The same name as [getNameFromAddress], but the privately stored contacts are only looked at (one more trip to
+ * the phone) when the phone's own contacts have no name for this number.
+ */
+fun Context.getNameFromAddress(address: String): String {
+    val sender = getNameAndPhotoFromPhoneNumber(address).name
+    if (sender != address) return sender
+    return getPrivateContacts().firstOrNull { it.doesHavePhoneNumber(address) }?.name ?: address
+}
+
+/** The contacts kept privately in Fossify's contacts app (none when it isn't there). The cursor is always closed. */
+fun Context.getPrivateContacts(): ArrayList<SimpleContact> {
+    val cursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
+    return try {
+        MyContactsContentProvider.getSimpleContacts(this, cursor)
+    } catch (_: Exception) {
+        ArrayList()
+    } finally {
+        try {
+            cursor?.close()
+        } catch (_: Exception) {
+        }
+    }
 }
 
 fun Context.getContactFromAddress(address: String, callback: ((contact: SimpleContact?) -> Unit)) {
@@ -1391,6 +1960,28 @@ fun Context.clearAllMessagesIfNeeded(callback: () -> Unit) {
 fun Context.subscriptionManagerCompat(): SubscriptionManager {
     return getSystemService(SubscriptionManager::class.java)
 }
+
+/** The phone's active SIMs as last read by [readActiveSims]; null before the first read. */
+@Volatile
+private var activeSimsCache: List<SubscriptionInfo>? = null
+
+/**
+ * Reads the phone's active SIMs and keeps them (see [knownActiveSims]). Asking the phone takes a moment, so this is
+ * best called off the screen's thread. Empty when they can't be read.
+ */
+@SuppressLint("MissingPermission")
+fun Context.readActiveSims(): List<SubscriptionInfo> {
+    val sims = try {
+        subscriptionManagerCompat().activeSubscriptionInfoList?.toList().orEmpty()
+    } catch (_: Exception) {
+        emptyList()
+    }
+    activeSimsCache = sims
+    return sims
+}
+
+/** The phone's active SIMs as last read by [readActiveSims], without asking the phone; null when not read yet. */
+fun knownActiveSims(): List<SubscriptionInfo>? = activeSimsCache
 
 fun Context.insertOrUpdateConversation(
     conversation: Conversation,

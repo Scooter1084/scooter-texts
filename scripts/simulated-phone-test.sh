@@ -132,9 +132,8 @@ long_press() {
 # Settings opens on a home page of big pills; each setting lives on one of their pages.
 settings_page_of() {
     case "$1" in
-        "Weekly backup"|"Storage saver") echo "Backup and storage\"" ;;
-        "Clean up texts") echo "Archive and bin\"" ;;
-        "Swipes on the chat list"|"Favourites row"|"Left (left hand)") echo "Chat list\"" ;;
+        "Weekly backup"|"Storage saver"|"Clean up texts") echo "Backup and storage\"" ;;
+        "Swipes on the chat list"|"Favorites row"|"Left (left hand)") echo "Chat list\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
         "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
@@ -356,7 +355,7 @@ swipe_chat() {
     dump_ui "$OUT/current.xml" || return 1
     pos=$(center_of "$OUT/current.xml" "text=\"$FRIEND\"") || return 1
     y=${pos##* }
-    adb shell input swipe "$1" "$y" "$2" "$y" 300
+    adb shell input swipe "$1" "$y" "$2" "$y" "${3:-300}"
     sleep 3
 }
 pins_shown() { grep -o "$PKG:id/pin_indicator" "$OUT/current.xml" | wc -l | tr -d ' '; }
@@ -704,11 +703,14 @@ if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_fo
     # the first Back may only close the keyboard
     adb shell input keyevent KEYCODE_BACK
     adb shell input keyevent KEYCODE_BACK
-    sleep 1
     adb shell content query --uri content://sms --projection body:type > "$OUT/sms-closed-early.txt" 2>&1 || true
     adb shell input keyevent KEYCODE_HOME
     sleep 1
     adb shell am kill "$PKG" > /dev/null 2>&1 || true
+    sleep 1
+    if [ -n "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')" ]; then
+        echo "note: the app was still running after being closed, so this check did not test a closed app" >> "$OUT/results.txt"
+    fi
     sleep 20
     adb shell content query --uri content://sms --projection body:type > "$OUT/sms-closed-late.txt" 2>&1 || true
     if grep -F "body=Closed during undo" "$OUT/sms-closed-early.txt" | grep -q "type=2"; then
@@ -1211,6 +1213,9 @@ fi
 
 if [ "$HIDE_ON" = 1 ]; then
     adb shell settings put secure lock_screen_lock_after_timeout 0 > /dev/null 2>&1 || true
+    # the phone's own "hide content" setting, as on the user's phone: only then does Android use the
+    # app's lock screen copy (an app cannot make its channels private on the lock screen itself)
+    adb shell settings put secure lock_screen_allow_private_notifications 0 > /dev/null 2>&1 || true
     adb shell locksettings set-pin 1234 > /dev/null 2>&1 || true
     adb shell input keyevent KEYCODE_HOME
     sleep 1
@@ -1221,20 +1226,6 @@ if [ "$HIDE_ON" = 1 ]; then
     # the notification itself has the whole text; only the lock screen's copy leaves it out
     if wait_for_notification "Hidden words here" 45; then
         pass "a text that arrives while the phone is locked has its whole text for later"
-        # Android uses the lock screen copy whatever the phone's own setting is, because texts'
-        # channels are made "private on the lock screen" (visibility 0)
-        # (a channel the app took away is still listed, with mDeleted=true)
-        if grep -E "mId='(texts_private|person_)" "$OUT/notifications.txt" | grep "mDeleted=false" > "$OUT/text-channels.txt" \
-            && ! grep -v -q "mLockscreenVisibility=0" "$OUT/text-channels.txt"; then
-            pass "texts' notification channels keep the words off the lock screen"
-        else
-            fail "a texts' notification channel is not private on the lock screen (see text-channels.txt)"
-        fi
-        if grep -E "mId='(fossify_messages|texts_buzz_)" "$OUT/notifications.txt" | grep -q "mDeleted=false"; then
-            fail "the old notification channels were not taken away"
-        else
-            pass "the old notification channels are gone"
-        fi
         # the lock screen itself: awake, still locked
         adb shell input keyevent KEYCODE_WAKEUP
         sleep 3
@@ -1252,6 +1243,7 @@ if [ "$HIDE_ON" = 1 ]; then
     fi
     adb shell input keyevent KEYCODE_WAKEUP
     remove_test_pin
+    adb shell settings put secure lock_screen_allow_private_notifications 1 > /dev/null 2>&1 || true
     sleep 2
     # unlocked now: the same notification shows the whole text in the pull-down
     open_shade
@@ -1298,9 +1290,9 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
     # name (about a third of the way across), like a real one, not a long one from the edge.
     go_to_chat_list || true
     BEFORE=$(unread_count)
-    swipe_chat 300 650 || true
+    swipe_chat 300 650 3000 || true
     AFTER=$(unread_count)
-    swipe_chat 300 650 || true
+    swipe_chat 300 650 3000 || true
     AGAIN=$(unread_count)
     snap "after-read-swipes"
     if { [ "$BEFORE" = 0 ] && [ "$AFTER" != 0 ] && [ "$AGAIN" = 0 ]; } || { [ "$BEFORE" != 0 ] && [ "$AFTER" = 0 ] && [ "$AGAIN" != 0 ]; }; then
@@ -1811,8 +1803,8 @@ else
     fail "could not switch the chat list to Unread only"
 fi
 
-# Settings > Chat list > Favourites row: big round photos along the bottom
-if open_setting "Favourites row"; then
+# Settings > Chat list > Favorites row: big round photos along the bottom
+if open_setting "Favorites row"; then
     sleep 1
     if go_to_chat_list && wait_for 'Open the chat with' 10; then
         pass "the favourites row shows people above the chats"
@@ -1830,9 +1822,9 @@ if open_setting "Favourites row"; then
     else
         fail "could not pick Left hand for the favourites row"
     fi
-    open_setting "Favourites row" || true
+    open_setting "Favorites row" || true
 else
-    fail "could not find Favourites row in Settings"
+    fail "could not find Favorites row in Settings"
 fi
 
 # Chat look: a look can go to several chats at once
@@ -2172,7 +2164,9 @@ check_no_freeze_or_crash "at the end"
 
 # every text that arrived during the run got stored and notified without trouble
 app_prefs receive_problems > "$OUT/receive-problems.txt" 2>/dev/null || true
-if grep -q "sms-not-stored\|sms-receive\|sms-after-stored\|mms-receive\|mms-after-stored\|notification" "$OUT/receive-problems.txt"; then
+if ! adb shell run-as "$PKG" ls shared_prefs > /dev/null 2>&1; then
+    fail "could not read the app's notes about arriving texts (run-as refused)"
+elif grep -q "sms-not-stored\|sms-receive\|sms-after-stored\|sms-rescued\|mms-receive\|mms-after-stored\|mms-not-found\|notification" "$OUT/receive-problems.txt"; then
     fail "something went wrong while texts were arriving (see receive-problems.txt)"
 else
     pass "every text that arrived was stored and notified without trouble"

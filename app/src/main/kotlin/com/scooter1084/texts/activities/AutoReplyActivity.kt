@@ -15,6 +15,7 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import com.scooter1084.texts.R
 import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.helpers.AutoReplyException
+import com.scooter1084.texts.helpers.PillSheet
 import com.scooter1084.texts.helpers.PillUi
 import java.text.DateFormat
 import java.util.Calendar
@@ -175,38 +176,42 @@ class AutoReplyActivity : PillScreenActivity() {
         ).show()
     }
 
-    /** Tick the people who should never get the automatic reply. */
+    /** Tick the people who should never get the automatic reply. Anyone already on the list is left out here. */
     private fun pickContacts() {
         SimpleContactsHelper(this).getAvailableContacts(false) { contacts ->
             runOnUiThread {
-                val people = contacts
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val withNumbers = contacts
                     .filter { it.phoneNumbers.isNotEmpty() }
                     .distinctBy { it.name }
                     .sortedBy { it.name.lowercase() }
-                if (people.isEmpty()) {
+                if (withNumbers.isEmpty()) {
                     toast(R.string.auto_reply_no_contacts)
                     return@runOnUiThread
                 }
                 val current = autoReply.exceptions
-                val names = people.map { it.name }.toTypedArray()
-                val ticked = BooleanArray(people.size) { index ->
-                    people[index].phoneNumbers.any { number -> current.any { AutoReply.sameNumber(it.number, number.normalizedNumber) } }
+                val people = withNumbers.filterNot { person ->
+                    person.phoneNumbers.any { number -> current.any { AutoReply.sameNumber(it.number, number.normalizedNumber) } }
                 }
-                getAlertDialogBuilder()
-                    .setTitle(R.string.auto_reply_exceptions)
-                    .setMultiChoiceItems(names, ticked) { _, index, isTicked -> ticked[index] = isTicked }
-                    .setNegativeButton(org.fossify.commons.R.string.cancel, null)
-                    .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ ->
-                        val contactNumbers = people.flatMap { person -> person.phoneNumbers.map { it.normalizedNumber } }
-                        // keep the numbers that were typed in by hand, replace the ones that came from contacts
-                        val typed = current.filter { old -> contactNumbers.none { AutoReply.sameNumber(it, old.number) } }
-                        val picked = people.filterIndexed { index, _ -> ticked[index] }.flatMap { person ->
-                            person.phoneNumbers.map { AutoReplyException(person.name, it.normalizedNumber) }
-                        }
-                        autoReply.exceptions = typed + picked
-                        build()
+                if (people.isEmpty()) {
+                    toast(R.string.auto_reply_all_added)
+                    return@runOnUiThread
+                }
+                PillSheet.pickMany(
+                    this,
+                    getString(R.string.auto_reply_exceptions),
+                    people.map { it.name },
+                    button = { count ->
+                        if (count == 0) getString(R.string.copy_look_pick_none)
+                        else resources.getQuantityString(R.plurals.auto_reply_add_people, count, count)
+                    },
+                ) { picked ->
+                    val added = picked.map { people[it] }.flatMap { person ->
+                        person.phoneNumbers.map { AutoReplyException(person.name, it.normalizedNumber) }
                     }
-                    .show()
+                    autoReply.exceptions = autoReply.exceptions + added
+                    build()
+                }
             }
         }
     }

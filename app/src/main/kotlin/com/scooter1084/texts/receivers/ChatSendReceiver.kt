@@ -6,7 +6,7 @@ import android.content.Intent
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.helpers.ChatSends
 
-/** A text's Undo time is up and its chat isn't open to send it: it goes now (see [ChatSends]). */
+/** A text's Undo time is up and its chat didn't send it itself: it goes now (see [ChatSends]). */
 class ChatSendReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ChatSends.ACTION_SEND) return
@@ -17,6 +17,8 @@ class ChatSendReceiver : BroadcastReceiver() {
         ensureBackgroundThread {
             try {
                 ChatSends.sendNow(app, id, onScreen = false)
+            } catch (_: Throwable) {
+                // never takes the app down: a text left "sending" is kept as a draft when the app next starts
             } finally {
                 pending.finish()
             }

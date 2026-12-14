@@ -8,6 +8,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Photos, videos and files of a text that has to outlast the chat screen: a text still waiting its Undo time,
@@ -33,7 +36,10 @@ object KeptFiles {
         if (isKept(context, item.uri)) return@map item
         try {
             val dir = File(context.filesDir, DIR).apply { mkdirs() }
-            val fromName = item.filename.substringAfterLast('.', "").takeIf { it.length in 1..5 }
+            // the name comes from whoever made the file: only plain letters and digits of it are used
+            val fromName = item.filename.substringAfterLast('.', "")
+                .filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+                .takeIf { it.length in 1..5 }
             val ext = fromName ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(item.mimetype) ?: "bin"
             val file = File(dir, "${UUID.randomUUID()}.$ext")
             val input = context.contentResolver.openInputStream(Uri.parse(item.uri)) ?: return@map item
@@ -81,6 +87,57 @@ object KeptFiles {
 object DraftFiles {
     private const val PREFS = "draft_files"
     private const val KEY = "thread_"
+    private const val NOW_WAIT_SECONDS = 20L
+
+    @Volatile
+    private var queueThread: Thread? = null
+
+    /**
+     * Every change to a chat's draft (its words and its files) is made here, one at a time, in the order asked for.
+     * A slow copy of a photo can never land after a newer save (which would bring back photos already sent).
+     */
+    private val queue = Executors.newSingleThreadExecutor { task -> Thread(task, "scooter-drafts").also { queueThread = it } }
+
+    /** Runs [block] after every draft change asked for before it, off the screen's thread. A problem in it is ignored. */
+    fun later(block: () -> Unit) {
+        try {
+            queue.execute {
+                try {
+                    block()
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+            // the queue is never shut down
+        }
+    }
+
+    /**
+     * Like [later], but waits until it is done (at most [NOW_WAIT_SECONDS]), for a caller that must know the draft
+     * is kept before going on. Never from the screen's thread. True when it finished in that time.
+     */
+    fun now(block: () -> Unit): Boolean {
+        if (Thread.currentThread() === queueThread) {
+            try {
+                block()
+            } catch (_: Throwable) {
+            }
+            return true
+        }
+        val done = CountDownLatch(1)
+        later {
+            try {
+                block()
+            } finally {
+                done.countDown()
+            }
+        }
+        return try {
+            done.await(NOW_WAIT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -90,17 +147,20 @@ object DraftFiles {
         emptyList()
     }
 
-    /** What is in the box now; an empty list clears it. Each new one is copied (not on the screen's thread). */
+    /**
+     * What is in the box now; an empty list clears it. Each new one is copied. Call it inside [later] or [now],
+     * so saves can't overtake each other.
+     */
     fun save(context: Context, threadId: Long, items: List<KeptFiles.Kept>) {
         if (items.isEmpty()) {
-            if (prefs(context).contains(KEY + threadId)) prefs(context).edit().remove(KEY + threadId).apply()
+            if (prefs(context).contains(KEY + threadId)) prefs(context).edit().remove(KEY + threadId).commit()
             return
         }
         // the same photo saved again (the chat paused twice) uses the copy made the first time
         val before = load(context, threadId)
         val reused = items.map { item -> before.firstOrNull { it.source == item.source || it.uri == item.uri } ?: item }
         val kept = KeptFiles.keep(context, reused)
-        prefs(context).edit().putString(KEY + threadId, KeptFiles.toJson(kept).toString()).apply()
+        prefs(context).edit().putString(KEY + threadId, KeptFiles.toJson(kept).toString()).commit()
     }
 
     /** Adds to what is already kept for this chat (a text that couldn't go is put back with its photos). */

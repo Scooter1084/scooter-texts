@@ -16,6 +16,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.ChatSends
+import com.scooter1084.texts.helpers.ChatLook
+import kotlin.math.roundToInt
 import com.scooter1084.texts.helpers.DraftFiles
 import com.scooter1084.texts.helpers.KeptFiles
 import com.scooter1084.texts.helpers.Nicknames
@@ -91,7 +93,6 @@ import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getFilenameFromUri
-import org.fossify.commons.extensions.getMyContactsCursor
 import org.fossify.commons.extensions.getMyFileUri
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -117,7 +118,6 @@ import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ContactsHelper
 import org.fossify.commons.helpers.ExportResult
 import org.fossify.commons.helpers.KEY_PHONE
-import org.fossify.commons.helpers.MyContactsContentProvider
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.PERMISSION_READ_PHONE_STATE
 import org.fossify.commons.helpers.SimpleContactsHelper
@@ -169,12 +169,20 @@ import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.extensions.launchChatGallery
 import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.launchConversationDetails
-import com.scooter1084.texts.extensions.markMessageRead
+import com.scooter1084.texts.extensions.markMessagesRead
+import com.scooter1084.texts.extensions.getPrivateContacts
+import com.scooter1084.texts.extensions.knownActiveSims
+import com.scooter1084.texts.extensions.readActiveSims
+import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.deepCopyContacts
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.markThreadMessagesUnread
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.moveMessageToRecycleBin
+import com.scooter1084.texts.extensions.getRecycledThreadMessages
+import com.scooter1084.texts.extensions.recycleBinCheck
+import com.scooter1084.texts.extensions.withoutRecycled
 import com.scooter1084.texts.extensions.onScroll
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.renameConversation
@@ -183,7 +191,6 @@ import com.scooter1084.texts.extensions.restoreMessageFromRecycleBin
 import com.scooter1084.texts.extensions.saveSmsDraft
 import com.scooter1084.texts.extensions.shouldUnarchive
 import com.scooter1084.texts.extensions.showWithAnimation
-import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.toArrayList
 import com.scooter1084.texts.extensions.toSortedMessages
 import com.scooter1084.texts.extensions.updateConversationArchivedStatus
@@ -217,9 +224,11 @@ import com.scooter1084.texts.link.TextLinkRules
 import com.scooter1084.texts.messaging.cancelScheduleSendPendingIntent
 import com.scooter1084.texts.messaging.isLongMmsMessage
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
+import com.scooter1084.texts.messaging.ScheduledSends
 import com.scooter1084.texts.messaging.SendOutcome
 import com.scooter1084.texts.messaging.scheduleMessage
 import com.scooter1084.texts.messaging.sendMessageCompat
+import com.scooter1084.texts.messaging.sendMessageForOutcome
 import com.scooter1084.texts.models.Attachment
 import com.scooter1084.texts.models.AttachmentSelection
 import com.scooter1084.texts.models.Conversation
@@ -434,7 +443,21 @@ open class ThreadActivity : SimpleActivity() {
     @Volatile
     private var badgeVersion = 0
     private var currentSIMCardIndex = 0
+
+    /** Resumed (really showing). Read from the sending thread too. */
+    @Volatile
     private var isActivityVisible = false
+
+    /** The draft's photos and files are put back in the box once per opening of the chat, not on every return. */
+    private var draftFilesRestored = false
+
+    /**
+     * Told by [ChatSends] when a text of this chat went, or couldn't go and was kept as its draft, somewhere else
+     * (its alarm, the app starting, a reply from a notification or the watch). Off the screen's thread.
+     */
+    private val chatSendWatcher: (ChatSends.Result) -> Unit = { result ->
+        runOnUiThread { onChatSendResult(result) }
+    }
     private var refreshedSinceSent = false
     private var threadItems: List<ThreadItem> = emptyList()
     private var bus: EventBus? = null
@@ -442,7 +465,9 @@ open class ThreadActivity : SimpleActivity() {
     private var participants = ArrayList<SimpleContact>()
     private var privateContacts = ArrayList<SimpleContact>()
     private var messages: List<Message> = emptyList()
-    private val availableSIMCards = ArrayList<SIMCard>()
+    // replaced whole (never changed in place) each time the SIMs are set up, so it is never seen half-made
+    @Volatile
+    private var availableSIMCards: List<SIMCard> = emptyList()
     private var pendingAttachmentsToSave: List<Attachment>? = null
     private var capturedImageUri: Uri? = null
     private var loadingOlderMessages = false
@@ -463,8 +488,27 @@ open class ThreadActivity : SimpleActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (isSameChatAgain(intent)) {
+            // this chat, already open, asked for again (its notification tapped, say): it stays as it is and only
+            // reads its newest texts, instead of closing and loading again from nothing
+            setIntent(intent)
+            if (isChatShown) cancelChatNotification()
+            refreshMessages()
+            return
+        }
         finish()
         startActivity(intent)
+    }
+
+    /**
+     * Asked for this very chat again, with nothing else (no words or files to share, no text to jump to), once it
+     * has loaded. Anything else opens the chat afresh, as before.
+     */
+    private fun isSameChatAgain(intent: Intent): Boolean {
+        if (isFinishing || isDestroyed || isRecycleBin || threadId == 0L || intent.data != null) return false
+        if (messages.isEmpty() || participants.isEmpty()) return false
+        val extras = intent.extras ?: return false
+        return extras.keySet() == setOf(THREAD_ID) && intent.getLongExtra(THREAD_ID, 0L) == threadId
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -503,6 +547,8 @@ open class ThreadActivity : SimpleActivity() {
 
         bus = EventBus.getDefault()
         bus!!.register(this)
+        // for as long as this chat is open (showing or not), a text of it that couldn't go comes back to its box
+        ChatSends.watch(chatSendWatcher)
 
         loadConversation()
         setupAttachmentPickerView()
@@ -547,9 +593,33 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
 
-            val smsDraft = getSmsDraft(threadId)
-            if (smsDraft.isNotEmpty()) {
-                runOnUiThread {
+            if (isChatShown) markThreadMessagesRead(threadId)
+        }
+        restoreDraft()
+
+        val bottomBarColor = getBottomBarColor()
+        binding.messageHolder.root.setBackgroundColor(bottomBarColor)
+        binding.shortCodeHolder.root.setBackgroundColor(bottomBarColor)
+    }
+
+    /**
+     * The chat's draft comes back into the box. It is read in turn with every draft save (so a save from just
+     * before, still being written, is what's read). Its photos and files come back only the first time this
+     * chat is shown: after that the box itself is what counts (a photo edited or taken out since must not come
+     * back), and a text that couldn't go meanwhile is put in the box through [chatSendWatcher].
+     */
+    private fun restoreDraft() {
+        val thread = threadId
+        val app = applicationContext
+        val withFiles = !draftFilesRestored
+        draftFilesRestored = true
+        DraftFiles.later {
+            val smsDraft = app.getSmsDraft(thread)
+            val draftFiles = if (withFiles) DraftFiles.load(app, thread) else emptyList<KeptFiles.Kept>()
+            if (smsDraft.isEmpty() && draftFiles.isEmpty()) return@later
+            runOnUiThread {
+                if (isDestroyed || threadId != thread) return@runOnUiThread
+                if (smsDraft.isNotEmpty()) {
                     // Opened with the same words already in the box (e.g. Household's note, smsto: with sms_body,
                     // for the draft Household saved): keep them once.
                     val boxText = binding.messageHolder.threadTypeMessage.value
@@ -558,33 +628,52 @@ open class ThreadActivity : SimpleActivity() {
                         binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
                     }
                 }
+                // the draft's photos and files come back too
+                if (draftFiles.isNotEmpty()) putFilesInBox(draftFiles)
             }
-            // the draft's photos and files come back too
-            val draftFiles = DraftFiles.load(applicationContext, threadId)
-            if (draftFiles.isNotEmpty()) {
-                runOnUiThread {
-                    if (!isDestroyed) putFilesInBox(draftFiles)
-                }
-            }
-
-            if (isChatShown) markThreadMessagesRead(threadId)
         }
+    }
 
-        val bottomBarColor = getBottomBarColor()
-        binding.messageHolder.root.setBackgroundColor(bottomBarColor)
-        binding.shortCodeHolder.root.setBackgroundColor(bottomBarColor)
+    /**
+     * A text of this chat went, or couldn't go, while it was handled somewhere else. One that couldn't go is put
+     * back in the box (it is the chat's draft as well), so leaving the chat keeps it rather than clearing it.
+     */
+    private fun onChatSendResult(result: ChatSends.Result) {
+        if (isDestroyed || result.waiting.threadId != threadId) return
+        val wasShowing = waitingId == result.waiting.id
+        if (wasShowing) {
+            // it no longer waits here
+            sendTimer.removeCallbacks(sendWhenTimeIsUp)
+            waitingId = null
+            waitingPreview = null
+            showWaitingChange()
+        }
+        if (result.waiting.kind != ChatSends.KIND_TEXT) return
+        if (result.outcome == SendOutcome.HANDED_OFF) {
+            // the pop-up showing it closes once it has gone, even when its alarm sent it
+            if (wasShowing) closePopupAfterSending()
+            return
+        }
+        val typed = result.waiting.typed
+        val box = binding.messageHolder.threadTypeMessage.value
+        // already back in the box (the draft was read into it meanwhile): the words aren't put there twice
+        val wordsInBox = typed.isEmpty() || box == typed || box.startsWith("$typed ")
+        putBackInBox(if (wordsInBox) "" else typed, result.waiting.files, result.waiting.resend)
+        // not showing: the next pause won't come before it's closed, so the box is kept as the draft now
+        if (!isActivityVisible) saveDraftMessage()
     }
 
     override fun onPause() {
         super.onPause()
-        // a text waiting to go keeps counting down while he's away: coming back in time, Undo is still
+        // no longer showing: a text that can't go from now on is also told in a notification
+        isActivityVisible = false
+        // a text waiting to go keeps counting down while the user's away: coming back in time, Undo is still
         // there; otherwise it goes when the time is up (or at once if the chat is closed for good)
         stopVoiceNote(keep = false)
         readAloud?.stop()
         if (isChatShown && chatFlags.isLocked(threadId)) ChatLock.markUnlocked(threadId)
         saveDraftMessage()
         bus?.post(Events.RefreshConversations())
-        isActivityVisible = false
         OpenChat.left(threadId)
     }
 
@@ -608,6 +697,7 @@ open class ThreadActivity : SimpleActivity() {
         // A text still waiting is not sent early: it keeps waiting in ChatSends, which sends it when its time
         // is up (even with the app closed). Opening the chat again in time shows it with Undo.
         sendTimer.removeCallbacks(sendWhenTimeIsUp)
+        ChatSends.unwatch(chatSendWatcher)
         super.onDestroy()
         readAloud?.shutdown()
         readAloud = null
@@ -615,20 +705,30 @@ open class ThreadActivity : SimpleActivity() {
         bus?.unregister(this)
     }
 
-    /** The words and the photos left in the box are both kept as the chat's draft (the photos are copied). */
+    /**
+     * The words and the photos left in the box are both kept as the chat's draft (the photos are copied). Saved in
+     * turn with every other draft change, so a slow copy from an earlier save can never land after a newer one.
+     */
     private fun saveDraftMessage() {
         val draftMessage = binding.messageHolder.threadTypeMessage.value
         val files = getAttachmentSelections().map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) }
         val thread = threadId
         val app = applicationContext
-        ensureBackgroundThread {
+        DraftFiles.later {
             if (draftMessage.isNotEmpty()) {
-                saveSmsDraft(draftMessage, thread)
+                app.saveSmsDraft(draftMessage, thread)
             } else {
-                deleteSmsDraft(thread)
+                app.deleteSmsDraft(thread)
             }
             DraftFiles.save(app, thread, files)
         }
+    }
+
+    /** The draft's photos and files are forgotten (the box itself is saved again when the chat is left). */
+    private fun clearDraftFiles() {
+        val thread = threadId
+        val app = applicationContext
+        DraftFiles.later { DraftFiles.clear(app, thread) }
     }
 
     private fun refreshMenuItems() {
@@ -782,6 +882,8 @@ open class ThreadActivity : SimpleActivity() {
                     )
                 )
                 checkSendMessageAvailability()
+                // the draft saved on the way to the editor still has the unedited photo: it must not come back
+                clearDraftFiles()
             }
             return
         }
@@ -807,7 +909,7 @@ open class ThreadActivity : SimpleActivity() {
         ensureBackgroundThread {
             messages = try {
                 if (isRecycleBin) {
-                    messagesDB.getThreadMessagesFromRecycleBin(threadId)
+                    getRecycledThreadMessages(threadId)
                 } else {
                     // only the newest texts are read (a long chat used to load every text it ever had)
                     val newest = if (config.useRecycleBin) {
@@ -827,7 +929,9 @@ open class ThreadActivity : SimpleActivity() {
                 messages = messages.takeLast(MESSAGES_LIMIT)
             }
 
-            setupParticipants()
+            // the phone's SIMs, read here off the screen's thread (the dates' SIM numbers and the SIM button use them)
+            readActiveSims()
+            setupFirstParticipants()
             setupAdapter()
 
             runOnUiThread {
@@ -856,15 +960,13 @@ open class ThreadActivity : SimpleActivity() {
             return
         }
         ensureBackgroundThread {
-            val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-            privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
-
+            // the texts first (the privately stored contacts are read further down, and only if a name is missing)
             val cachedMessagesCode = messages.hashCode()
             if (!isRecycleBin) {
                 messages = getMessages(threadId)
                 if (config.useRecycleBin) {
-                    val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
-                    messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
+                    // only the very texts put in the bin (a newer text can get a deleted one's number)
+                    messages = withoutRecycled(messages)
                 }
                 messages = messages.toSortedMessages()
             }
@@ -885,7 +987,15 @@ open class ThreadActivity : SimpleActivity() {
 
             setupParticipants()
 
-            // check if no participant came from a privately stored contact in Simple Contacts
+            // check if no participant came from a privately stored contact in Simple Contacts (read only when
+            // someone here has no name from the phone's contacts)
+            if (participants.any { it.doesHavePhoneNumber(it.name) }) {
+                privateContacts = try {
+                    getPrivateContacts()
+                } catch (_: Exception) {
+                    ArrayList()
+                }
+            }
             if (privateContacts.isNotEmpty()) {
                 val senderNumbersToReplace = HashMap<String, String>()
                 participants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
@@ -929,17 +1039,23 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
 
-            if (!isRecycleBin) {
-                messages.chunked(30).forEach { currentMessages ->
-                    messagesDB.insertMessages(*currentMessages.toTypedArray())
-                }
-            }
-
+            val loaded = messages
             setupAdapter()
             runOnUiThread {
                 setupThreadTitle()
                 setupSIMSelector()
                 callback()
+            }
+
+            // the app's own copy, which the next opening shows first: kept after the chat is drawn, not before
+            if (!isRecycleBin) {
+                try {
+                    loaded.chunked(30).forEach { currentMessages ->
+                        messagesDB.insertMessages(*currentMessages.toTypedArray())
+                    }
+                } catch (_: Exception) {
+                    // only the next opening's first look is older; the texts themselves are safe on the phone
+                }
             }
         }
     }
@@ -1033,13 +1149,23 @@ open class ThreadActivity : SimpleActivity() {
                     (currentList.lastOrNull() != latestThreadItems.lastOrNull() && lastPosition - lastVisiblePosition <= 1)
                 updateMessages(latestThreadItems, if (shouldScrollToBottom) latestThreadItems.lastIndex else -1)
             }
+            // drawn: the unread texts among them are marked read now (not before, so the chat isn't kept waiting)
+            markShownTextsRead()
         }
 
         // the people list for "add someone" is loaded once per chat, not on every refresh
         if (contactsForAddLoaded) return
         contactsForAddLoaded = true
         SimpleContactsHelper(this).getAvailableContacts(false) { contacts ->
-            contacts.addAll(privateContacts)
+            // the privately stored contacts too (read here, off the screen's thread, if the chat didn't need them)
+            val stored: ArrayList<SimpleContact> = privateContacts.ifEmpty {
+                try {
+                    getPrivateContacts()
+                } catch (_: Exception) {
+                    ArrayList<SimpleContact>()
+                }
+            }
+            contacts.addAll(stored)
             runOnUiThread {
                 val adapter = AutoCompleteTextViewAdapter(this, contacts)
                 binding.addContactOrNumber.setAdapter(adapter)
@@ -1087,10 +1213,83 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
+    private var pinchReady = false
+
+    /**
+     * Pinching the chat with two fingers makes its words bigger or smaller, as you go. The size is kept for this
+     * chat: it is the same as Chat look › Text size.
+     */
+    private fun setupPinchToZoom() {
+        if (pinchReady) return
+        pinchReady = true
+        val list = binding.threadMessagesList
+        val listener = object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            private var startScale = ChatLook.DEFAULT_TEXT_SCALE
+            private var startSpan = 1f
+            private var shownScale = ChatLook.DEFAULT_TEXT_SCALE
+
+            private fun currentScale(): Int {
+                val looks = chatLooks
+                val look = if (threadId <= 0L) looks.defaultLook else looks.lookFor(threadId).over(looks.defaultLook)
+                return look.textScale ?: ChatLook.DEFAULT_TEXT_SCALE
+            }
+
+            override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
+                startScale = currentScale()
+                shownScale = startScale
+                startSpan = detector.currentSpan.coerceAtLeast(1f)
+                return true
+            }
+
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                val wanted = startScale * detector.currentSpan / startSpan
+                val stepped = ((wanted / PINCH_STEP).roundToInt() * PINCH_STEP)
+                    .coerceIn(ChatLook.MIN_TEXT_SCALE, ChatLook.MAX_TEXT_SCALE)
+                if (stepped != shownScale) {
+                    shownScale = stepped
+                    val look = chatLooks.resolve(threadId)
+                    (list.adapter as? ThreadAdapter)?.updateLook(
+                        look.copy(textSizePx = getTextSize() * stepped / PERCENT),
+                        useChatPhoto = participants.size == 1
+                    )
+                }
+                return true
+            }
+
+            override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
+                val picked = shownScale
+                if (picked == startScale || threadId <= 0L) return
+                val thread = threadId
+                toast(getString(R.string.pinch_text_size_kept, picked))
+                ensureBackgroundThread {
+                    try {
+                        chatLooks.setLookFor(thread, chatLooks.lookFor(thread).copy(textScale = picked))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        val detector = android.view.ScaleGestureDetector(this, listener)
+        list.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                detector.onTouchEvent(e)
+                // two fingers: the pinch takes over from scrolling and from tapping a bubble
+                return e.pointerCount > 1 || detector.isInProgress
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                detector.onTouchEvent(e)
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+    }
+
     /** True once you have dragged the chat yourself; until then it keeps the newest text in sight. */
     private var movedListByHand = false
 
     private fun setupScrollListener() {
+        setupPinchToZoom()
         // the list gets shorter when the keyboard opens (in the pop-up above all): keep the newest text in sight
         binding.threadMessagesList.addOnLayoutChangeListener { list, _, _, _, bottom, _, _, _, oldBottom ->
             if (!movedListByHand && bottom != oldBottom) {
@@ -1120,7 +1319,19 @@ open class ThreadActivity : SimpleActivity() {
             any is Message && any.isScheduled -> showScheduledMessageInfo(any)
             any is Message && any.body.isNotBlank() -> offerReadIt(any)
             any is ThreadError -> {
-                binding.messageHolder.threadTypeMessage.setText(any.messageText)
+                // what's being typed is never replaced: the text that didn't go is put after it
+                val box = binding.messageHolder.threadTypeMessage
+                val now = box.value
+                val failed = any.messageText
+                val combined = when {
+                    now.isEmpty() -> failed
+                    failed.isEmpty() || now == failed || now.endsWith(" $failed") -> now
+                    else -> "$now $failed"
+                }
+                if (combined != now) {
+                    box.setText(combined)
+                    box.setSelection(box.text?.length ?: 0)
+                }
                 messageToResend = any.messageId
             }
         }
@@ -1150,6 +1361,7 @@ open class ThreadActivity : SimpleActivity() {
                     updateMessages(latestThreadItems, scrollPosition = deletePosition)
                     finishActMode()
                 }
+                markShownTextsRead()
             }
         }
 
@@ -1160,7 +1372,7 @@ open class ThreadActivity : SimpleActivity() {
                 cancelScheduleSendPendingIntent(messageId)
             } else {
                 if (toRecycleBin) {
-                    moveMessageToRecycleBin(messageId)
+                    moveMessageToRecycleBin(message)
                 } else if (fromRecycleBin) {
                     restoreMessageFromRecycleBin(messageId)
                 } else {
@@ -1213,6 +1425,7 @@ open class ThreadActivity : SimpleActivity() {
                 getOrCreateThreadAdapter().updateMessages(
                     newMessages = latestThreadItems, scrollPosition = index, smoothScroll = true
                 )
+                markShownTextsRead()
                 isJumpingToMessage = false
             }
         }
@@ -1238,6 +1451,7 @@ open class ThreadActivity : SimpleActivity() {
                 threadItems = latestThreadItems
                 loadingOlderMessages = false
                 getOrCreateThreadAdapter().updateMessages(latestThreadItems)
+                markShownTextsRead()
             }
         }
     }
@@ -1467,6 +1681,31 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
+    /**
+     * The chat's people for its first drawing, from the app's own copy of its texts, without asking the phone, when
+     * that copy is clear: one person, the same in every text. Otherwise (a group, a new chat, or the phone was asked
+     * a short while ago anyway) as [setupParticipants]. [setupThread] checks them with the phone straight after.
+     */
+    private fun setupFirstParticipants() {
+        if (participants.isNotEmpty()) return
+        val onPhone = messages.filterNot { it.isScheduled }
+        val person = onPhone.firstOrNull()?.participants?.singleOrNull()
+        val address = person?.phoneNumbers?.firstOrNull()?.normalizedNumber
+        val samePersonEverywhere = person != null && !address.isNullOrEmpty() && onPhone.all { message ->
+            message.participants.size == 1 &&
+                message.participants[0].phoneNumbers.firstOrNull()?.normalizedNumber == address
+        }
+        val askedRecently = threadId > 0L && MessagingCache.participantsCache.getRecent(threadId) != null
+        if (person == null || !samePersonEverywhere || isRecycleBin || askedRecently) {
+            setupParticipants()
+            return
+        }
+        participants = arrayListOf(person).deepCopyContacts()
+        runOnUiThread {
+            maybeDisableShortCodeReply()
+        }
+    }
+
     private fun isSpecialNumber(): Boolean {
         val addresses = participants.getAddresses()
         return addresses.any { isShortCodeWithLetters(it) }
@@ -1505,16 +1744,23 @@ open class ThreadActivity : SimpleActivity() {
 
     @SuppressLint("MissingPermission")
     private fun setupSIMSelector() {
-        val availableSIMs = subscriptionManagerCompat().activeSubscriptionInfoList ?: return
+        // the SIMs as read off the screen's thread when the chat opened (asked of the phone here only if not yet)
+        val availableSIMs = knownActiveSims() ?: readActiveSims()
+        (binding.threadMessagesList.adapter as? ThreadAdapter)?.updateSimCount(availableSIMs.size)
+        // down to one SIM (or none): no old SIM may be picked to send from
+        if (availableSIMs.size <= 1) availableSIMCards = emptyList()
         if (availableSIMs.size > 1) {
+            // the list made afresh each time (it used to grow by the same SIMs again on every refresh)
+            val simCards = ArrayList<SIMCard>()
             availableSIMs.forEachIndexed { index, subscriptionInfo ->
                 var label = subscriptionInfo.displayName?.toString() ?: ""
                 if (subscriptionInfo.number?.isNotEmpty() == true) {
                     label += " (${subscriptionInfo.number})"
                 }
                 val simCard = SIMCard(index + 1, subscriptionInfo.subscriptionId, label)
-                availableSIMCards.add(simCard)
+                simCards.add(simCard)
             }
+            availableSIMCards = simCards
 
             val numbers = ArrayList<String>()
             participants.forEach { contact ->
@@ -1561,7 +1807,7 @@ open class ThreadActivity : SimpleActivity() {
 
     @SuppressLint("MissingPermission")
     private fun getProperSimIndex(
-        availableSIMs: MutableList<SubscriptionInfo>,
+        availableSIMs: List<SubscriptionInfo>,
         numbers: List<String>,
     ): Int {
         val userPreferredSimId = config.getUseSIMIdAtNumber(numbers.first())
@@ -1719,7 +1965,9 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun markAsUnread() {
-        ensureBackgroundThread {
+        // nothing still waiting is marked read after this; and this runs after any marking already under way
+        markingReadStopped = true
+        MARK_READ_QUEUE.execute {
             conversationsDB.markUnread(threadId)
             markThreadMessagesUnread(threadId)
             runOnUiThread {
@@ -1761,7 +2009,10 @@ open class ThreadActivity : SimpleActivity() {
         return message.date - prevDateTime > MIN_DATE_TIME_DIFF_SECS || isSentFromDifferentKnownSIM
     }
 
-    @SuppressLint("MissingPermission")
+    /**
+     * The chat's texts as drawn. Writes nothing: unread texts it draws while the chat is on the screen are noted, and
+     * marked read only once they are drawn ([markShownTextsRead]), so the chat comes up without waiting for that.
+     */
     private fun getThreadItems(): List<ThreadItem> {
         if (isFinishing) {
             return emptyList()
@@ -1779,24 +2030,20 @@ open class ThreadActivity : SimpleActivity() {
 
         val subscriptionIdToSimId = HashMap<Int, String>()
         subscriptionIdToSimId[-1] = "?"
-        subscriptionManagerCompat().activeSubscriptionInfoList?.forEachIndexed { index, subscriptionInfo ->
+        // the SIMs as read when the chat opened (off the screen's thread), not asked of the phone on every redraw
+        (knownActiveSims() ?: readActiveSims()).forEachIndexed { index, subscriptionInfo ->
             subscriptionIdToSimId[subscriptionInfo.subscriptionId] = "${index + 1}"
         }
 
         var prevDateTime = 0
         var prevSIMId = -2
-        var hadUnreadItems = false
         // texts only count as read while the chat is really on screen (not behind Home, not still locked)
         val canMarkRead = isActivityVisible && isChatShown
         val cnt = messageSnapshot.size
         for (i in 0 until cnt) {
             val message = messageSnapshot.getOrNull(i) ?: continue
             if (message.getStableId() in reactions.hidden) {
-                if (!message.read && canMarkRead) {
-                    hadUnreadItems = true
-                    markMessageRead(message.id, message.isMMS)
-                    conversationsDB.markRead(threadId)
-                }
+                if (!message.read && canMarkRead) noteUnreadDrawn(message)
                 continue
             }
             // do not show the date/time above every message, only if the difference between the 2 messages is at least MIN_DATE_TIME_DIFF_SECS,
@@ -1816,11 +2063,7 @@ open class ThreadActivity : SimpleActivity() {
                 items.add(ThreadSending(message.id))
             }
 
-            if (!message.read && canMarkRead) {
-                hadUnreadItems = true
-                markMessageRead(message.id, message.isMMS)
-                conversationsDB.markRead(threadId)
-            }
+            if (!message.read && canMarkRead) noteUnreadDrawn(message)
 
             if (i == cnt - 1 && (message.type == Telephony.Sms.MESSAGE_TYPE_SENT)) {
                 items.add(
@@ -1833,12 +2076,52 @@ open class ThreadActivity : SimpleActivity() {
             prevSIMId = message.subscriptionId
         }
 
-        if (hadUnreadItems) {
-            bus?.post(Events.RefreshConversations())
-        }
-
         waitingPreview?.let { items.add(ThreadWaiting(it)) }
         return items
+    }
+
+    // Unread texts drawn while the chat was on the screen, waiting to be marked read (by their stable id), and the
+    // ones already marked (the copy in memory still says unread until the chat is next read from the phone, so they
+    // aren't marked again on every redraw). Both only touched inside synchronized(unreadDrawn).
+    private val unreadDrawn = LinkedHashMap<Long, Message>()
+    private val markedReadIds = HashSet<Long>()
+
+    // set when the user marks the chat unread: nothing waiting is marked read after that
+    @Volatile
+    private var markingReadStopped = false
+
+    private fun noteUnreadDrawn(message: Message) {
+        val key = message.getStableId()
+        synchronized(unreadDrawn) {
+            if (key !in markedReadIds) unreadDrawn[key] = message
+        }
+    }
+
+    /**
+     * Called on the screen's thread just after the chat's texts are drawn: the unread ones among them are marked
+     * read now, one after another off the screen's thread, then the chat list, unread widget and watch catch up. Only
+     * while the chat is really on the screen (not behind Home, not still locked); otherwise they wait for next time.
+     */
+    private fun markShownTextsRead() {
+        if (!isActivityVisible || !isChatShown || isFinishing || markingReadStopped) return
+        val batch = synchronized(unreadDrawn) {
+            val waiting = unreadDrawn.values.toList()
+            unreadDrawn.clear()
+            waiting
+        }
+        if (batch.isEmpty()) return
+        val thread = threadId
+        val app = applicationContext
+        MARK_READ_QUEUE.execute {
+            if (markingReadStopped) return@execute
+            try {
+                app.markMessagesRead(thread, batch)
+                synchronized(unreadDrawn) { batch.forEach { markedReadIds.add(it.getStableId()) } }
+                bus?.post(Events.RefreshConversations())
+            } catch (_: Exception) {
+                // left unmarked: they are noted again on the next redraw, and opening the chat marks it all read
+            }
+        }
     }
 
     private fun launchActivityForResult(
@@ -1942,6 +2225,8 @@ open class ThreadActivity : SimpleActivity() {
             onAttachmentsRemoved = {
                 binding.messageHolder.threadAttachmentsRecyclerview.beGone()
                 checkSendMessageAvailability()
+                // photos taken out of the box don't come back with the draft
+                clearDraftFiles()
             },
             onReady = { checkSendMessageAvailability() },
             onEditPhoto = { photo -> editPhoto(photo) },
@@ -2088,6 +2373,9 @@ open class ThreadActivity : SimpleActivity() {
         }
         // photos still being made ready: send stays off until they are
         if (selections.any { it.isPending }) return
+        // who it's to isn't known yet: nothing is held or sent, and the text stays in the box
+        val addresses = participants.getAddresses()
+        if (!hasSomeoneToSendTo(addresses)) return
         if (confirmGroupMessageSendIfNeeded()) return
 
         sendPendingMessageNow()
@@ -2104,7 +2392,7 @@ open class ThreadActivity : SimpleActivity() {
             id = 0,
             kind = ChatSends.KIND_TEXT,
             threadId = threadId,
-            addresses = participants.getAddresses(),
+            addresses = addresses,
             text = text,
             typed = typed,
             subId = subscriptionId,
@@ -2117,6 +2405,13 @@ open class ThreadActivity : SimpleActivity() {
         startSendCountdown(waiting) {
             sendNormalMessage(text, subscriptionId, selections, resend, clearBox = false)
         }
+    }
+
+    /** False (with a short note) while the chat's people haven't loaded yet: then nothing may be held or sent. */
+    private fun hasSomeoneToSendTo(addresses: List<String>): Boolean {
+        if (addresses.any { it.isNotBlank() }) return true
+        toast(R.string.chat_people_still_loading)
+        return false
     }
 
     /** Undo: the text and its photos go back into the message box, ahead of anything typed since. */
@@ -2183,6 +2478,7 @@ open class ThreadActivity : SimpleActivity() {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 threadItems = items
                 getOrCreateThreadAdapter().updateMessages(items, items.lastIndex)
+                markShownTextsRead()
             }
         }
     }
@@ -2211,22 +2507,33 @@ open class ThreadActivity : SimpleActivity() {
         val app = applicationContext
         // one at a time, in the order they were sent, off the screen's thread
         SEND_QUEUE.execute {
-            val onScreen = !isDestroyed
-            val result = ChatSends.sendNow(app, id, onScreen) ?: return@execute
-            val failed = result.outcome != SendOutcome.HANDED_OFF
-            if (isDestroyed) {
-                // the chat closed meanwhile: a text that couldn't go waits as a draft instead
-                if (failed && onScreen) ChatSends.keepAsDraft(app, result.waiting)
-                return@execute
-            }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (!failed) {
-                    if (result.waiting.kind == ChatSends.KIND_TEXT) closePopupAfterSending()
-                } else if (result.waiting.kind == ChatSends.KIND_TEXT) {
-                    // it couldn't go: it's back in the box, nothing lost
-                    putBackInBox(result.waiting.typed, result.waiting.files, result.waiting.resend)
+            try {
+                // On screen only while the chat is really showing. ChatSends always keeps a text that couldn't go
+                // as the chat's draft; when the chat isn't showing it also says so in a notification, and this
+                // chat (if still open) gets it back in its box through chatSendWatcher.
+                val onScreen = isActivityVisible && !isDestroyed
+                val result = ChatSends.sendNow(app, id, onScreen) ?: return@execute
+                val failed = result.outcome != SendOutcome.HANDED_OFF
+                if (!onScreen) {
+                    // one that went still closes the pop-up as usual
+                    if (!failed && result.waiting.kind == ChatSends.KIND_TEXT) {
+                        runOnUiThread { if (!isDestroyed) closePopupAfterSending() }
+                    }
+                    return@execute
                 }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    if (!failed) {
+                        if (result.waiting.kind == ChatSends.KIND_TEXT) closePopupAfterSending()
+                    } else if (result.waiting.kind == ChatSends.KIND_TEXT) {
+                        // it couldn't go: it's back in the box (and it is the chat's draft), nothing lost
+                        putBackInBox(result.waiting.typed, result.waiting.files, result.waiting.resend)
+                        // left meanwhile: the box is kept as the draft now
+                        if (!isActivityVisible) saveDraftMessage()
+                    }
+                }
+            } catch (_: Throwable) {
+                // never takes the app down: ChatSends keeps a text it didn't finish as a draft
             }
         }
         showWaitingChange()
@@ -2451,7 +2758,8 @@ open class ThreadActivity : SimpleActivity() {
     private fun saveNickname(number: String, name: String?) {
         Nicknames(applicationContext).set(number, name)
         ensureBackgroundThread {
-            getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
+            // a nickname wins over an old custom chat name, as in Chat look
+            getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it, cachedConv = null) }
             val newConversation = conversationsDB.getConversationWithThreadId(threadId)
             val newParticipants = getThreadParticipants(threadId, null)
             runOnUiThread {
@@ -2613,6 +2921,7 @@ open class ThreadActivity : SimpleActivity() {
                 toast(R.string.wait_for_sending)
                 return@pillSheet
             }
+            if (!hasSomeoneToSendTo(participants.getAddresses())) return@pillSheet
             val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
                 ?: SmsManager.getDefaultSmsSubscriptionId()
             val waiting = ChatSends.Waiting(
@@ -2678,6 +2987,8 @@ open class ThreadActivity : SimpleActivity() {
             showErrorToast(getString(org.fossify.commons.R.string.unknown_error_occurred))
             return
         }
+        // who it's to isn't known yet: nothing is sent or scheduled, and the text stays in the box
+        if (!hasSomeoneToSendTo(participants.getAddresses())) return
         scrollToBottom()
 
         text = removeDiacriticsIfNeeded(text)
@@ -2745,6 +3056,8 @@ open class ThreadActivity : SimpleActivity() {
                         )
                     )
                 }
+                // scheduled (again) by the user: a claim left by the app stopping while sending it doesn't hold it back
+                ScheduledSends.forgetLeftover(applicationContext, messageId)
                 scheduleMessage(message)
                 insertOrUpdateMessage(message)
 
@@ -2770,6 +3083,8 @@ open class ThreadActivity : SimpleActivity() {
     ) {
         val addresses = participants.getAddresses()
         val attachments = buildMessageAttachments(selections = selections)
+        val files = selections.map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) }
+        val thread = threadId
 
         refreshedSinceSent = false
         // the sending itself (phone's message store, the radio, a picture message's packing) happens
@@ -2777,8 +3092,19 @@ open class ThreadActivity : SimpleActivity() {
         val app = applicationContext
         // one at a time, in the order they were sent
         SEND_QUEUE.execute {
+            val outcome = try {
+                app.sendMessageForOutcome(text, addresses, subscriptionId, attachments, resend)
+            } catch (e: Throwable) {
+                app.showErrorToast(e.localizedMessage ?: app.getString(org.fossify.commons.R.string.unknown_error_occurred))
+                SendOutcome.FAILED
+            }
+            if (outcome != SendOutcome.HANDED_OFF) {
+                // it couldn't go (the box was already cleared): kept as the chat's draft, and back in the box
+                // if the chat is still showing; otherwise a notification says so
+                keepNotSent(app, thread, addresses, text, subscriptionId, resend, files)
+                return@execute
+            }
             try {
-                app.sendMessageCompat(text, addresses, subscriptionId, attachments, resend)
                 val existingMessages = messages.toSortedMessages()
                 val messages = getMessages(threadId, limit = maxOf(1, attachments.size))
                     .filterNotInByKey(existingMessages) { it.getStableId() }
@@ -2795,10 +3121,50 @@ open class ThreadActivity : SimpleActivity() {
         closePopupAfterSending()
     }
 
+    /** A text sent without an Undo time couldn't go: on the sending thread. Nothing of it is lost. */
+    private fun keepNotSent(
+        app: android.content.Context,
+        thread: Long,
+        addresses: List<String>,
+        text: String,
+        subscriptionId: Int,
+        resend: Long?,
+        files: List<KeptFiles.Kept>,
+    ) {
+        try {
+            val notSent = ChatSends.Waiting(
+                id = 0,
+                kind = ChatSends.KIND_TEXT,
+                threadId = thread,
+                addresses = addresses,
+                text = text,
+                typed = text,
+                subId = subscriptionId,
+                resend = resend,
+                preview = "",
+                files = files,
+                at = System.currentTimeMillis(),
+            )
+            ChatSends.keepAsDraft(app, notSent)
+            val onScreen = isActivityVisible && !isDestroyed
+            if (!onScreen) ChatSends.tellNotSent(app, notSent)
+            runOnUiThread {
+                if (isDestroyed || threadId != thread) return@runOnUiThread
+                val box = binding.messageHolder.threadTypeMessage.value
+                val wordsInBox = text.isEmpty() || box == text || box.startsWith("$text ")
+                putBackInBox(if (wordsInBox) "" else text, files, resend)
+                if (!isActivityVisible) saveDraftMessage()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun clearCurrentMessage() {
         binding.messageHolder.threadTypeMessage.setText("")
         getAttachmentsAdapter()?.clear()
         checkSendMessageAvailability()
+        // the photos that were in the box are on their way (or were taken out): they don't come back with the draft
+        clearDraftFiles()
     }
 
     private fun insertOrUpdateMessage(message: Message) {
@@ -2815,6 +3181,7 @@ open class ThreadActivity : SimpleActivity() {
         runOnUiThread {
             threadItems = newItems
             getOrCreateThreadAdapter().updateMessages(newItems, newItems.lastIndex)
+            markShownTextsRead()
             if (!refreshedSinceSent) {
                 refreshMessages()
             }
@@ -2983,8 +3350,8 @@ open class ThreadActivity : SimpleActivity() {
                 .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
             addAll(scheduledMessages)
             if (config.useRecycleBin) {
-                val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId).toSet()
-                removeAll(recycledMessages)
+                val inBin = this@ThreadActivity.recycleBinCheck()
+                removeAll { inBin(it) }
             }
         }.toSortedMessages()
 
@@ -3044,24 +3411,36 @@ open class ThreadActivity : SimpleActivity() {
     private fun sendScheduledMessageNow(message: Message) {
         // already sent (by a double tap or by its own alarm while the sheet was open): don't send it again
         if (messages.none { it.id == message.id && it.isScheduled }) return
+        // its own alarm may be sending it this very moment: only one of them sends it. (One left over from the
+        // app stopping while sending it can still be sent from here: the user chose to.)
+        if (!ScheduledSends.claim(applicationContext, message.id, takeLeftover = true)) {
+            toast(R.string.scheduled_already_sending)
+            return
+        }
         messages = messages.toSortedMessages().filterNot { message.id == it.id }
         val attachments = message.attachment?.attachments ?: emptyList()
-        try {
-            refreshedSinceSent = false
-            sendMessageCompat(message.body, message.participants.getAddresses(), message.subscriptionId, attachments)
-            ensureBackgroundThread {
-                val existingMessages = messages.toSortedMessages()
-                getMessages(threadId, limit = maxOf(1, attachments.size))
-                    .filterNotInByKey(existingMessages) { it.getStableId() }
-                    .forEach { insertOrUpdateMessage(it) }
-            }
-            // only once it has really been handed over for sending is the scheduled copy removed
-            cancelScheduledMessageAndRefresh(message.id)
-        } catch (e: Exception) {
-            showErrorToast(e)
-            refreshMessages()
-        } catch (e: Error) {
+        refreshedSinceSent = false
+        val outcome = try {
+            sendMessageForOutcome(message.body, message.participants.getAddresses(), message.subscriptionId, attachments)
+        } catch (e: Throwable) {
             showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+            SendOutcome.FAILED
+        }
+        if (outcome == SendOutcome.HANDED_OFF) {
+            ensureBackgroundThread {
+                try {
+                    val existingMessages = messages.toSortedMessages()
+                    getMessages(threadId, limit = maxOf(1, attachments.size))
+                        .filterNotInByKey(existingMessages) { it.getStableId() }
+                        .forEach { insertOrUpdateMessage(it) }
+                } catch (_: Exception) {
+                }
+            }
+            // only once it has really been handed over for sending is the scheduled copy removed (and then let go)
+            cancelScheduledMessageAndRefresh(message.id)
+        } else {
+            // it couldn't go: it stays in the chat as a scheduled text, where it can be sent again
+            ScheduledSends.release(applicationContext, message.id)
             refreshMessages()
         }
     }
@@ -3088,9 +3467,12 @@ open class ThreadActivity : SimpleActivity() {
         messages.firstOrNull { it.id == messageId && it.isScheduled }?.attachment?.attachments?.forEach {
             AudioPlayerManager.release(it.getUri())
         }
+        val app = applicationContext
         ensureBackgroundThread {
             deleteScheduledMessage(messageId)
             cancelScheduleSendPendingIntent(messageId)
+            // gone: nothing can send it any more, so its claim (if any) is let go
+            ScheduledSends.release(app, messageId)
             refreshMessages()
         }
     }
@@ -3322,6 +3704,8 @@ open class ThreadActivity : SimpleActivity() {
 
     companion object {
         private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
+        // marking drawn texts read, and marking a chat unread: one at a time, in the order asked
+        private val MARK_READ_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         /** The More… sheet's groups, in order. Items that don't apply to a chat are left out. */
         private val MORE_GROUPS = listOf(
             R.string.chat_more_person to listOf(
@@ -3355,6 +3739,7 @@ open class ThreadActivity : SimpleActivity() {
         private const val REMINDER_MORNING_HOUR = 8
         private const val STAR = "★"
         private const val PERCENT = 100
+        private const val PINCH_STEP = 5
         private const val TYPE_EDIT = 14
         private const val TYPE_SEND = 15
         private const val TYPE_DELETE = 16

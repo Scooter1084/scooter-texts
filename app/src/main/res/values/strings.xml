@@ -14,7 +14,6 @@
     <string name="no_unread_chats">All caught up! No unread texts 🎉</string>
     <string name="start_conversation">Start a chat</string>
     <string name="reply">Reply</string>
-    <string name="show_character_counter">Show a character counter at writing texts</string>
     <string name="loading_messages">Loading texts…</string>
     <string name="no_reply_support">Sender doesn\'t support replies</string>
     <string name="draft">Draft</string>
@@ -61,7 +60,7 @@
     <string name="mark_as_read">Mark as read</string>
     <string name="mark_as_unread">Mark as unread</string>
     <string name="me">Me</string>
-    <string name="enable_custom_notifications">Enable custom notifications</string>
+    <string name="enable_custom_notifications">Own notification settings (the old way)</string>
     <!-- Archive -->
     <string name="unarchive">Unarchive</string>
     <string name="empty_archive">Delete all archived chats</string>
@@ -96,11 +95,8 @@
     <string name="keyword">Keyword</string>
     <string name="blocked_keywords">Blocked keywords</string>
     <string name="manage_blocked_keywords">Blocked words</string>
-    <string name="not_blocking_keywords">No blocked words yet. Texts containing a word you add here are hidden.</string>
-    <string name="add_a_blocked_keyword">Add a blocked keyword</string>
-    <string name="lock_screen_visibility">Lock screen notification visibility</string>
-    <string name="sender_and_message">Name and text</string>
-    <string name="sender_only">Name only</string>
+    <string name="not_blocking_keywords">Texts from strangers with a word you add here go to Spam.</string>
+    <string name="add_a_blocked_keyword">Add a blocked word</string>
     <string name="enable_delivery_reports">Enable delivery reports</string>
     <string name="use_simple_characters">Remove accents and diacritics at sending texts</string>
     <string name="send_on_enter">Send text on pressing Enter</string>
@@ -116,15 +112,17 @@
     <!-- Export / Import -->
     <string name="messages">Messages</string>
     <string name="keywords">Keywords</string>
-    <string name="export_messages">Export texts</string>
-    <string name="export_sms">Export SMS</string>
-    <string name="export_mms">Export MMS</string>
-    <string name="import_messages">Import texts</string>
-    <string name="import_sms">Import SMS</string>
-    <string name="import_mms">Import MMS</string>
-    <string name="no_option_selected">You have to select at least one item</string>
-    <string name="export_blocked_keywords">Export blocked keywords</string>
-    <string name="import_blocked_keywords">Import blocked keywords</string>
+    <string name="export_messages">Save a backup</string>
+    <string name="export_sms">Texts</string>
+    <string name="export_mms">Picture and group texts</string>
+    <string name="import_messages">Bring back a backup</string>
+    <string name="import_sms">Texts</string>
+    <string name="import_mms">Picture and group texts</string>
+    <string name="no_option_selected">Tick at least one</string>
+    <!-- the name box when saving a backup (replaces the Fossify words "Filename (without .json)") -->
+    <string name="filename_without_json">Name for the backup file</string>
+    <string name="export_blocked_keywords">Save blocked words to a file</string>
+    <string name="import_blocked_keywords">Load blocked words from a file</string>
     <!-- Errors -->
     <string name="empty_destination_address">Add a recipient first</string>
     <string name="unable_to_save_message">Couldn\'t save the text</string>
@@ -146,7 +144,7 @@
     <string name="sms_error_service_center">Text not sent. Check SMS center number</string>
     <string name="sms_error_not_allowed">Text not sent: sending isn\'t allowed</string>
     <string name="message_send_retry_later">Text not sent. Try again later</string>
-    <string name="sms_error_cancelled">Sending cancelled</string>
+    <string name="sms_error_cancelled">Sending canceled</string>
     <string name="sms_error_not_supported">Text not sent: sending method unsupported</string>
     <string name="sms_error_bluetooth">Text not sent: Bluetooth error</string>
     <string name="sms_error_emergency">Text not sent: emergency mode is active</string>
@@ -175,16 +173,6 @@
     <string name="invalid_short_code_desc">You can only reply to short codes with numbers like \"503501\" but not to codes containing letters and numbers like \"AB-CD0\".</string>
     <string name="attachment_sized_exceeds_max_limit">Attachment size exceeds max MMS limit</string>
     <string name="couldnt_download_mms">Couldn\'t download MMS</string>
-    <!-- FAQ -->
-    <string name="faq_1_title">Why does the app require access to the internet?</string>
-    <string name="faq_1_text">Sadly it is needed for sending MMS attachments. Not being able to send MMS would be a really huge disadvantage compared to other apps, so we decided to go this way.
-    However, as usually, there are no ads, tracking or analytics whatsoever, the internet is used only for sending MMS.</string>
-    <string name="faq_2_title">The other end is not receiving my MMS, is there anything I can do about it?</string>
-    <string name="faq_2_text">MMS size is limited by carriers, you can try setting a smaller limit in the app settings.</string>
-    <string name="faq_3_title">Does the app support scheduled messages?</string>
-    <string name="faq_3_text">Yes, you can schedule messages to be sent in the future by long pressing the Send button and picking the desired date and time.</string>
-    <string name="faq_4_title">Why do my group message replies appear as individual texts to recipients?</string>
-    <string name="faq_4_text">You need to enable \"Send group messages as MMS\" in the app settings. This will ensure that group messages are sent as proper MMS, allowing all participants to see each other\'s replies.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <!-- Everyday tools -->
@@ -246,7 +234,6 @@
     <string name="locked_chat">Locked chat</string>
     <string name="unlock_chat_title">Unlock this chat</string>
     <string name="set_screen_lock_first">Set up a fingerprint or screen lock on the phone first</string>
-    <string name="hide_on_lock_screen">Hide text on lock screen: %s</string>
     <string name="backup_password">Password (leave empty for none)</string>
     <string name="backup_password_needed">This backup has a password</string>
     <string name="wrong_backup_password">Wrong password</string>
@@ -331,7 +318,7 @@
     <string name="watch_add_quick_reply">Add a quick reply</string>
     <string name="watch_quick_reply_empty">Nothing was typed, so nothing changed</string>
     <string name="watch_quick_replies_note">These show up on your watch when you reply. Tapping one there still shows it to you first, with a Send button.</string>
-    <string name="watch_privacy_note">Your watch talks to this phone over its own connection, not the internet. Locked chats and the Spam folder never go to the watch.</string>
+    <string name="watch_privacy_note">Your watch talks to this phone over its own connection, not the internet. Hidden chats and the Spam folder never go to the watch. A locked chat shows there only by its name, as Locked chat, never its words.</string>
     <string name="watch_photo">Photo</string>
     <string name="watch_video">Video</string>
     <string name="watch_voice_note">Voice note</string>
@@ -435,7 +422,7 @@
     <string name="notification_picture_title">Notification picture</string>
     <string name="photos_in_notifications_title">Show photos in notifications</string>
     <string name="hide_on_lock_screen_title">Hide text on lock screen</string>
-    <string name="hide_on_lock_screen_detail">Only the name shows while the phone is locked</string>
+    <string name="hide_on_lock_screen_detail">While the phone is locked, only the name shows. Needs your phone\'s lock screen notifications set to Hide content.</string>
     <string name="shape_square">Square</string>
     <string name="shape_soft">Soft</string>
     <string name="shape_round">Round</string>
@@ -496,13 +483,14 @@
     <string name="own_colors_row">Pick each color yourself</string>
     <string name="own_colors_detail">For fine-tuning: words, background and buttons one by one</string>
     <string name="app_text_size">Text size in the app</string>
-    <string name="date_time_format">Date and time format</string>
+    <string name="dates_look_like">Dates look like</string>
+    <string name="times_look_like">Times look like</string>
     <string name="undo_send_title">Time to undo a text</string>
     <string name="undo_send_detail">Each text waits this long, so you can stop it</string>
     <string name="quick_reactions_title">Quick reactions</string>
     <string name="quick_reactions_detail">The emoji you see first when you react</string>
     <string name="send_on_enter_short">The Enter key sends the text</string>
-    <string name="show_counter_short">Show a letter counter while writing</string>
+    <string name="show_counter_short">Show how much room is left in a text</string>
     <string name="simple_letters_short">Take accents off before sending</string>
     <string name="simple_letters_detail">é becomes e. Longer texts fit in one message.</string>
     <string name="delivery_reports_short">Tell me when a text is delivered</string>
@@ -514,7 +502,8 @@
     <string name="notification_sound_short">Sound, vibration and pop-ups</string>
     <string name="notification_sound_detail">Opens your phone\'s notification settings</string>
     <string name="lock_screen_show">On pop-ups and the lock screen, show</string>
-    <string name="lock_screen_show_note">Once the phone is unlocked, pull down your notifications to see the whole text.</string>
+    <string name="lock_screen_show_note">Your phone decides if the lock screen can show texts. To show only this much while locked, set your phone\'s lock screen notifications to Hide content. Once unlocked, pull down to read the whole text.</string>
+    <string name="open_phone_notification_settings">Open phone notification settings</string>
     <string name="lock_name_and_text">Who and what</string>
     <string name="lock_name_only">Who only</string>
     <string name="lock_nothing">Just \"New message\"</string>
@@ -524,13 +513,17 @@
     <string name="auto_reply_detail">An away message while you\'re busy</string>
     <string name="read_it_voice_detail">The voice that reads texts out loud</string>
     <string name="swipes_detail">What swiping a chat left or right does</string>
-    <string name="watch_detail">Quick replies and what your watch shows</string>
+    <string name="watch_detail">Quick replies to tap on your watch</string>
     <string name="lock_whole_app">Lock the whole app</string>
     <string name="lock_whole_app_detail">Fingerprint, PIN or pattern to open it</string>
     <string name="filter_spam_detail">Only strangers\' texts with a link and a junk phrase</string>
     <string name="blocked_numbers_short">Blocked numbers</string>
     <string name="blocked_words_short">Blocked words</string>
     <string name="blocked_words_detail">Texts from strangers with these words go to Spam</string>
+    <string name="blocked_words_note">Tap a word to change or remove it. Texts from your contacts always come through.</string>
+    <string name="blocked_word_change">Change it</string>
+    <string name="blocked_word_copy">Copy it</string>
+    <string name="blocked_word_remove">Remove it</string>
     <string name="keep_archived_short">Keep archived chats archived</string>
     <string name="keep_archived_detail">Even when a new text comes in</string>
     <string name="recycle_bin_short">Deleted texts go to the bin first</string>
@@ -544,6 +537,11 @@
     <string name="auto_reply_add_contacts">Add from contacts</string>
     <string name="auto_reply_add_number">Add a phone number</string>
     <string name="auto_reply_no_contacts">No contacts with phone numbers found</string>
+    <string name="auto_reply_all_added">All your contacts are already on the list</string>
+    <plurals name="auto_reply_add_people">
+        <item quantity="one">Add %d person</item>
+        <item quantity="other">Add %d people</item>
+    </plurals>
     <string name="remove_person">Remove</string>
     <string name="auto_reply_note">Each person gets the reply once a day. Group chats, short codes and blocked numbers never get it.</string>
     <!-- Notification look -->
@@ -566,7 +564,7 @@
     <string name="icon_drawn">✏️ Draw my own</string>
     <string name="draw_icon_title">Draw your icon</string>
     <string name="draw_icon_card">✏️  Draw with your finger</string>
-    <string name="draw_icon_hint">Bold, simple shapes work best: a heart, a star, a letter. Android shows it small and in one colour.</string>
+    <string name="draw_icon_hint">Bold, simple shapes work best: a heart, a star, a letter. Android shows it small and in one color.</string>
     <string name="draw_icon_pad">Drawing area</string>
     <string name="draw_icon_clear">Clear</string>
     <string name="draw_icon_preview">👀  How it will look</string>
@@ -604,6 +602,7 @@
     <string name="remove_background_color">Remove background color</string>
     <string name="photo_darkness">Photo darkness</string>
     <string name="chat_text_size">Text size</string>
+    <string name="pinch_text_size_kept">Words at %1$d%% in this chat</string>
     <string name="chat_font">Font: %s</string>
     <string name="chat_font_app">App font</string>
     <string name="chat_font_plain">Plain</string>
@@ -654,7 +653,7 @@
     <string name="cancel_remind_no_reply">Cancel the no-reply reminder</string>
     <string name="no_reply_question">If there\'s no reply, remind me…</string>
     <string name="no_reply_set">You\'ll get a reminder if they don\'t reply</string>
-    <string name="no_reply_cancelled">No-reply reminder cancelled</string>
+    <string name="no_reply_cancelled">No-reply reminder canceled</string>
     <string name="no_reply_title">No reply yet from %s</string>
     <string name="no_reply_body">You sent: %s</string>
 
@@ -709,10 +708,10 @@
     </plurals>
     <string name="backup_reminder_later">Later</string>
     <string name="backup_reminder_go">Back up</string>
-    <string name="favourites_row">Favourites row</string>
-    <string name="favourites_row_detail">Your pinned chats and the people you text most, as big round photos along the bottom where your thumb reaches</string>
+    <string name="favourites_row">Favorites row</string>
+    <string name="favourites_row_detail">Your pinned chats, then the contacts you texted last, as big round photos along the bottom where your thumb reaches</string>
     <string name="favourite_open">Open the chat with %s</string>
-    <string name="favourites_hand">Your #1 favourite sits on the…</string>
+    <string name="favourites_hand">Your #1 favorite sits on the…</string>
     <string name="favourites_right_hand">Right (right hand)</string>
     <string name="favourites_left_hand">Left (left hand)</string>
     <!-- Storage saver -->
@@ -882,7 +881,7 @@
     </plurals>
     <string name="checkup_look_at">Worth a look</string>
     <string name="checkup_fine">Looking good</string>
-    <string name="checkup_note">Tap a line to change it. Lines with ℹ️ are up to you.</string>
+    <string name="checkup_note">Tap a line with › to change it. Lines with ℹ️ are up to you.</string>
     <string name="checkup_yes">Yes</string>
     <string name="checkup_no">No</string>
     <string name="checkup_default_app">Scooter Texts is your texting app</string>
@@ -894,6 +893,10 @@
     <string name="checkup_lock_screen">Lock screen</string>
     <string name="checkup_lock_screen_shows">Texts show on the lock screen. You can hide them in Settings.</string>
     <string name="checkup_lock_screen_hides">Texts don\'t show on the lock screen</string>
+    <string name="checkup_lock_screen_phone_none">Your phone shows no notifications on the lock screen</string>
+    <string name="checkup_lock_screen_phone_shows">Your phone lets texts show on the lock screen. Tap, then set lock screen notifications to Hide content.</string>
+    <string name="checkup_lock_screen_phone_unknown">Your phone decides if texts show on the lock screen. Tap to check that lock screen notifications are set to Hide content.</string>
+    <string name="checkup_check_phone">Check it</string>
     <string name="checkup_shows_texts">Shows texts</string>
     <string name="checkup_hidden">Hidden</string>
     <string name="checkup_backup_off">Off. Turn it on so you never lose your texts.</string>
@@ -908,11 +911,11 @@
     <string name="settings_home_look">Colors, chat style, text size, language</string>
     <string name="settings_home_sending">Undo, quick reactions, Household</string>
     <string name="settings_home_notifications">Sound, buzz, what pops up, pop-up chat</string>
-    <string name="settings_home_chat_list">Favourites row, swipes</string>
+    <string name="settings_home_chat_list">Favorites row, swipes</string>
     <string name="settings_home_privacy">App lock, spam, sign-in codes, blocked numbers</string>
     <string name="settings_home_helpers">Auto-reply, Read it voice, watch</string>
-    <string name="settings_home_old">Archive, recycle bin, clean up old texts</string>
-    <string name="settings_home_backup">Save, bring back, weekly backup, storage saver</string>
+    <string name="settings_home_old">Archive, recycle bin</string>
+    <string name="settings_home_backup">Save, bring back, weekly backup, storage saver, clean up</string>
     <string name="settings_home_about">What\'s new, about the app</string>
     <string name="sending_more">More sending options</string>
     <string name="sending_more_detail">Accents, delivery reports, picture texts</string>

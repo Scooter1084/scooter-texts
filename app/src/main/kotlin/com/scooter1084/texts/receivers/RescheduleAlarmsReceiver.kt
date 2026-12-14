@@ -16,21 +16,28 @@ import com.scooter1084.texts.link.HouseholdSends
 class RescheduleAlarmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pendingResult = goAsync()
+        val app = context.applicationContext
+        val phoneRestarted = intent.action == Intent.ACTION_BOOT_COMPLETED
         ensureBackgroundThread {
-            context.rescheduleAllScheduledMessages()
-            Reminders(context.applicationContext).rescheduleAll()
-            NoReplyReminders(context.applicationContext).rescheduleAll()
-            // a Household text still waiting: never sent after a restart (it becomes a draft)
-            HouseholdSends.afterRestartOrUpdate(
-                context.applicationContext,
-                phoneRestarted = intent.action == Intent.ACTION_BOOT_COMPLETED
-            )
-            // the same for a text waiting its Undo time in a chat
-            ChatSends.afterRestartOrUpdate(
-                context.applicationContext,
-                phoneRestarted = intent.action == Intent.ACTION_BOOT_COMPLETED
-            )
-            pendingResult.finish()
+            try {
+                // each on its own: one going wrong never stops the others, nor takes the app down
+                step { app.rescheduleAllScheduledMessages() }
+                step { Reminders(app).rescheduleAll() }
+                step { NoReplyReminders(app).rescheduleAll() }
+                // a Household text still waiting: never sent after a restart (it becomes a draft)
+                step { HouseholdSends.afterRestartOrUpdate(app, phoneRestarted = phoneRestarted) }
+                // the same for a text waiting its Undo time in a chat (and the user is told)
+                step { ChatSends.afterRestartOrUpdate(app, phoneRestarted = phoneRestarted) }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun step(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {
         }
     }
 }

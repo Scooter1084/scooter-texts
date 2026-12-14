@@ -10,7 +10,8 @@ import androidx.core.app.RemoteInput
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.extensions.*
-import com.scooter1084.texts.helpers.FullTextJob
+import com.scooter1084.texts.helpers.ChatSends
+import com.scooter1084.texts.helpers.DraftFiles
 import com.scooter1084.texts.helpers.REPLY
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.THREAD_NUMBER
@@ -26,31 +27,35 @@ class DirectReplyReceiver : BroadcastReceiver() {
         val body = context.removeDiacriticsIfNeeded(typed)
         // Android may pause the app as soon as this returns: keep it awake until the notification is done
         val pendingResult = goAsync()
-        FullTextJob.cancel(context, threadId)
 
         ensureBackgroundThread {
             var finishLater = false
             try {
-                // the SIM picked for this person, like the phone does
-                var subscriptionId: Int? = null
-                try {
-                    val sims = context.subscriptionManagerCompat().activeSubscriptionInfoList
-                    if ((sims?.size ?: 0) > 1) {
-                        sims?.getOrNull(context.config.getUseSIMIdAtNumber(address))?.let { subscriptionId = it.subscriptionId }
-                    }
-                } catch (_: SecurityException) {
-                }
-
-                // a reply goes to everyone in the chat (a group text), not only to the person who wrote last
-                val everyone = try {
-                    context.getThreadParticipants(threadId, null).getAddresses().filter { it.isNotBlank() }
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                val recipients = everyone.ifEmpty { listOf(address) }
                 val outcome = try {
+                    // a text still waiting its Undo time in this chat goes first, so they arrive in the order written
+                    if (threadId != 0L) {
+                        ChatSends.waitingIn(context, threadId)?.let { ChatSends.sendNow(context, it.id, onScreen = false) }
+                    }
+
+                    // the SIM picked for this person, like the phone does
+                    var subscriptionId: Int? = null
+                    try {
+                        val sims = context.subscriptionManagerCompat().activeSubscriptionInfoList
+                        if ((sims?.size ?: 0) > 1) {
+                            sims?.getOrNull(context.config.getUseSIMIdAtNumber(address))?.let { subscriptionId = it.subscriptionId }
+                        }
+                    } catch (_: SecurityException) {
+                    }
+
+                    // a reply goes to everyone in the chat (a group text), not only to the person who wrote last
+                    val everyone = try {
+                        context.getThreadParticipants(threadId, null).getAddresses().filter { it.isNotBlank() }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val recipients = everyone.ifEmpty { listOf(address) }
                     context.sendMessageForOutcome(body, recipients, subscriptionId, emptyList())
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     SendOutcome.FAILED
                 }
 
@@ -61,35 +66,43 @@ class DirectReplyReceiver : BroadcastReceiver() {
                                 context.messagesDB.insertOrUpdate(it)
                                 context.updateLastConversationMessage(threadId)
                             }
+                        context.markThreadMessagesRead(threadId)
+                        context.conversationsDB.markRead(threadId)
                     } catch (_: Exception) {
                     }
-                    context.markThreadMessagesRead(threadId)
-                    context.conversationsDB.markRead(threadId)
                     // the reply shows in the notification for a moment, then it goes
                     Handler(Looper.getMainLooper()).post {
-                        context.notificationHelper.showReplyThenClear(threadId, body)
+                        try {
+                            context.notificationHelper.showReplyThenClear(threadId, body)
+                        } catch (_: Throwable) {
+                        }
                     }
                     finishLater = true
                     Handler(Looper.getMainLooper()).postDelayed({ pendingResult.finish() }, FINISH_AFTER_MILLIS)
                 } else {
                     // not sent: what was typed waits as the chat's draft (ahead of a draft already there),
                     // the chat stays unread, and a "not sent" notice says so
-                    try {
+                    DraftFiles.now {
                         val existing = context.getSmsDraft(threadId)
                         val draft = when {
                             existing.isBlank() -> typed
-                            existing.contains(typed) -> existing
+                            // already there (kept once before): not twice
+                            existing == typed || existing.startsWith("$typed ") -> existing
                             else -> "$typed $existing"
                         }
                         context.saveSmsDraft(draft, threadId)
-                        com.scooter1084.texts.helpers.refreshConversations()
-                    } catch (_: Exception) {
                     }
+                    com.scooter1084.texts.helpers.refreshConversations()
                     Handler(Looper.getMainLooper()).post {
-                        context.notificationManager.cancel(threadId.hashCode())
-                        context.notificationHelper.showSendingFailedNotification(address, threadId)
+                        try {
+                            context.notificationManager.cancel(threadId.hashCode())
+                            context.notificationHelper.showSendingFailedNotification(address, threadId)
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
+            } catch (_: Throwable) {
+                // never takes the app down
             } finally {
                 if (!finishLater) pendingResult.finish()
             }

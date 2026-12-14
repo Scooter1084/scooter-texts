@@ -18,6 +18,7 @@ import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.draftsDB
 import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.notificationHelper
+import com.scooter1084.texts.helpers.ChatSends
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.messaging.SendOutcome
 import com.scooter1084.texts.messaging.sendMessageForOutcome
@@ -35,6 +36,8 @@ object HouseholdSends {
     private const val NOTIFICATION_BASE = 86_000_000
     private const val MIN_SECONDS = 5
     private const val LATE_MILLIS = 60_000L
+    /** When its alarm finally comes: past its time by more than this, it is not sent (it is kept and the user is told). */
+    private const val LATE_SEND_MILLIS = 10 * 60 * 1000L
     const val EXTRA_ID = "household_send_id"
     const val ACTION_SEND_NOW = "com.scooter1084.texts.HOUSEHOLD_SEND_NOW"
     const val ACTION_UNDO = "com.scooter1084.texts.HOUSEHOLD_UNDO"
@@ -95,7 +98,11 @@ object HouseholdSends {
     private fun waitingIds(context: Context) =
         prefs(context).all.keys.filter { it.endsWith("_number") }.mapNotNull { it.substringBefore('_').toIntOrNull() }
 
-    /** The Undo time is up: send it now (unless the switch was turned off meanwhile; then it becomes a draft). */
+    /**
+     * The Undo time is up: send it now (unless the switch was turned off meanwhile; then it becomes a draft).
+     * Long past its time (the alarm came late: exact alarms off, or the phone asleep) it is never sent late:
+     * it is kept as a draft and the user is told.
+     */
     fun sendNow(context: Context, id: Int) {
         val waiting = take(context, id) ?: return
         context.notificationManager.cancel(NOTIFICATION_BASE + id)
@@ -103,19 +110,43 @@ object HouseholdSends {
             keepAsDraft(context, waiting)
             return
         }
-        val outcome = context.sendMessageForOutcome(
-            text = waiting.body,
-            addresses = listOf(waiting.number),
-            subId = waiting.subId,
-            attachments = emptyList(),
-            showErrors = false
-        )
+        val threadId = context.getThreadId(waiting.number)
+        if (System.currentTimeMillis() > waiting.at + LATE_SEND_MILLIS) {
+            keepAsDraft(context, waiting)
+            tellNotSent(context, waiting, threadId)
+            return
+        }
+        // a text of the user's still waiting its Undo time in that chat goes first, so they arrive in the order written
+        if (threadId != 0L) {
+            try {
+                ChatSends.waitingIn(context, threadId)?.let { ChatSends.sendNow(context, it.id, onScreen = false) }
+            } catch (_: Throwable) {
+            }
+        }
+        val outcome = try {
+            context.sendMessageForOutcome(
+                text = waiting.body,
+                addresses = listOf(waiting.number),
+                subId = waiting.subId,
+                attachments = emptyList(),
+                showErrors = false
+            )
+        } catch (_: Throwable) {
+            SendOutcome.FAILED
+        }
         if (outcome == SendOutcome.HANDED_OFF) {
             TextLink.afterSent(context, waiting.number, waiting.said)
         } else {
             keepAsDraft(context, waiting)
-            val threadId = context.getThreadId(waiting.number)
+            tellNotSent(context, waiting, threadId)
+        }
+    }
+
+    private fun tellNotSent(context: Context, waiting: Waiting, threadId: Long) {
+        try {
             context.notificationHelper.showSendingFailedNotification(waiting.number, threadId)
+        } catch (_: Throwable) {
+            // notifications can't be shown: the draft is still there
         }
     }
 
@@ -146,7 +177,7 @@ object HouseholdSends {
         val threadId = context.getThreadId(waiting.number)
         if (threadId == 0L) return
         val existing = context.draftsDB.getDraftById(threadId)?.body.orEmpty()
-        if (existing.isNotBlank() && existing != waiting.body) return // his own draft stays
+        if (existing.isNotBlank() && existing != waiting.body) return // the user's own draft stays
         context.draftsDB.insertOrUpdate(Draft(threadId = threadId, body = waiting.body, date = System.currentTimeMillis()))
         TextLink.markHouseholdDraft(context, threadId, waiting.body)
         refreshConversations()

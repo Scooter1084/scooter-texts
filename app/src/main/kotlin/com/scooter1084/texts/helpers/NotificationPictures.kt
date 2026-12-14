@@ -9,8 +9,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A copy of a received picture (or a still from a received video), sized for the screen, kept for a
- * couple of days so its notification (and the watch) can show it: small on the right, and at full
- * width when the notification is opened up. Only the phone's own notification system is let in to read it.
+ * couple of days so its notification can show it: small on the right, and at full width when the
+ * notification is opened up. The notification only holds a link to this private copy, which other apps
+ * can't open; Android lets its notification system read it. The watch most likely doesn't get the picture
+ * (the link probably doesn't make it across), so there it shows the words that stand in for it.
  */
 object NotificationPictures {
     private const val FOLDER = "attachments/notification"

@@ -11,7 +11,10 @@ import com.scooter1084.texts.extensions.markThreadMessagesUnread
 import com.scooter1084.texts.helpers.ChatSwipeCallback
 import com.scooter1084.texts.helpers.ChatSwipes
 import com.scooter1084.texts.helpers.QuietChats
+import com.scooter1084.texts.helpers.ReceiveProblems
 import com.scooter1084.texts.helpers.refreshConversations
+import com.scooter1084.texts.receivers.MmsDownloads
+import com.scooter1084.texts.receivers.RescuedTexts
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
 import org.fossify.commons.extensions.notificationManager
 import android.app.role.RoleManager
@@ -38,7 +41,6 @@ import org.fossify.commons.extensions.checkAppSideloading
 import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.fadeIn
 import org.fossify.commons.extensions.formatDateOrTime
-import org.fossify.commons.extensions.getMyContactsCursor
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
@@ -49,7 +51,6 @@ import org.fossify.commons.extensions.underlineText
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.LOWER_ALPHA
-import org.fossify.commons.helpers.MyContactsContentProvider
 import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
 import org.fossify.commons.helpers.PERMISSION_READ_SMS
 import org.fossify.commons.helpers.PERMISSION_SEND_SMS
@@ -69,6 +70,7 @@ import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.getConversations
 import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getPrivateContacts
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.helpers.showScooterWhatsNew
@@ -167,6 +169,22 @@ class MainActivity : SimpleActivity() {
         // sign-in codes clean themselves up; a copied code is cleared from the clipboard after a minute
         TextCleanup.schedule(applicationContext)
         TextCleanup.cleanUpCodesIfDue(applicationContext)
+
+        // a text the phone wouldn't save, and a picture or group text that couldn't download (mobile data was
+        // off): tried again now that the app is open
+        val app = applicationContext
+        ensureBackgroundThread {
+            try {
+                RescuedTexts.retry(app)
+            } catch (e: Throwable) {
+                ReceiveProblems.note(app, "open-rescued-texts", e)
+            }
+            try {
+                MmsDownloads.retryWaiting(app, byUser = true)
+            } catch (e: Throwable) {
+                ReceiveProblems.note(app, "open-mms-retry", e)
+            }
+        }
 
         val properPrimaryColor = getProperPrimaryColor()
         binding.noConversationsPlaceholder2.setTextColor(properPrimaryColor)
@@ -367,11 +385,55 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    // Reading every chat from the phone takes a while, and a burst of texts (or opening a chat, which marks it read)
+    // used to start one full read per text, all at once. Now one runs at a time; any asked for meanwhile become a
+    // single one more after it. (The app's own copy of the list still shows at once each time.) Screen's thread only.
+    private var chatListReading = false
+    private var chatListReadAgain = false
+
     private fun getNewConversations(cachedConversations: ArrayList<Conversation>) {
-        val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
+        if (chatListReading) {
+            chatListReadAgain = true
+            return
+        }
+        chatListReading = true
         ensureBackgroundThread {
-            val privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
-            val conversations = getConversations(privateContacts = privateContacts)
+            var fromPhone: List<Conversation> = emptyList()
+            try {
+                fromPhone = readChatsFromPhone(cachedConversations)
+            } finally {
+                runOnUiThread { chatListReadDone() }
+            }
+            // the very first time the app runs, every chat's newest texts are copied into the app (this takes
+            // long, so the next read of the list doesn't wait for it)
+            if (config.appRunCount == 1) {
+                fromPhone.map { it.threadId }.forEach { threadId ->
+                    val messages = getMessages(threadId, includeScheduledMessages = false)
+                    messages.chunked(30).forEach { currentMessages ->
+                        messagesDB.insertMessages(*currentMessages.toTypedArray())
+                    }
+                }
+            }
+        }
+    }
+
+    /** The full read is done: if more were asked for meanwhile, one more (with the app's list as it is now). */
+    private fun chatListReadDone() {
+        chatListReading = false
+        if (chatListReadAgain && !isDestroyed && !isFinishing) {
+            chatListReadAgain = false
+            getCachedConversations()
+        }
+    }
+
+    /** Reads every chat from the phone into the app's own list, then shows it. Gives back the phone's chats. */
+    private fun readChatsFromPhone(cachedConversations: ArrayList<Conversation>): List<Conversation> {
+        return run {
+            // the cursor is opened (and closed) here, off the screen's thread
+            val privateContacts = getPrivateContacts()
+            // when the phone's list came back incomplete, no chat is taken as deleted (it would vanish from the list)
+            var loadIncomplete = false
+            val conversations = getConversations(privateContacts = privateContacts, onLoadProblem = { loadIncomplete = true })
 
             // quick lookups instead of searching the whole list again for every chat (thousands of texts made this slow)
             val cachedIds = cachedConversations.mapTo(HashSet()) { it.threadId }
@@ -388,7 +450,7 @@ class MainActivity : SimpleActivity() {
                 val threadId = cachedConversation.threadId
 
                 val isTemporaryThread = cachedConversation.isScheduled
-                val isConversationDeleted = threadId !in phoneIds
+                val isConversationDeleted = threadId !in phoneIds && !loadIncomplete
                 if (isConversationDeleted && !isTemporaryThread) {
                     conversationsDB.deleteThreadId(threadId)
                 }
@@ -423,15 +485,7 @@ class MainActivity : SimpleActivity() {
             runOnUiThread {
                 setupConversations(allConversations)
             }
-
-            if (config.appRunCount == 1) {
-                conversations.map { it.threadId }.forEach { threadId ->
-                    val messages = getMessages(threadId, includeScheduledMessages = false)
-                    messages.chunked(30).forEach { currentMessages ->
-                        messagesDB.insertMessages(*currentMessages.toTypedArray())
-                    }
-                }
-            }
+            conversations
         }
     }
 

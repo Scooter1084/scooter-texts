@@ -17,7 +17,21 @@ class ChatFlags(context: Context) {
     fun isLocked(threadId: Long) = threadId in lockedThreads
     fun isHidden(threadId: Long) = threadId in hiddenThreads
 
-    fun setSpam(threadId: Long, spam: Boolean) = write(KEY_SPAM, threadId, spam)
+    /** The user moving a chat into Spam (or out of it). One the user put there themselves stays there until the user takes it out. */
+    fun setSpam(threadId: Long, spam: Boolean) {
+        write(KEY_SPAM, threadId, spam)
+        write(KEY_SPAM_BY_USER, threadId, spam)
+    }
+
+    /**
+     * The app moving a chat into Spam (the spam filter, a blocked word, a blocked or unknown number). It comes back
+     * out by itself once the sender is in contacts or the user has written to them.
+     */
+    fun setSpamAutomatically(threadId: Long) = write(KEY_SPAM, threadId, true)
+
+    /** Put in Spam by the user themselves (chats put there before this was noted count as put there by the app). */
+    fun isSpamByUser(threadId: Long) = threadId in read(KEY_SPAM_BY_USER)
+
     fun setLocked(threadId: Long, locked: Boolean) = write(KEY_LOCKED, threadId, locked)
 
     /** Hiding also locks the chat; showing it again keeps the lock, which the user can remove separately. */
@@ -60,6 +74,7 @@ class ChatFlags(context: Context) {
         private const val PREFS = "chat_flags"
         private val LOCK = Any()
         private const val KEY_SPAM = "spam"
+        private const val KEY_SPAM_BY_USER = "spam_by_user"
         private const val KEY_LOCKED = "locked"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_MUTE = "mute_"

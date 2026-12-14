@@ -8,6 +8,7 @@ import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -93,8 +94,9 @@ class PillUi(private val context: Context) {
         }
         row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
         val opensPage = onClick != null && arrow
-        if (value != null && opensPage) {
-            // a row that opens a page shows its value as soft text, so it never looks like an on/off switch
+        if (value != null && (opensPage || onClick == null)) {
+            // a row that opens a page, or can't be tapped at all, shows its value as soft text,
+            // so it never looks like an on/off switch
             row.addView(TextView(context).apply {
                 text = value
                 setTextColor(this@PillUi.text.adjustAlpha(DETAIL_ALPHA))
@@ -294,6 +296,17 @@ class PillUi(private val context: Context) {
             setTextColor(this@PillUi.text)
             background = pressable(rounded(0, BIG_PILL_MIN_HEIGHT_DP / 2, strokeColor = this@PillUi.text.adjustAlpha(OUTLINE_ALPHA)))
         }
+    }
+
+    /** A pill button on a line of its own, for a step like opening the phone's own settings. */
+    fun button(parent: ViewGroup, label: String, onClick: () -> Unit): View {
+        val box = FrameLayout(context).apply {
+            setPadding(dp(ROW_PADDING_DP), dp(SMALL_GAP_DP), dp(ROW_PADDING_DP), dp(SMALL_GAP_DP))
+        }
+        val chip = pill(label, selected = false).apply { setOnClickListener { onClick() } }
+        box.addView(chip, FrameLayout.LayoutParams(WRAP, WRAP))
+        parent.addView(box, LinearLayout.LayoutParams(MATCH, WRAP))
+        return chip
     }
 
     /** A short explanation in smaller, softer text. */

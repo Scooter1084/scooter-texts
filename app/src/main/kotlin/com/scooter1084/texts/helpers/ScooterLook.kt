@@ -22,7 +22,7 @@ import java.io.File
  * on bumping it (any change to the notes shows the card), but new notes should still use the next number
  * so Settings › What's new groups them as "Latest update".
  */
-const val WHATS_NEW_VERSION = 4
+const val WHATS_NEW_VERSION = 5
 
 private const val SCOOTER_FONT = "scooter_nunito.ttf"
 private const val WHATS_NEW_LOAD_TIMEOUT_MS = 4000L
@@ -31,7 +31,7 @@ private const val WHATS_NEW_PAGE = "whats-new/whatsnew.html"
 /**
  * The Scooter look (same as Household, Weather and Alarm): the orange, cream and navy colors are the defaults in
  * commons/res/values/colors.xml; this turns on the Nunito font once, on the first run.
- * If Scooter later picks another font in Customize colors, that choice stays.
+ * If Scooter later picks another font in the colors settings, that choice stays.
  */
 fun Context.applyScooterLookOnce() {
     if (config.scooterLookApplied) return

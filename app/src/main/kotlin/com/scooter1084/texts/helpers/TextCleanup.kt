@@ -220,10 +220,11 @@ object TextCleanup {
         // update the chat list: a chat with nothing left goes away, the rest show their newest text
         texts.map { it.threadId }.toSet().forEach { threadId ->
             try {
-                val conversation = context.getConversations(threadId).firstOrNull()
-                if (conversation == null) {
+                var loadFailed = false
+                val conversation = context.getConversations(threadId, onLoadProblem = { loadFailed = true }).firstOrNull()
+                if (conversation == null && !loadFailed) {
                     context.conversationsDB.deleteThreadId(threadId)
-                } else {
+                } else if (conversation != null) {
                     context.insertOrUpdateConversation(conversation)
                 }
             } catch (_: Exception) {

@@ -1,29 +1,182 @@
 package com.scooter1084.texts.helpers
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.os.Looper
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.notificationManager
+import com.scooter1084.texts.R
+import com.scooter1084.texts.activities.MainActivity
 
 /**
  * A short note, kept on the phone only, each time something went wrong while a text was arriving: when, at
- * which step, and the error. Never the words or who it was from. It shows where a text that seemed not to
- * arrive got stuck (read with: adb shell run-as com.scooter1084.texts cat shared_prefs/receive_problems.xml).
+ * which step, the kind of error and where in the app it happened. Never the words, who it was from, or the
+ * error's own message (that can hold a number, words or a web address). It shows where a text that seemed not
+ * to arrive got stuck (read with: adb shell run-as com.scooter1084.texts cat shared_prefs/receive_problems.xml).
  */
 object ReceiveProblems {
     private const val PREFS = "receive_problems"
     private const val KEY = "notes"
     private const val MAX_NOTES = 40
     private const val TAG = "ScooterReceive"
+    private const val APP_CODE = "com.scooter1084"
+    private val OTHER_CODE = listOf(
+        "java.", "javax.", "kotlin.", "kotlinx.", "android.", "androidx.", "dalvik.", "libcore.", "com.android.", "sun.", "org.fossify."
+    )
 
+    /** [step] is always a fixed word written in the code, never anything taken from a text. */
     fun note(context: Context, step: String, error: Throwable? = null) {
-        val line = "${System.currentTimeMillis()} $step" + (error?.let { " ${it.javaClass.simpleName}: ${it.message.orEmpty().take(200)}" } ?: "")
-        Log.w(TAG, line, error)
+        val line = "${System.currentTimeMillis()} $step" + (error?.let { " ${it.javaClass.simpleName}${whereIn(it)}" } ?: "")
+        try {
+            Log.w(TAG, line)
+        } catch (_: Throwable) {
+        }
         try {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             synchronized(this) {
                 val notes = prefs.getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() }.takeLast(MAX_NOTES - 1) + line
-                prefs.edit().putString(KEY, notes.joinToString("\n")).apply()
+                val edit = prefs.edit().putString(KEY, notes.joinToString("\n"))
+                // written out straight away, so the note is still there if the app crashes right after; on the
+                // screen's own thread it is written in the background instead, so the screen never stalls
+                if (Looper.myLooper() == Looper.getMainLooper()) edit.apply() else edit.commit()
             }
         } catch (_: Exception) {
+        }
+    }
+
+    /** Where it happened: the app's own place in the code (class.method:line), else the first place outside Android. */
+    private fun whereIn(error: Throwable): String {
+        val frames = try {
+            error.stackTrace
+        } catch (_: Throwable) {
+            null
+        }
+        if (frames.isNullOrEmpty()) return ""
+        val frame = frames.firstOrNull { it.className.startsWith(APP_CODE) }
+            ?: frames.firstOrNull { frame -> OTHER_CODE.none { frame.className.startsWith(it) } }
+            ?: frames.first()
+        return " at ${frame.className.substringAfterLast('.')}.${frame.methodName}:${frame.lineNumber}"
+    }
+}
+
+/**
+ * Notifications for a text that arrived but couldn't be handled the usual way, so it is never missed: a text
+ * the phone wouldn't save yet, and a picture or group text that couldn't download.
+ */
+object ReceiveNotices {
+    private const val CHANNEL_ID = "scooter_receive_problems"
+    private const val MMS_FAILED_ID = 690_101
+    private const val PICTURE_TEXT_ID = 690_102
+    private const val RESCUED_BASE = 690_200
+    private const val PREFS = "receive_notices"
+    private const val KEY_MMS_ALERTED = "mms_alerted"
+
+    /** A picture text failing again soon after (another try that didn't work) updates the note without a sound. */
+    private const val MMS_ALERT_AGAIN_MILLIS = 6 * 60 * 60 * 1000L
+
+    /** The notification of one text the phone wouldn't save, the same for the same text every time. */
+    fun rescuedTextId(date: Long, address: String): Int =
+        RESCUED_BASE + ((date xor address.hashCode().toLong()) and 0xFFFFL).toInt()
+
+    /**
+     * Shows a text that arrived but couldn't be saved yet, so it can be read anyway. [hideWords] keeps who and what
+     * off the screen (a locked or hidden chat); [quiet] makes no sound (a muted chat or one in Spam).
+     */
+    fun textNotSaved(context: Context, id: Int, sender: String, body: String, hideWords: Boolean, quiet: Boolean) {
+        val note = context.getString(R.string.text_not_saved_note)
+        val title = if (hideWords) context.getString(R.string.text_not_saved_private_title) else sender
+        val words = if (hideWords) note else "$body\n\n$note"
+        val publicCopy = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setContentTitle(context.getString(R.string.text_not_saved_private_title))
+            .setContentText(note)
+            .build()
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setColor(context.getProperPrimaryColor())
+            .setContentTitle(title)
+            .setContentText(if (hideWords) note else body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(words))
+            .setContentIntent(openApp(context, id))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicCopy)
+            .setSilent(quiet)
+            .setAutoCancel(true)
+        post(context, id, builder)
+    }
+
+    /** A picture or group text couldn't download (mobile data off, no signal...). */
+    fun pictureTextNotDownloaded(context: Context) {
+        val now = System.currentTimeMillis()
+        val alert = try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val last = prefs.getLong(KEY_MMS_ALERTED, 0L)
+            val again = last > now || now - last > MMS_ALERT_AGAIN_MILLIS
+            if (again) prefs.edit().putLong(KEY_MMS_ALERTED, now).apply()
+            again
+        } catch (_: Exception) {
+            true
+        }
+        val body = context.getString(R.string.picture_text_not_downloaded_body)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setColor(context.getProperPrimaryColor())
+            .setContentTitle(context.getString(R.string.picture_text_not_downloaded_title))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openApp(context, MMS_FAILED_ID))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+            .setSilent(!alert)
+            .setAutoCancel(true)
+        post(context, MMS_FAILED_ID, builder)
+    }
+
+    /** A picture or group text arrived but couldn't be read back to show it: the usual notification, without the details. */
+    fun newPictureText(context: Context) {
+        val body = context.getString(R.string.new_picture_text_body)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setColor(context.getProperPrimaryColor())
+            .setContentTitle(context.getString(R.string.new_picture_text_title))
+            .setContentText(body)
+            .setContentIntent(openApp(context, PICTURE_TEXT_ID))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+        post(context, PICTURE_TEXT_ID, builder)
+    }
+
+    fun cancel(context: Context, id: Int) {
+        try {
+            context.notificationManager.cancel(id)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openApp(context: Context, requestCode: Int): PendingIntent {
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(context, requestCode, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun post(context: Context, id: Int, builder: NotificationCompat.Builder) {
+        try {
+            val manager = context.notificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.receive_notice_channel), NotificationManager.IMPORTANCE_HIGH)
+            )
+            manager.notify(id, builder.build())
+        } catch (e: Exception) {
+            // notifications are switched off for the app, or the phone refused: noted, never a crash
+            ReceiveProblems.note(context, "receive-notice", e)
         }
     }
 }

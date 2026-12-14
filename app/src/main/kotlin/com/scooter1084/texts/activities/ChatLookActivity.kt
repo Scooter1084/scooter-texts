@@ -34,17 +34,23 @@ import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.extensions.getConversations
+import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.renameConversation
 import com.scooter1084.texts.extensions.shortcutHelper
 import com.scooter1084.texts.helpers.ChatLook
+import com.scooter1084.texts.helpers.Nicknames
 import com.scooter1084.texts.helpers.NotificationLook
 import com.scooter1084.texts.helpers.NotificationLooks
+import com.scooter1084.texts.helpers.PersonSounds
 import com.scooter1084.texts.helpers.PillSheet
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.SavedChatLook
 import com.scooter1084.texts.helpers.THREAD_ID
+import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.models.Conversation
+import com.scooter1084.texts.watch.WatchLink
 
 /**
  * Where the look of a chat is changed: one-tap themes, bubble colours and shape, background, text,
@@ -266,7 +272,7 @@ class ChatLookActivity : SimpleActivity() {
         val text = ui.card(holder, getString(R.string.chat_look_text))
         ui.row(text, getString(R.string.chat_text_size))
         val scale = shown.textScale ?: ChatLook.DEFAULT_TEXT_SCALE
-        ui.choices(text, TEXT_SIZES.map { getString(it.first) }, TEXT_SIZES.indexOfFirst { it.second == scale }) {
+        ui.choices(text, TEXT_SIZES.map { getString(it.first) }, TEXT_SIZES.indices.minByOrNull { kotlin.math.abs(TEXT_SIZES[it].second - scale) } ?: 1) {
             save(ownLook.copy(textScale = TEXT_SIZES[it].second))
         }
         ui.row(text, getString(R.string.chat_font_title))
@@ -278,7 +284,14 @@ class ChatLookActivity : SimpleActivity() {
         val chat = conversation
         if (!isForAllChats && chat != null) {
             val thisChat = ui.card(holder, getString(R.string.chat_look_this_chat))
-            ui.row(thisChat, getString(R.string.chat_nickname_title), value = chat.title) { renameChat(chat) }
+            if (!chat.isGroupConversation && chat.phoneNumber.isNotBlank()) {
+                // the same nickname as More… › Give a nickname, so notifications use it too
+                ui.row(thisChat, getString(R.string.chat_nickname_title), value = chat.title) {
+                    personSheets.askNickname(chat.phoneNumber, suggested = chat.title.takeIf { chat.usesCustomTitle })
+                }
+            } else {
+                ui.row(thisChat, getString(R.string.conversation_name), value = chat.title) { renameChat(chat) }
+            }
             ui.row(thisChat, getString(R.string.chat_picture), getString(R.string.chat_picture_detail)) { choosePicture(PICTURE_CHAT) }
             if (own.chatPhoto != null) {
                 ui.row(thisChat, getString(R.string.remove_chat_picture)) { save(ownLook.copy(chatPhoto = null)) }
@@ -347,6 +360,12 @@ class ChatLookActivity : SimpleActivity() {
         val own = ownNotificationLook
         val shown = notificationLooks.resolve(threadId)
         val card = ui.card(holder, getString(R.string.chat_look_notifications))
+        if (!isForAllChats) {
+            // the same sheet as More… › Sound and buzz for this chat
+            ui.row(card, getString(R.string.chat_sound), value = PersonSounds(applicationContext).soundName(threadId)) {
+                personSheets.pickSound { buildRows() }
+            }
+        }
 
         val iconNames = linkedMapOf(
             NotificationLook.ICON_APP to R.string.icon_app,
@@ -429,9 +448,13 @@ class ChatLookActivity : SimpleActivity() {
         ui.toggle(card, getString(R.string.photos_in_notifications_title), null, previews, on, off) {
             ownNotificationLook = ownNotificationLook.copy(photoPreviews = it)
         }
-        val hidden = shown.hideOnLockScreen == true
-        ui.toggle(card, getString(R.string.hide_on_lock_screen_title), getString(R.string.hide_on_lock_screen_detail), hidden, on, off) {
-            ownNotificationLook = ownNotificationLook.copy(hideOnLockScreen = it)
+        // for all chats this is Settings › Notifications › "On pop-ups and the lock screen, show"; it only
+        // stays here for all chats if it was switched on before, so it can be switched off again
+        if (!isForAllChats || own.hideOnLockScreen == true) {
+            val hidden = shown.hideOnLockScreen == true
+            ui.toggle(card, getString(R.string.hide_on_lock_screen_title), getString(R.string.hide_on_lock_screen_detail), hidden, on, off) {
+                ownNotificationLook = ownNotificationLook.copy(hideOnLockScreen = it)
+            }
         }
 
         if (!own.isEmpty()) {
@@ -517,6 +540,44 @@ class ChatLookActivity : SimpleActivity() {
     }
 
     // ------------------------------------------------------------------ nickname, saved looks, copying
+
+    /** The nickname and sound sheets of the chat's More… menu, so both places change the same thing. */
+    private val personSheets by lazy {
+        ChatPersonSheets(this, threadId = { threadId }, chatTitle = { conversation?.title.orEmpty() }) { number, name ->
+            saveNickname(number, name)
+        }
+    }
+
+    // the sound picker answers here, as it does on the chat screen
+    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        super.onActivityResult(requestCode, resultCode, resultData)
+        if (requestCode == ChatPersonSheets.PICK_SOUND_REQUEST && resultCode == RESULT_OK) {
+            personSheets.onSoundPicked(resultData)
+            buildRows()
+        }
+    }
+
+    /** Saves a one-person chat's nickname, the name its notifications use too. */
+    private fun saveNickname(number: String, name: String?) {
+        Nicknames(applicationContext).set(number, name)
+        ensureBackgroundThread {
+            // the nickname now names the chat everywhere, also over a name typed here in an older version
+            getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it, cachedConv = null) }
+            val renamed = conversationsDB.getConversationWithThreadId(threadId)
+            try {
+                shortcutHelper.createOrUpdateShortcut(threadId)
+            } catch (_: Exception) {
+                // the next text from this chat makes the shortcut again
+            }
+            refreshConversations()
+            WatchLink.unreadChanged(applicationContext)
+            runOnUiThread {
+                if (renamed != null) conversation = renamed
+                if (!isDestroyed) buildRows()
+            }
+        }
+        toast(if (name.isNullOrBlank()) R.string.nickname_removed else R.string.nickname_saved)
+    }
 
     private fun renameChat(chat: Conversation) {
         RenameConversationDialog(this, chat) { title ->

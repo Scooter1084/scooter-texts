@@ -48,7 +48,7 @@ import org.fossify.commons.extensions.shareTextIntent
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.usableScreenSize
 import org.fossify.commons.helpers.FontHelper
-import org.fossify.commons.helpers.SimpleContactsHelper
+import com.scooter1084.texts.helpers.MessagingCache
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.R
@@ -79,7 +79,8 @@ import com.scooter1084.texts.extensions.isVCardMimeType
 import com.scooter1084.texts.extensions.isVideoMimeType
 import com.scooter1084.texts.extensions.launchViewIntent
 import com.scooter1084.texts.extensions.startContactDetailsIntent
-import com.scooter1084.texts.extensions.subscriptionManagerCompat
+import com.scooter1084.texts.extensions.knownActiveSims
+import com.scooter1084.texts.extensions.readActiveSims
 import com.scooter1084.texts.helpers.EXTRA_VCARD_URI
 import com.scooter1084.texts.helpers.ResolvedChatLook
 import com.scooter1084.texts.helpers.VerificationCodes
@@ -136,8 +137,8 @@ class ThreadAdapter(
     private var shownBadgeVersion = 0
     private var fontSize = look.textSizePx
 
-    @SuppressLint("MissingPermission")
-    private val hasMultipleSIMCards = (activity.subscriptionManagerCompat().activeSubscriptionInfoList?.size ?: 0) > 1
+    // the SIMs the chat screen already read (off the screen's thread); asked of the phone here only if it hasn't yet
+    private var hasMultipleSIMCards = (knownActiveSims() ?: activity.readActiveSims()).size > 1
     private val maxChatBubbleWidth = (activity.usableScreenSize.x * 0.8f).toInt()
 
     companion object {
@@ -161,6 +162,15 @@ class ThreadAdapter(
         look = newLook
         showChatPhotoOnBubbles = useChatPhoto
         fontSize = newLook.textSizePx
+        notifyDataSetChanged()
+    }
+
+    /** The SIM number beside each date shows only with more than one SIM; redrawn when that changed. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateSimCount(simCount: Int) {
+        val multiple = simCount > 1
+        if (multiple == hasMultipleSIMCards) return
+        hasMultipleSIMCards = multiple
         notifyDataSetChanged()
     }
 
@@ -569,7 +579,8 @@ class ThreadAdapter(
             }
 
             if (!activity.isFinishing && !activity.isDestroyed) {
-                val contactLetterIcon = SimpleContactsHelper(activity).getContactLetterIcon(message.senderName)
+                // made once per name, not on every bubble shown
+                val contactLetterIcon = MessagingCache.letterIcon(activity, message.senderName)
                 val placeholder = contactLetterIcon.toDrawable(activity.resources)
 
                 val options = RequestOptions()

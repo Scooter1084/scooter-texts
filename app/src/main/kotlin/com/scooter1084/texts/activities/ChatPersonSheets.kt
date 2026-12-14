@@ -31,12 +31,15 @@ class ChatPersonSheets(
 ) {
     private val sounds by lazy { PersonSounds(activity.applicationContext) }
 
-    /** Asks for a nickname for [number]; an existing one can also be removed. */
-    fun askNickname(number: String) {
+    /**
+     * Asks for a nickname for [number]; an existing one can also be removed. With no nickname yet, the box
+     * starts with [suggested] (a name the chat was given before), if there is one.
+     */
+    fun askNickname(number: String, suggested: String? = null) {
         val current = Nicknames(activity.applicationContext).get(number)
         val density = activity.resources.displayMetrics.density
         val field = EditText(activity).apply {
-            setText(current.orEmpty())
+            setText(current ?: suggested.orEmpty())
             setSelection(text.length)
             hint = activity.getString(R.string.nickname_hint)
             // typed letters in the normal text colour, the hint lighter, so it's clear what was typed
@@ -61,8 +64,8 @@ class ChatPersonSheets(
         }
     }
 
-    /** This chat's own notification sound and buzz. */
-    fun pickSound() {
+    /** This chat's own notification sound and buzz. [onChanged] is told when the buzz or "back to normal" is picked here. */
+    fun pickSound(onChanged: () -> Unit = {}) {
         val thread = threadId()
         val hasOwn = sounds.hasOwn(thread)
         PillSheet.show(activity) { box, ui, close ->
@@ -94,12 +97,14 @@ class ChatPersonSheets(
                 close()
                 sounds.setBuzz(thread, PersonSounds.BUZZES[index], chatTitle())
                 activity.toast(activity.getString(R.string.buzz_set, names[index]))
+                onChanged()
             }
             if (hasOwn) {
                 ui.row(box, activity.getString(R.string.chat_sound_back_to_normal), arrow = false) {
                     close()
                     sounds.clear(thread)
                     activity.toast(R.string.chat_sound_normal_again)
+                    onChanged()
                 }
             }
         }

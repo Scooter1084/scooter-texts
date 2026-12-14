@@ -269,6 +269,7 @@ class ConversationsAdapter(
         ensureBackgroundThread {
             conversationsMarkedAsRead.filter { conversation -> !conversation.read }.forEach {
                 activity.markThreadMessagesRead(it.threadId)
+                activity.notificationManager.cancel(it.threadId.hashCode())
             }
 
             refreshConversationsAndFinishActMode()

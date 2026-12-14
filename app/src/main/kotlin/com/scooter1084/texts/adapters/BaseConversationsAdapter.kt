@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
@@ -34,6 +35,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
+import com.scooter1084.texts.helpers.MessagingCache
 import com.scooter1084.texts.models.Conversation
 
 @Suppress("LeakingThis")
@@ -238,11 +240,12 @@ abstract class BaseConversationsAdapter(
             }
 
             setupBadgeCount(unreadCountBadge, isUnread, conversation.unreadCount)
-            // at group conversations we use an icon as the placeholder, not any letter
+            // at group conversations we use an icon as the placeholder, not any letter; the letter picture is
+            // made once per name, not on every row shown
             val placeholder = if (conversation.isGroupConversation) {
                 SimpleContactsHelper(activity).getColoredGroupIcon(conversation.title)
             } else {
-                null
+                BitmapDrawable(activity.resources, MessagingCache.letterIcon(activity, conversation.title))
             }
 
             // a picture chosen for this chat in Chat look wins over the contact photo
@@ -282,7 +285,7 @@ abstract class BaseConversationsAdapter(
 
     /**
      * Each chat is a rounded card with a little space around it, all in one soft tint of the app colour,
-     * so the list looks even whatever colours he picks. Chats with new texts are a little stronger, with an outline.
+     * so the list looks even whatever colours the user picks. Chats with new texts are a little stronger, with an outline.
      */
     @Suppress("UNUSED_PARAMETER")
     private fun cardBackground(shade: Int, isUnread: Boolean): RippleDrawable {

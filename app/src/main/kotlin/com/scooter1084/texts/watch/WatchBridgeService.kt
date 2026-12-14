@@ -22,6 +22,7 @@ import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.updateLastConversationMessage
+import com.scooter1084.texts.helpers.ChatSends
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
@@ -189,6 +190,12 @@ class WatchBridgeService : WearableListenerService() {
             } catch (_: SecurityException) {
                 // not allowed to look at the SIMs: the phone's usual SIM is used
             }
+        }
+        // a text of the user's still waiting its Undo time in that chat goes first, so they arrive in the order written
+        try {
+            val chat = if (threadId > 0) threadId else getThreadId(addresses.toSet())
+            if (chat > 0) ChatSends.waitingIn(this, chat)?.let { ChatSends.sendNow(this, it.id, onScreen = false) }
+        } catch (_: Throwable) {
         }
         try {
             sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), throwOnError = true)

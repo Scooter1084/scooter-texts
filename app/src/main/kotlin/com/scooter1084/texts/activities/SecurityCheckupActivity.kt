@@ -2,18 +2,22 @@ package com.scooter1084.texts.activities
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.LOCK_SCREEN_SENDER_MESSAGE
+import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.PillUi
 import java.util.concurrent.TimeUnit
 
@@ -79,7 +83,9 @@ class SecurityCheckupActivity : PillScreenActivity() {
             roles?.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS) == true &&
             roles.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) ||
             Telephony.Sms.getDefaultSmsPackage(this) == packageName
-        checks += Check(R.string.checkup_default_app, getString(R.string.checkup_default_app_detail), isDefault, if (isDefault) yes else no, null)
+        // not the texting app yet: tapping the line asks Android to make it so
+        val askToBeDefault: (() -> Unit)? = if (isDefault) null else ::askToBeTextingApp
+        checks += Check(R.string.checkup_default_app, getString(R.string.checkup_default_app_detail), isDefault, if (isDefault) yes else no, askToBeDefault)
 
         val phoneLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
         checks += Check(R.string.checkup_phone_lock, getString(R.string.checkup_phone_lock_detail), phoneLocked, if (phoneLocked) yes else no) {
@@ -89,13 +95,7 @@ class SecurityCheckupActivity : PillScreenActivity() {
         val noInternet = !requestsInternet()
         checks += Check(R.string.checkup_no_internet, getString(R.string.checkup_no_internet_detail), noInternet, if (noInternet) yes else no, null)
 
-        val lockScreenShowsText = config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE
-        checks += Check(
-            R.string.checkup_lock_screen,
-            getString(if (lockScreenShowsText) R.string.checkup_lock_screen_shows else R.string.checkup_lock_screen_hides),
-            if (lockScreenShowsText) null else true,
-            getString(if (lockScreenShowsText) R.string.checkup_shows_texts else R.string.checkup_hidden),
-        ) { openSettings(SettingsActivity.SECTION_NOTIFICATIONS) }
+        checks += lockScreenCheck()
 
         val backup = AutoBackup(applicationContext)
         val backupFresh = backup.isOn && !backup.lastFailed && System.currentTimeMillis() - backup.lastBackupAt < TimeUnit.DAYS.toMillis(BACKUP_FRESH_DAYS)
@@ -135,6 +135,55 @@ class SecurityCheckupActivity : PillScreenActivity() {
         return checks
     }
 
+    /**
+     * Whether texts' words can show on the lock screen. The app picks what its lock screen copy shows, but only
+     * the phone's own setting ("Hide content") makes Android use that copy, so both are looked at.
+     */
+    private fun lockScreenCheck(): Check {
+        val appHidesWords = config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE ||
+            NotificationLooks(applicationContext).defaultLook.hideOnLockScreen == true
+        // newer Android may not let apps read these: then we can only point to the setting
+        val phoneShowsNotifications = runCatching {
+            Settings.Secure.getInt(contentResolver, PHONE_LOCK_SCREEN_SHOWS, 1) != 0
+        }.getOrNull()
+        val phoneShowsWords = runCatching {
+            Settings.Secure.getInt(contentResolver, PHONE_LOCK_SCREEN_SHOWS_WORDS, 1) != 0
+        }.getOrNull()
+        val openPhone = { openPhoneNotificationSettings() }
+        val openApp = { openSettings(SettingsActivity.SECTION_NOTIFICATIONS) }
+        val hidden = getString(R.string.checkup_hidden)
+        val shows = getString(R.string.checkup_shows_texts)
+        return when {
+            phoneShowsNotifications == false ->
+                Check(R.string.checkup_lock_screen, getString(R.string.checkup_lock_screen_phone_none), true, hidden, openPhone)
+            !appHidesWords ->
+                Check(R.string.checkup_lock_screen, getString(R.string.checkup_lock_screen_shows), null, shows, openApp)
+            phoneShowsWords == false ->
+                Check(R.string.checkup_lock_screen, getString(R.string.checkup_lock_screen_hides), true, hidden, openApp)
+            phoneShowsWords == true ->
+                Check(R.string.checkup_lock_screen, getString(R.string.checkup_lock_screen_phone_shows), false, shows, openPhone)
+            else ->
+                Check(R.string.checkup_lock_screen, getString(R.string.checkup_lock_screen_phone_unknown), null, getString(R.string.checkup_check_phone), openPhone)
+        }
+    }
+
+    /** Asks Android to make this the texting app, as on the first start. */
+    private fun askToBeTextingApp() {
+        try {
+            val roles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) getSystemService(RoleManager::class.java) else null
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roles != null && roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                roles.createRequestRoleIntent(RoleManager.ROLE_SMS)
+            } else {
+                Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
+            }
+            askDefault.launch(intent)
+        } catch (_: Exception) {
+            openSystem(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        }
+    }
+
+    private val askDefault = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { build() }
+
     private fun requestsInternet(): Boolean = try {
         @Suppress("DEPRECATION")
         val info = packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
@@ -155,6 +204,10 @@ class SecurityCheckupActivity : PillScreenActivity() {
         private const val SUMMARY_SP = 22f
         private const val SUMMARY_PADDING_DP = 16
         private const val BACKUP_FRESH_DAYS = 8L
+
+        // Android's own lock screen settings (Samsung: Lock screen notifications, and Hide content)
+        private const val PHONE_LOCK_SCREEN_SHOWS = "lock_screen_show_notifications"
+        private const val PHONE_LOCK_SCREEN_SHOWS_WORDS = "lock_screen_allow_private_notifications"
     }
 
     /** Opens the Settings page that holds the setting, not the Settings start page. */

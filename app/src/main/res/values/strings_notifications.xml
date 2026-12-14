@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A reminder's pop-up banner and lock screen copy when "On pop-ups and the lock screen, show" is "Nothing" -->
+    <string name="reminder_private_title">Reminder</string>
+</resources>

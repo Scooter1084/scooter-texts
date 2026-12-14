@@ -158,8 +158,10 @@ class TopCards(
     }
 
     private fun favourites(chats: List<Conversation>) {
-        // pinned chats first, then the people you've texted most recently; one person each, no groups
-        val people = chats.filter { !it.isGroupConversation }.take(MAX_FAVOURITES)
+        // pinned chats first, then the people you've texted most recently; one person each, no groups.
+        // Besides pinned chats, only people with a name (a contact or a nickname), not bare numbers or shops' codes
+        val pinned = activity.config.pinnedConversations
+        val people = chats.filter { !it.isGroupConversation && (it.title != it.phoneNumber || it.threadId.toString() in pinned) }.take(MAX_FAVOURITES)
         if (people.isEmpty()) return
         val size = dp(PHOTO_DP)
         // right hand: #1 on the right, then leftwards; left hand: #1 on the left

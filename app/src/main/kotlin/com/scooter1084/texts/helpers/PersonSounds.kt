@@ -1,6 +1,5 @@
 package com.scooter1084.texts.helpers
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -75,8 +74,6 @@ class PersonSounds(private val context: Context) {
         // a locked or hidden chat's channel never shows its name in the phone's settings
         val shownName = if (ChatFlags(context).isLocked(threadId)) context.getString(R.string.hidden_chat_sender) else chatName
         val channel = NotificationChannel(id, context.getString(R.string.sound_channel_name, shownName), NotificationManager.IMPORTANCE_HIGH).apply {
-            // the lock screen shows only what Settings allows (see NotificationHelper.setLockScreenCopy)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             enableLights(true)
             setBypassDnd(false)
             when (val sound = soundFor(threadId)) {
@@ -96,30 +93,8 @@ class PersonSounds(private val context: Context) {
         prefs.edit().putString(KEY_CHANNEL + threadId, id).putInt(KEY_VERSION + threadId, version).apply()
     }
 
-    /** Each chat's own channel made before texts' channels were private on the lock screen: made again, the same. */
-    private fun makeOwnChannelsPrivate() {
-        val manager = context.notificationManager
-        prefs.all.keys.filter { it.startsWith(KEY_CHANNEL) }.forEach { key ->
-            val threadId = key.removePrefix(KEY_CHANNEL).toLongOrNull() ?: return@forEach
-            val oldId = prefs.getString(key, null) ?: return@forEach
-            val old = manager.getNotificationChannel(oldId) ?: return@forEach
-            if (old.lockscreenVisibility == Notification.VISIBILITY_PRIVATE) return@forEach
-            val version = prefs.getInt(KEY_VERSION + threadId, 0) + 1
-            val id = "person_${threadId}_$version"
-            manager.createNotificationChannel(privateCopy(old, id))
-            manager.deleteNotificationChannel(oldId)
-            prefs.edit().putString(key, id).putInt(KEY_VERSION + threadId, version).apply()
-        }
-    }
-
     companion object {
-        /** The normal channel for texts, and the start of the ones for another buzz. */
-        const val TEXTS_CHANNEL = "texts_private"
-        const val BUZZ_PREFIX = "texts_private_buzz_"
-        /** The channels before they were private on the lock screen (taken away once, see [makePrivateOnce]). */
-        private const val OLD_BUZZ_PREFIX = "texts_buzz_"
-
-        fun isTextsChannel(id: String) = id == TEXTS_CHANNEL || id.startsWith(BUZZ_PREFIX)
+        const val DEFAULT_PREFIX = "texts_buzz_"
 
         fun patternFor(buzz: Int): LongArray? = PATTERNS[buzz] ?: if (buzz == BUZZ_NONE) null else longArrayOf()
 
@@ -129,58 +104,16 @@ class PersonSounds(private val context: Context) {
          */
         fun defaultChannel(context: Context): String {
             val buzz = context.config.defaultBuzz
-            return if (buzz == BUZZ_NORMAL) TEXTS_CHANNEL else BUZZ_PREFIX + buzz
+            return if (buzz == BUZZ_NORMAL) NOTIFICATION_CHANNEL_ID else DEFAULT_PREFIX + buzz
         }
 
         /** After the normal buzz changes: removes the channels of the buzzes no longer used. */
         fun forgetOldDefaults(context: Context) {
             val keep = defaultChannel(context)
             val manager = context.notificationManager
-            manager.notificationChannels.filter { isTextsChannel(it.id) && it.id != keep }
+            manager.notificationChannels.filter { it.id.startsWith(DEFAULT_PREFIX) && it.id != keep }
                 .forEach { manager.deleteNotificationChannel(it.id) }
         }
-
-        /**
-         * Once, after the update: the texts' channels made before were left to the phone's own lock screen
-         * setting, which can show the whole text there. Android only takes "private on the lock screen" when a
-         * channel is first made, so each one is made again under a new name, keeping its sound, buzz and
-         * importance (the ones changed in the phone's settings too), and the old one goes.
-         */
-        fun makePrivateOnce(context: Context) {
-            val done = context.getSharedPreferences(PRIVATE_PREFS, Context.MODE_PRIVATE)
-            if (done.getBoolean(KEY_PRIVATE_DONE, false)) return
-            try {
-                val manager = context.notificationManager
-                val buzz = context.config.defaultBuzz
-                val oldId = if (buzz == BUZZ_NORMAL) NOTIFICATION_CHANNEL_ID else OLD_BUZZ_PREFIX + buzz
-                val newId = defaultChannel(context)
-                val old = manager.getNotificationChannel(oldId)
-                if (old != null && manager.getNotificationChannel(newId) == null) {
-                    manager.createNotificationChannel(privateCopy(old, newId))
-                }
-                manager.notificationChannels
-                    .filter { it.id == NOTIFICATION_CHANNEL_ID || it.id.startsWith(OLD_BUZZ_PREFIX) }
-                    .forEach { manager.deleteNotificationChannel(it.id) }
-                PersonSounds(context).makeOwnChannelsPrivate()
-                done.edit().putBoolean(KEY_PRIVATE_DONE, true).apply()
-            } catch (_: Exception) {
-                // tried again next time the app starts
-            }
-        }
-
-        private fun privateCopy(old: NotificationChannel, id: String) = NotificationChannel(id, old.name, old.importance).apply {
-            description = old.description
-            setSound(old.sound, old.audioAttributes)
-            enableLights(old.shouldShowLights())
-            lightColor = old.lightColor
-            enableVibration(old.shouldVibrate())
-            vibrationPattern = old.vibrationPattern
-            setShowBadge(old.canShowBadge())
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        }
-
-        private const val PRIVATE_PREFS = "text_channels"
-        private const val KEY_PRIVATE_DONE = "private_on_lock_screen"
 
         private const val PREFS = "person_sounds"
         private const val KEY_CHANNEL = "channel_"

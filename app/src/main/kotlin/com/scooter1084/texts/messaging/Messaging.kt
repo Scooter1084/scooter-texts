@@ -53,7 +53,8 @@ enum class SendOutcome { HANDED_OFF, BAD_NUMBER, FAILED }
 /**
  * The same sending as [sendMessageCompat] (the Send button's path), but it says how it went. With
  * [showErrors] false it shows no toasts (the texting-app link answers Household instead). With [throwOnError]
- * an SMS error is thrown after the toast, as before.
+ * an SMS error is thrown after the toast, as before, and so is a picture message that couldn't be handed over.
+ * A picture, group or long text that couldn't be handed over (or nobody to send to) is FAILED, never HANDED_OFF.
  */
 fun Context.sendMessageForOutcome(
     text: String,
@@ -64,6 +65,13 @@ fun Context.sendMessageForOutcome(
     showErrors: Boolean = true,
     throwOnError: Boolean = false,
 ): SendOutcome {
+    // nobody to send to (e.g. the chat's people hadn't loaded yet): nothing goes, and the caller keeps the words
+    if (addresses.none { it.isNotBlank() }) {
+        if (showErrors) toast(id = R.string.empty_destination_address, length = LENGTH_LONG)
+        if (throwOnError) throw SmsException(EMPTY_DESTINATION_ADDRESS)
+        return SendOutcome.FAILED
+    }
+
     var outcome = SendOutcome.HANDED_OFF
     val settings = getSendMessageSettings()
     if (subId != null) {
@@ -74,20 +82,22 @@ fun Context.sendMessageForOutcome(
     val isMms = attachments.isNotEmpty() || isLongMmsMessage(text, settings)
             || addresses.size > 1 && settings.group
     if (isMms) {
-        // we send all MMS attachments separately to reduces the chances of hitting provider MMS limit.
-        if (attachments.isNotEmpty()) {
-            val lastIndex = attachments.lastIndex
-            if (attachments.size > 1) {
-                for (i in 0 until lastIndex) {
-                    val attachment = attachments[i]
-                    messagingUtils.sendMmsMessage("", addresses, attachment, settings, messageId)
-                }
+        // Every photo and file is read first: if any can't be, nothing of the text is sent (not the words without it).
+        val media = attachments.map { messagingUtils.readMmsMedia(it, showErrors) }
+        val handedOff = when {
+            media.any { it == null } -> false
+            media.isEmpty() -> messagingUtils.sendMmsMessage(text, addresses, null, settings, messageId, showErrors)
+            // each attachment goes as its own picture message (fewer hit the carrier's size limit), the words with
+            // the last one; if one can't be handed over, the rest aren't tried
+            else -> media.withIndex().all { (index, part) ->
+                val words = if (index == media.lastIndex) text else ""
+                messagingUtils.sendMmsMessage(words, addresses, part, settings, messageId, showErrors)
             }
-
-            val lastAttachment = attachments[lastIndex]
-            messagingUtils.sendMmsMessage(text, addresses, lastAttachment, settings, messageId)
-        } else {
-            messagingUtils.sendMmsMessage(text, addresses, null, settings, messageId)
+        }
+        if (!handedOff) {
+            // reported, so the caller keeps the words (as a draft or back in the box) and says it wasn't sent
+            outcome = SendOutcome.FAILED
+            if (throwOnError) throw SmsException(ERROR_SENDING_MESSAGE)
         }
     } else {
         try {

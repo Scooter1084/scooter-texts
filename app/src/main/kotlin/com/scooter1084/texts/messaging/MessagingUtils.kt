@@ -153,48 +153,59 @@ class MessagingUtils(val context: Context) {
         return SmsMessage.createFromPdu(pdu, format)
     }
 
+    /**
+     * Reads one photo, video or file of a picture message whole, before anything is sent. Null when it can't be
+     * read: then nothing of that text may be sent (not the words without it).
+     */
+    fun readMmsMedia(attachment: Attachment, showErrors: Boolean = true): MmsMedia? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(attachment.getUri())?.use { it.readBytes() }
+            if (bytes == null) {
+                if (showErrors) context.toast(org.fossify.commons.R.string.unknown_error_occurred, Toast.LENGTH_LONG)
+                return null
+            }
+            val mimeType = if (attachment.mimetype.isPlainTextMimeType()) {
+                "application/txt"
+            } else {
+                attachment.mimetype
+            }
+            MmsMedia(bytes, mimeType, attachment.filename)
+        } catch (e: Throwable) {
+            if (showErrors) {
+                context.showErrorToast(e.localizedMessage ?: context.getString(org.fossify.commons.R.string.unknown_error_occurred))
+            }
+            null
+        }
+    }
+
+    /** Hands one picture message to the phone. False when it couldn't be handed over. */
     @Deprecated("TODO: Move/rewrite MMS code into the app.")
     fun sendMmsMessage(
         text: String,
         addresses: List<String>,
-        attachment: Attachment?,
+        media: MmsMedia?,
         settings: Settings,
-        messageId: Long? = null
-    ) {
-        val transaction = Transaction(context, settings)
-        val message = Message(text, addresses.toTypedArray())
-
-        if (attachment != null) {
-            try {
-                val uri = attachment.getUri()
-                context.contentResolver.openInputStream(uri)?.use {
-                    val bytes = it.readBytes()
-                    val mimeType = if (attachment.mimetype.isPlainTextMimeType()) {
-                        "application/txt"
-                    } else {
-                        attachment.mimetype
-                    }
-                    val name = attachment.filename
-                    message.addMedia(bytes, mimeType, name, name)
-                }
-            } catch (e: Exception) {
-                // the picture couldn't be read: send nothing, rather than the words without it
-                context.showErrorToast(e)
-                return
-            } catch (e: Error) {
-                context.showErrorToast(e.localizedMessage ?: context.getString(org.fossify.commons.R.string.unknown_error_occurred))
-                return
+        messageId: Long? = null,
+        showErrors: Boolean = true,
+    ): Boolean {
+        return try {
+            val transaction = Transaction(context, settings)
+            val message = Message(text, addresses.toTypedArray())
+            if (media != null) {
+                message.addMedia(media.bytes, media.mimeType, media.name, media.name)
             }
-        }
 
-        val mmsSentIntent = Intent(context, MmsSentReceiver::class.java)
-        mmsSentIntent.putExtra(MmsSentReceiver.EXTRA_ORIGINAL_RESENT_MESSAGE_ID, messageId)
-        transaction.setExplicitBroadcastForSentMms(mmsSentIntent)
+            val mmsSentIntent = Intent(context, MmsSentReceiver::class.java)
+            mmsSentIntent.putExtra(MmsSentReceiver.EXTRA_ORIGINAL_RESENT_MESSAGE_ID, messageId)
+            transaction.setExplicitBroadcastForSentMms(mmsSentIntent)
 
-        try {
             transaction.sendNewMessage(message)
-        } catch (e: Exception) {
-            context.showErrorToast(e)
+            true
+        } catch (e: Throwable) {
+            if (showErrors) {
+                context.showErrorToast(e.localizedMessage ?: context.getString(org.fossify.commons.R.string.unknown_error_occurred))
+            }
+            false
         }
     }
 
@@ -208,3 +219,6 @@ class MessagingUtils(val context: Context) {
         const val ADDRESS_SEPARATOR = "|"
     }
 }
+
+/** One photo, video or file of a picture message, read whole before anything is sent. */
+class MmsMedia(val bytes: ByteArray, val mimeType: String, val name: String)

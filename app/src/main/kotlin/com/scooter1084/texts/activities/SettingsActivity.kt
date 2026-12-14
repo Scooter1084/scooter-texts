@@ -1,13 +1,16 @@
 package com.scooter1084.texts.activities
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.AppCompatEditText
 import org.fossify.commons.activities.ManageBlockedNumbersActivity
-import org.fossify.commons.dialogs.ChangeDateTimeFormatDialog
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.SecurityDialog
 import org.fossify.commons.extensions.getAlertDialogBuilder
@@ -16,6 +19,14 @@ import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.showKeyboard
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.DATE_FORMAT_EIGHT
+import org.fossify.commons.helpers.DATE_FORMAT_FIVE
+import org.fossify.commons.helpers.DATE_FORMAT_FOUR
+import org.fossify.commons.helpers.DATE_FORMAT_ONE
+import org.fossify.commons.helpers.DATE_FORMAT_SEVEN
+import org.fossify.commons.helpers.DATE_FORMAT_SIX
+import org.fossify.commons.helpers.DATE_FORMAT_THREE
+import org.fossify.commons.helpers.DATE_FORMAT_TWO
 import org.fossify.commons.helpers.FONT_SIZE_EXTRA_LARGE
 import org.fossify.commons.helpers.FONT_SIZE_LARGE
 import org.fossify.commons.helpers.FONT_SIZE_MEDIUM
@@ -52,6 +63,7 @@ import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.showScooterWhatsNew
+import java.util.Calendar
 import java.util.Locale
 
 /**
@@ -178,8 +190,25 @@ class SettingsActivity : SimpleActivity() {
                     config.fontSize = sizes[it]
                     build()
                 }
-                ui.row(card, getString(R.string.date_time_format)) {
-                    ChangeDateTimeFormatDialog(this) { refreshConversations() }
+                // each pill shows the same sample day and time the way it would look
+                val sample = Calendar.getInstance().apply {
+                    set(Calendar.MONTH, Calendar.FEBRUARY)
+                    set(Calendar.DAY_OF_MONTH, SAMPLE_DAY)
+                    set(Calendar.HOUR_OF_DAY, SAMPLE_HOUR)
+                    set(Calendar.MINUTE, SAMPLE_MINUTE)
+                }
+                ui.caption(card, getString(R.string.dates_look_like))
+                ui.choices(card, DATE_CHOICES.map { DateFormat.format(it, sample).toString() }, DATE_CHOICES.indexOf(config.dateFormat)) {
+                    config.dateFormat = DATE_CHOICES[it]
+                    refreshConversations()
+                    build()
+                }
+                ui.caption(card, getString(R.string.times_look_like))
+                val clocks = listOf(TIME_12_HOUR, TIME_24_HOUR).map { DateFormat.format(it, sample).toString() }
+                ui.choices(card, clocks, if (config.use24HourFormat) 1 else 0) {
+                    config.use24HourFormat = it == 1
+                    refreshConversations()
+                    build()
                 }
                 if (isTiramisuPlus()) {
                     ui.row(card, getString(org.fossify.commons.R.string.language), value = Locale.getDefault().displayLanguage) {
@@ -195,7 +224,9 @@ class SettingsActivity : SimpleActivity() {
                     config.undoSendSeconds = UNDO_SEND_CHOICES[it]
                     build()
                 }
-                ui.row(card, getString(R.string.quick_reactions_title), getString(R.string.quick_reactions_detail), value = config.quickReactions) {
+                // the emoji go on their own line under the label, so a long set is never cut off
+                val reactions = listOf(getString(R.string.quick_reactions_detail), config.quickReactions).filter { it.isNotBlank() }
+                ui.row(card, getString(R.string.quick_reactions_title), reactions.joinToString("\n")) {
                     askQuickReactions()
                 }
                 onOff(card, R.string.send_on_enter_short, null, config.sendOnEnter) { config.sendOnEnter = it }
@@ -235,7 +266,11 @@ class SettingsActivity : SimpleActivity() {
                     config.lockScreenVisibilitySetting = lockChoices[it]
                     build()
                 }
-                if (config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) ui.note(card, getString(R.string.lock_screen_show_note))
+                if (config.lockScreenVisibilitySetting != LOCK_SCREEN_SENDER_MESSAGE) {
+                    // the app can't hide words on the lock screen by itself: the phone's own setting decides
+                    ui.note(card, getString(R.string.lock_screen_show_note))
+                    ui.button(card, getString(R.string.open_phone_notification_settings)) { openPhoneNotificationSettings() }
+                }
                 onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
             }
 
@@ -297,9 +332,6 @@ class SettingsActivity : SimpleActivity() {
                     config.keepConversationsArchived = it
                 }
                 onOff(card, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
-                ui.row(card, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
-                    startActivity(Intent(this, CleanUpActivity::class.java))
-                }
                 if (config.useRecycleBin) {
                     val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
                     ui.row(card, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }
@@ -324,6 +356,10 @@ class SettingsActivity : SimpleActivity() {
                 ) { startActivity(Intent(this, AutoBackupActivity::class.java)) }
                 ui.row(card, getString(R.string.storage_saver), getString(R.string.storage_saver_detail)) {
                     startActivity(Intent(this, StorageSaverActivity::class.java))
+                }
+                // beside Storage saver: both make room by clearing out old things
+                ui.row(card, getString(R.string.clean_up_title), getString(R.string.clean_up_row_detail), getString(if (config.cleanUpOld) R.string.setting_on else R.string.setting_off)) {
+                    startActivity(Intent(this, CleanUpActivity::class.java))
                 }
             }
 
@@ -479,3 +515,31 @@ class SettingsActivity : SimpleActivity() {
 }
 
 private val UNDO_SEND_CHOICES = listOf(0, 3, 5, 10)
+
+// American ways first; the sample day is February 15, so it's clear which number is the day
+private val DATE_CHOICES = listOf(
+    DATE_FORMAT_THREE, DATE_FORMAT_SIX, DATE_FORMAT_SEVEN, DATE_FORMAT_FOUR,
+    DATE_FORMAT_TWO, DATE_FORMAT_ONE, DATE_FORMAT_FIVE, DATE_FORMAT_EIGHT,
+)
+private const val SAMPLE_DAY = 15
+private const val SAMPLE_HOUR = 13
+private const val SAMPLE_MINUTE = 30
+private const val TIME_12_HOUR = "h:mm a"
+private const val TIME_24_HOUR = "HH:mm"
+private const val PHONE_NOTIFICATION_SETTINGS = "android.settings.NOTIFICATION_SETTINGS"
+
+/**
+ * Opens the phone's own notification settings. Only there can the lock screen be told to hide what
+ * texts say ("Hide content" on Samsung); the app can't do that by itself.
+ */
+fun Activity.openPhoneNotificationSettings() {
+    try {
+        startActivity(Intent(PHONE_NOTIFICATION_SETTINGS))
+    } catch (_: Exception) {
+        try {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            toast(org.fossify.commons.R.string.no_app_found)
+        }
+    }
+}

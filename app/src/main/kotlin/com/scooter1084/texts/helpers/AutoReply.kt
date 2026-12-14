@@ -112,9 +112,13 @@ class AutoReply(private val context: Context) {
      */
     fun replyIfNeeded(address: String, threadId: Long, subscriptionId: Int?): Boolean {
         val now = System.currentTimeMillis()
-        if (!shouldReplyTo(address, now)) return false
-        // remember first: if sending fails half-way, a second attempt must not text them twice
-        prefs.edit().putString(KEY_LAST + digits(address), dayKey(now)).apply()
+        // checked and remembered in one step (and written down at once): two texts from them arriving together
+        // can't both get a reply. Remembered first: if sending fails half-way, a second attempt must not text
+        // them twice.
+        synchronized(REPLY_LOCK) {
+            if (!shouldReplyTo(address, now)) return false
+            prefs.edit().putString(KEY_LAST + digits(address), dayKey(now)).commit()
+        }
         return try {
             context.sendMessageCompat(message, listOf(address), subscriptionId?.takeIf { it >= 0 }, emptyList())
             context.getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let {
@@ -158,6 +162,9 @@ class AutoReply(private val context: Context) {
         private const val MILLIS_IN_DAY = 24 * 60 * 60 * 1000L
         private const val MIN_PHONE_DIGITS = 7
         private const val COMPARE_DIGITS = 10
+
+        /** One reply decision at a time, for the whole app. */
+        private val REPLY_LOCK = Any()
 
         /** True when [minute] (after midnight) falls in the daily hours; an end before the start means overnight. */
         fun isWithinHours(minute: Int, start: Int, end: Int): Boolean =

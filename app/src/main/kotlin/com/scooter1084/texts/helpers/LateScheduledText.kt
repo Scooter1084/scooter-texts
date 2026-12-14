@@ -28,39 +28,48 @@ object LateScheduledText {
 
     fun isTooLate(dueMillis: Long, now: Long) = now - dueMillis > LATE_LIMIT_MILLIS
 
-    fun tell(context: Context, message: Message) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val told = prefs.getStringSet(KEY_TOLD, emptySet()).orEmpty()
-        val key = message.id.toString()
-        if (key in told) return
-        prefs.edit().putStringSet(KEY_TOLD, told + key).apply()
+    fun tell(context: Context, message: Message) =
+        show(context, message, message.id.toString(), R.string.late_scheduled_title, R.string.late_scheduled_body)
 
-        val manager = context.notificationManager
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.late_scheduled_channel),
-            NotificationManager.IMPORTANCE_HIGH
-        )
-        manager.createNotificationChannel(channel)
+    /**
+     * The app stopped part-way through sending it: it may or may not have gone, so it isn't sent again by itself.
+     * It stays in the chat as a scheduled text, and a notification asks the user to check the chat, once.
+     */
+    fun tellMaybeSent(context: Context, message: Message) =
+        show(context, message, "maybe_${message.id}", R.string.scheduled_check_title, R.string.scheduled_check_body)
 
-        val who = message.participants.joinToString { it.name.ifEmpty { it.phoneNumbers.firstOrNull()?.normalizedNumber.orEmpty() } }
-        val id = NOTIFICATION_BASE + (message.id % NOTIFICATION_SPREAD).toInt().let { if (it < 0) -it else it }
-        val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, message.threadId)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val body = context.getString(R.string.late_scheduled_body)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_messenger)
-            .setColor(context.getProperPrimaryColor())
-            .setContentTitle(context.getString(R.string.late_scheduled_title, who))
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(PendingIntent.getActivity(context, id, open, flags))
-            .setAutoCancel(true)
-            .build()
+    private fun show(context: Context, message: Message, key: String, title: Int, text: Int) {
         try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val told = prefs.getStringSet(KEY_TOLD, emptySet()).orEmpty()
+            if (key in told) return
+            prefs.edit().putStringSet(KEY_TOLD, told + key).apply()
+
+            val manager = context.notificationManager
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.late_scheduled_channel),
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            manager.createNotificationChannel(channel)
+
+            val who = message.participants.joinToString { it.name.ifEmpty { it.phoneNumbers.firstOrNull()?.normalizedNumber.orEmpty() } }
+            val id = NOTIFICATION_BASE + (message.id % NOTIFICATION_SPREAD).toInt().let { if (it < 0) -it else it }
+            val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, message.threadId)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val body = context.getString(text)
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_messenger)
+                .setColor(context.getProperPrimaryColor())
+                .setContentTitle(context.getString(title, who))
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(PendingIntent.getActivity(context, id, open, flags))
+                .setAutoCancel(true)
+                .build()
             manager.notify(id, notification)
-        } catch (_: SecurityException) {
-            // notifications are switched off for the app
+        } catch (_: Throwable) {
+            // notifications are switched off for the app: the text is still in the chat
         }
     }
 }
