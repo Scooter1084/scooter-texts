@@ -170,6 +170,7 @@ import com.scooter1084.texts.extensions.markMessageRead
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.markThreadMessagesUnread
 import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.moveMessageToRecycleBin
 import com.scooter1084.texts.extensions.onScroll
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
