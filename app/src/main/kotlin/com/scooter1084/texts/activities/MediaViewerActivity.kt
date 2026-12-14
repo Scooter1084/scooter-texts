@@ -97,6 +97,8 @@ class MediaViewerActivity : SimpleActivity() {
             }
         })
 
+        // the picture tapped shows straight away; the chat's other pictures join once they are found
+        show(emptyList(), start)
         ensureBackgroundThread {
             val found = try {
                 getMessages(threadId, includeScheduledMessages = false, limit = MESSAGE_LIMIT)
@@ -107,8 +109,22 @@ class MediaViewerActivity : SimpleActivity() {
             } catch (_: Exception) {
                 emptyList()
             }
-            runOnUiThread { show(found, start) }
+            runOnUiThread { addTheOthers(found, start) }
         }
+    }
+
+    /** The chat's other pictures arrived: they become a swipe away, keeping the tapped one on screen. */
+    private fun addTheOthers(found: List<Item>, start: String?) {
+        if (isDestroyed || isFinishing || found.isEmpty()) return
+        // a video already playing is left alone
+        if (playing != null) return
+        val index = found.indexOfFirst { it.uri.toString() == start }
+        if (index < 0) return
+        items = found
+        shownIndex = index
+        list.adapter?.notifyDataSetChanged()
+        list.scrollToPosition(index)
+        list.post { showCounter() }
     }
 
     private fun show(found: List<Item>, start: String?) {
@@ -188,7 +204,8 @@ class MediaViewerActivity : SimpleActivity() {
             val item = items[position]
             val picture = ZoomImageView(page.context)
             page.addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            Glide.with(this@MediaViewerActivity).load(item.uri).fitCenter().into(picture)
+            // sharp enough to zoom in on, without loading a huge photo at full size
+            Glide.with(this@MediaViewerActivity).load(item.uri).override(VIEW_MAX_PX).fitCenter().into(picture)
             picture.contentDescription = getString(if (item.isVideo) R.string.media_video else R.string.media_picture)
             if (item.isVideo) {
                 picture.zoomable = false
@@ -230,6 +247,7 @@ class MediaViewerActivity : SimpleActivity() {
         private const val EXTRA_MIME = "mime"
         private const val EXTRA_NAME = "name"
         private const val MESSAGE_LIMIT = 5000
+        private const val VIEW_MAX_PX = 2560
         private const val COUNTER_SP = 16f
         private const val PILL_SP = 15f
         private const val PLAY_SP = 64f
