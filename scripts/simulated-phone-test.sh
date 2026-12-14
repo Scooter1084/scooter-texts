@@ -271,7 +271,15 @@ message_box_text() {
     grep -o "<node [^>]*$PKG:id/thread_type_message[^>]*>" "$OUT/current.xml" | head -1 | sed -n 's/.* text="\([^"]*\)".*/\1/p'
 }
 
-app_is_alive() { adb shell pidof "$PKG" > /dev/null 2>&1; }
+# asked up to three times: one adb hiccup is not the app having stopped
+app_is_alive() {
+    local i
+    for i in 1 2 3; do
+        if adb shell pidof "$PKG" > /dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
 
 # The phone's log says "ANR in <package>" when an app stops responding.
 check_no_freeze_or_crash() {
@@ -736,6 +744,8 @@ if wait_for_notification "Notify one" 45; then pass "a new text raises a notific
 ICON_BEFORE=$(notification_icon)
 
 # Swiping a notification away must leave the text unread.
+# (after the pop-up banner's 2 seconds, when the app quietly re-posts it: a swipe right then can be undone)
+sleep 3
 open_shade
 if wait_for "Notify one" 10; then
     POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""

@@ -715,12 +715,16 @@ open class ThreadActivity : SimpleActivity() {
         val thread = threadId
         val app = applicationContext
         DraftFiles.later {
+            val wordsBefore = app.getSmsDraft(thread)
+            val filesBefore = thread in DraftFiles.threads(app)
             if (draftMessage.isNotEmpty()) {
                 app.saveSmsDraft(draftMessage, thread)
             } else {
                 app.deleteSmsDraft(thread)
             }
             DraftFiles.save(app, thread, files)
+            // the chat list may already be showing (going back is quicker than this): it shows Draft once written
+            if (wordsBefore != draftMessage || filesBefore != files.isNotEmpty()) refreshConversations()
         }
     }
 
