@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The line in a chat above the texts that came while you were away -->
+    <!-- under a picture in a notification, when the same text had more pictures or videos -->
+    <plurals name="notification_more_media">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <!-- a notification for a text with no words: what came -->
+    <string name="notification_voice_words">🎤 Voice note</string>
+    <string name="notification_contact_words">👤 Contact</string>
+    <string name="notification_file_words">📎 Attachment</string>
     <plurals name="new_texts_line">
         <item quantity="one">%d new text</item>
         <item quantity="other">%d new texts</item>

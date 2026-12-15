@@ -43,6 +43,20 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** How big the notification's copy of a received picture is, at most, on its longest side. */
 private const val NOTIFICATION_PICTURE_PX = 1080
 
+/** What a notification says for a text with no words, by the kind of thing that came ([mimetype]). */
+private fun standInWords(context: Context, mimetype: String?): String {
+    val type = mimetype.orEmpty().lowercase()
+    return context.getString(
+        when {
+            type.startsWith("image/") -> R.string.picture_text_words
+            type.startsWith("video/") -> R.string.video_text_words
+            type.startsWith("audio/") -> R.string.notification_voice_words
+            type.contains("vcard") -> R.string.notification_contact_words
+            else -> R.string.notification_file_words
+        }
+    )
+}
+
 class MmsReceiver : MmsReceivedReceiver() {
 
     // Never "blocked" here: the picture-text library throws a blocked text away before it is stored. A blocked
@@ -213,10 +227,11 @@ class MmsReceiver : MmsReceivedReceiver() {
         }
         // the first picture (or a still from the first video), screen-sized and uncut, so the notification
         // can show it small and, opened up, big (and the watch too). Glide takes the still from a video.
+        val media = mms.attachment?.attachments.orEmpty().filter {
+            it.mimetype.startsWith("image/") || it.mimetype.startsWith("video/")
+        }
         try {
-            val shown = mms.attachment?.attachments?.firstOrNull {
-                it.mimetype.startsWith("image/") || it.mimetype.startsWith("video/")
-            }
+            val shown = media.firstOrNull()
             if (shown != null) {
                 val big = Glide.with(context)
                     .asBitmap()
@@ -225,10 +240,20 @@ class MmsReceiver : MmsReceivedReceiver() {
                     .into(NOTIFICATION_PICTURE_PX, NOTIFICATION_PICTURE_PX)
                     .get()
                 com.scooter1084.texts.helpers.NotificationPictures.save(
-                    context, mms.id, big, isVideo = shown.mimetype.startsWith("video/")
+                    context, mms.id, big, isVideo = shown.mimetype.startsWith("video/"), more = media.size - 1
                 )
             }
         } catch (_: Exception) {
+        }
+
+        // a text with no words and no picture to show (a voice note, a contact, a file, or a picture that couldn't
+        // be copied): the notification says what came, never an empty line
+        val notifyBody = mms.body.ifBlank {
+            if (com.scooter1084.texts.helpers.NotificationPictures.find(context, mms.id) != null) {
+                ""
+            } else {
+                standInWords(context, mms.attachment?.attachments?.firstOrNull()?.mimetype)
+            }
         }
 
         // a group text's notification names the group (its own name, or everyone's first names)
@@ -241,7 +266,7 @@ class MmsReceiver : MmsReceivedReceiver() {
             isMms = true,
             address = address,
             senderName = senderName,
-            body = mms.body,
+            body = notifyBody,
             threadId = threadId,
             bitmap = glideBitmap,
             groupLabel = groupLabel,

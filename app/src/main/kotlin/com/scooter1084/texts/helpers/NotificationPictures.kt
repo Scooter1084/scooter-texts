@@ -26,8 +26,14 @@ object NotificationPictures {
     /** An empty file next to the picture, saying it is a still from a video. */
     private fun videoMark(context: Context, messageId: Long) = File(folder(context), "$messageId.video")
 
-    /** Saves [picture] for the text [messageId], and clears out ones from earlier days. */
-    fun save(context: Context, messageId: Long, picture: Bitmap, isVideo: Boolean = false) {
+    /** How many more pictures or videos came in the same text, after the one saved. */
+    private fun moreMark(context: Context, messageId: Long) = File(folder(context), "$messageId.more")
+
+    /**
+     * Saves [picture] for the text [messageId], and clears out ones from earlier days. [more]: how many other
+     * pictures or videos came in the same text.
+     */
+    fun save(context: Context, messageId: Long, picture: Bitmap, isVideo: Boolean = false, more: Int = 0) {
         try {
             val dir = folder(context)
             dir.mkdirs()
@@ -35,9 +41,17 @@ object NotificationPictures {
             dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
             file(context, messageId).outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
             if (isVideo) videoMark(context, messageId).createNewFile()
+            if (more > 0) moreMark(context, messageId).writeText(more.toString())
         } catch (_: Exception) {
             // no copy just means the notification shows the person's picture, as before
         }
+    }
+
+    /** How many other pictures or videos came in the text [messageId] (0 when just the one). */
+    fun moreCount(context: Context, messageId: Long): Int = try {
+        moreMark(context, messageId).takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
+    } catch (_: Exception) {
+        0
     }
 
     /** True when the saved picture for [messageId] is a still from a video. */

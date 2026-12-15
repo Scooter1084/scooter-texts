@@ -829,7 +829,17 @@ fi
 # Replying from the pull-down, with a text long enough to be split into parts.
 LONG_REPLY="Shade%sreply%sthat%sis%slong%senough%sto%sneed%smore%sthan%sone%spart%sso%sthe%ssplitting%sand%sjoining%sof%slong%stexts%sis%stested%sas%swell%sas%sthe%sreply%sbutton%sitself%sone%stwo%sthree%sfour%sfive%ssix%sseven"
 adb emu sms send "$FRIEND" "Notify two" || true
-wait_for_notification "Notify two" 45 || true
+if wait_for_notification "Notify two" 45; then
+    # just the newest text: the chat's earlier one ("Notify one", still unread) is not repeated in it
+    NOTIFY_RECORD=$(awk 'BEGIN { RS = "NotificationRecord\\(" } index($0, "Notify two") { print; exit }' "$OUT/notifications.txt")
+    if [ -z "$NOTIFY_RECORD" ]; then
+        echo "note: the second text's notification could not be read apart from the others" >> "$OUT/results.txt"
+    elif printf '%s' "$NOTIFY_RECORD" | grep -q -F "Notify one"; then
+        fail "a new text's notification still shows the chat's earlier text"
+    else
+        pass "a new text's notification shows just that text, not the earlier ones"
+    fi
+fi
 open_shade
 if wait_for 'text="Reply"' 10 && tap 'text="Reply"'; then
     sleep 2

@@ -9,6 +9,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -57,7 +62,8 @@ class NotificationHelper(private val context: Context) {
     ) {
         // "On pop-ups and the lock screen, show": with "Who only" or "Nothing" the pop-up banner gets its own
         // small layout that never has the words, and it goes after about 2 seconds (endBannerSoon). The
-        // pull-down and the watch get the whole text (never for a locked or hidden chat). The lock screen gets
+        // pull-down and the watch get the whole of the newest text, and only that one: the chat's earlier
+        // texts are not repeated in it (never the words for a locked or hidden chat). The lock screen gets
         // its own copy (setLockScreenCopy), which Android uses only when the phone's own lock screen setting
         // hides content.
         val bannerShows = context.config.lockScreenVisibilitySetting
@@ -177,6 +183,8 @@ class NotificationHelper(private val context: Context) {
         // only the words that stand in for the picture.
         val bigPicture = if (photosAllowed) NotificationPictures.find(context, messageId) else null
         val bigIsVideo = bigPicture != null && NotificationPictures.isVideo(context, messageId)
+        // more pictures or videos in the same text: the first shows, and "+2 more" says there are others
+        val moreMedia = if (bigPicture != null) NotificationPictures.moreCount(context, messageId) else 0
         // with the picture shown big, the round icon is the person again, not a tiny copy of the picture
         val showPhoto = photosAllowed && bitmap != null && bigPicture == null
         // the chat's picture is made once and used for both the icon and the person
@@ -197,7 +205,7 @@ class NotificationHelper(private val context: Context) {
                     // in a group, the chat's own picture is not the writer's: Android gives each writer their letter
                     if (isHidden) "" else address, shownBody, notificationId, shownSender,
                     if (groupName != null) null else chatPicture, bigPicture, bigIsVideo,
-                    hideWords = hideText, isHidden = isHidden, groupName = groupName,
+                    moreMedia = moreMedia, groupName = groupName,
                 )
             )
 
@@ -377,6 +385,8 @@ class NotificationHelper(private val context: Context) {
         val title = if (bannerShows == LOCK_SCREEN_SENDER) who else null
         banner.setTextViewText(R.id.banner_title, title ?: nothing)
         if (title != null) {
+            // the name in Scooter orange (the app's color) and bold, "New message" plain on the line under it
+            banner.setTextColor(R.id.banner_title, context.getProperPrimaryColor())
             banner.setTextViewText(R.id.banner_text, what)
         } else {
             banner.setViewVisibility(R.id.banner_text, View.GONE)
@@ -411,7 +421,7 @@ class NotificationHelper(private val context: Context) {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .apply {
                     if (lockShows == LOCK_SCREEN_SENDER) {
-                        setContentTitle(who)
+                        setContentTitle(orangeName(who))
                         setContentText(what)
                     } else {
                         setContentTitle(nothing)
@@ -497,10 +507,12 @@ class NotificationHelper(private val context: Context) {
         val channelId = PersonSounds.defaultChannel(context)
         createChannel(channelId, context.getString(R.string.channel_received_sms))
         val notificationId = threadId.hashCode()
+        // tapping it opens the chat in the pop-up window too (unless that is switched off), like the full one
+        val chatScreen = if (context.config.openTextsInPopup) PopupChatActivity::class.java else ThreadActivity::class.java
         val open = PendingIntent.getActivity(
             context,
             notificationId,
-            Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, threadId),
+            Intent(context, chatScreen).putExtra(THREAD_ID, threadId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val isHidden = flags.isHidden(threadId)
@@ -513,7 +525,7 @@ class NotificationHelper(private val context: Context) {
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_messenger)
             .setColor(context.getProperPrimaryColor())
-            .setContentTitle(who)
+            .setContentTitle(orangeName(who))
             .setContentText(words)
             .setStyle(NotificationCompat.BigTextStyle().bigText(words))
             .setContentIntent(open)
@@ -615,13 +627,12 @@ class NotificationHelper(private val context: Context) {
         picture: Bitmap? = null,
         bigPicture: android.net.Uri? = null,
         bigIsVideo: Boolean = false,
-        hideWords: Boolean = false,
-        isHidden: Boolean = false,
+        moreMedia: Int = 0,
         groupName: String? = null,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
-                .setName(name)
+                .setName(orangeName(name))
                 .setKey(address)
                 .apply { if (picture != null) setIcon(IconCompat.createWithBitmap(picture)) }
                 .build()
@@ -632,18 +643,11 @@ class NotificationHelper(private val context: Context) {
         return NotificationCompat.MessagingStyle(user).also { style ->
             // a group chat: its name on top, and each text with who wrote it
             if (groupName != null) {
-                style.setConversationTitle(groupName)
+                style.setConversationTitle(orangeName(groupName))
                 style.setGroupConversation(true)
             }
-            val earlier = getOldMessages(notificationId)
-            // earlier texts of a chat locked or hidden since they showed keep their words out too (and, for a
-            // hidden chat, the names); replies typed from the notification are left out
-            val carried = if (!hideWords) earlier else earlier.filter { it.person != null }.map {
-                NotificationCompat.MessagingStyle.Message(body, it.timestamp, if (isHidden) sender else it.person)
-            }
-            carried.forEach {
-                style.addMessage(it)
-            }
+            // just the newest text: the chat's earlier ones are not repeated here (tapping opens the chat at the
+            // first new one)
             val now = System.currentTimeMillis()
             if (bigPicture != null) {
                 // Android shows a picture message as just the picture (in a small box on the right, big
@@ -661,6 +665,10 @@ class NotificationHelper(private val context: Context) {
                 style.addMessage(
                     NotificationCompat.MessagingStyle.Message(standIn, now, sender).setData("image/jpeg", bigPicture)
                 )
+                if (moreMedia > 0) {
+                    val more = context.resources.getQuantityString(R.plurals.notification_more_media, moreMedia, moreMedia)
+                    style.addMessage(NotificationCompat.MessagingStyle.Message(more, now, sender))
+                }
             } else {
                 style.addMessage(NotificationCompat.MessagingStyle.Message(body, now, sender))
             }
@@ -708,7 +716,16 @@ class NotificationHelper(private val context: Context) {
         }, REPLY_SHOWN_MILLIS)
     }
 
-    /** The user read the chat: the earlier texts are no longer carried into its next notification. */
+    /**
+     * A name in the app's color (Scooter orange) and bold, so each chat's start stands out. Android draws some
+     * titles itself (a one-to-one chat's comes from its shortcut) and may show those in its own color.
+     */
+    internal fun orangeName(name: CharSequence): CharSequence = SpannableString(name).apply {
+        setSpan(ForegroundColorSpan(context.getProperPrimaryColor()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** The user read the chat: what was kept for a reply typed in its notification is let go. */
     fun forgetChat(threadId: Long) {
         history.remove(threadId.hashCode())
         bannerTokens.remove(threadId.hashCode())
