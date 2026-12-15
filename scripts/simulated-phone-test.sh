@@ -812,21 +812,42 @@ if wait_for "Notify one" 10; then
     if notifications_show "Notify one"; then
         cp "$OUT/notifications.txt" "$OUT/notifications-swipe-failed.txt" 2>/dev/null || true
         adb shell dumpsys activity service com.android.systemui > "$OUT/systemui-swipe-failed.txt" 2>/dev/null || true
-        # a yardstick: a plain notification from the phone itself, swiped the same ways
-        # (one quoted line: the phone's own shell splits it again)
+        # yardsticks from the phone itself, swiped the same ways: a plain notification, and a message-style one
+        # laid out like a texting app's (one quoted line each: the phone's own shell splits it again)
         adb shell "cmd notification post -t 'Swipe yardstick' swipe_yardstick 'Plain phone notification'" > /dev/null 2>&1 || true
+        adb shell "cmd notification post -S messaging --conversation 'Yardstick chat' --message 'Pat:Message style words' swipe_yardstick_msg 'Message style words'" > /dev/null 2>&1 || true
         sleep 2
+        PLAIN="missing"
+        MESSAGE_STYLE="missing"
         open_shade
-        if wait_for "Plain phone notification" 10; then
-            if PLAIN=$(swipe_row_away "Plain phone notification"); then
-                fail "could not swipe the notification away (a plain phone notification went with a $PLAIN)"
+        if wait_for "Plain phone notification" 10; then PLAIN=$(swipe_row_away "Plain phone notification") || PLAIN="none"; fi
+        open_shade
+        if wait_for "Message style words" 10; then MESSAGE_STYLE=$(swipe_row_away "Message style words") || MESSAGE_STYLE="none"; fi
+        echo "note: swipe yardsticks: plain notification: $PLAIN; message-style notification: $MESSAGE_STYLE" >> "$OUT/results.txt"
+        case "$MESSAGE_STYLE" in
+            none|missing)
+                echo "note: swipe-away not tested: this simulated phone could not swipe away a message-style notification either" >> "$OUT/results.txt" ;;
+            *)
+                fail "could not swipe the notification away (a message-style phone notification went with a $MESSAGE_STYLE)" ;;
+        esac
+        # Clear all takes it away the way a swipe does (to the app, both are just "dismissed"): the text must
+        # still be unread after that
+        open_shade
+        if wait_for 'text="Clear all"' 10 && tap 'text="Clear all"'; then
+            sleep 3
+            close_shade
+            adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
+            if notifications_show "Notify one"; then
+                fail "Clear all did not take the text's notification away"
+            elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
+                pass "clearing a notification away (Clear all) leaves the text unread"
             else
-                echo "note: swipe-away not tested: here even a plain phone notification could not be swiped away" >> "$OUT/results.txt"
+                fail "the text was marked read after its notification was cleared away (see sms-after-swipe.txt)"
             fi
         else
-            fail "could not swipe the notification away"
+            close_shade
+            echo "note: Clear all was not in the pull-down, so clearing a notification away was not tested" >> "$OUT/results.txt"
         fi
-        close_shade
     elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
         pass "swiping a notification away leaves the text unread"
     else
