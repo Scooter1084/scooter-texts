@@ -52,7 +52,7 @@ jobs:
         # Both are built in one go so they are signed the same way, which the phone-to-watch link needs.
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
         # The fast build (the same app without its test extras) is the one to install on the phone.
-        run: ./gradlew assembleFossDebug assembleFossFast :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: bash scripts/gradle-with-retry.sh assembleFossDebug assembleFossFast :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Check that neither app asks for internet access
         run: |
