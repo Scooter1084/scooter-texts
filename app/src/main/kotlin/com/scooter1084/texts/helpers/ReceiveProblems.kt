@@ -112,7 +112,10 @@ object ReceiveNotices {
         post(context, id, builder)
     }
 
-    /** A picture or group text couldn't download (mobile data off, no signal...). */
+    /**
+     * A picture or group text couldn't download (mobile data off, no signal...). Shown at most once every 6 hours:
+     * with mobile data off, every try the app makes fails again, and the notice must not keep coming back.
+     */
     fun pictureTextNotDownloaded(context: Context) {
         val now = System.currentTimeMillis()
         val alert = try {
@@ -124,6 +127,7 @@ object ReceiveNotices {
         } catch (_: Exception) {
             true
         }
+        if (!alert) return
         val body = context.getString(R.string.picture_text_not_downloaded_body)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_messenger)
@@ -135,7 +139,6 @@ object ReceiveNotices {
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
-            .setSilent(!alert)
             .setAutoCancel(true)
         post(context, MMS_FAILED_ID, builder)
     }
