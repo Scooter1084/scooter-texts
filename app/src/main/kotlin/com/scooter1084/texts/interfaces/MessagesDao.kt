@@ -100,6 +100,10 @@ interface MessagesDao {
     @Query("DELETE FROM messages WHERE id = :id")
     fun deleteFromMessages(id: Long)
 
+    /** A picture text's own copy only: a plain text can have the same number. */
+    @Query("DELETE FROM messages WHERE id = :id AND is_mms = 1")
+    fun deleteMms(id: Long)
+
     @Query("DELETE FROM recycle_bin_messages WHERE id = :id")
     fun deleteFromRecycleBin(id: Long)
 

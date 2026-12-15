@@ -63,9 +63,10 @@ class MmsReceiver : MmsReceivedReceiver() {
     // Never "blocked" here: the picture-text library throws a blocked text away before it is stored. A blocked
     // number, a number not in contacts (with that setting on) and a blocked word are dealt with once the text is
     // stored (handleMmsMessage): its chat goes to Spam, like a text's. Nothing is lost.
-    override fun isAddressBlocked(context: Context, address: String): Boolean = false
+    // the library passes nothing (null) for an empty or unreadable download: never a crash
+    override fun isAddressBlocked(context: Context, address: String?): Boolean = false
 
-    override fun isContentBlocked(context: Context, content: String): Boolean = false
+    override fun isContentBlocked(context: Context, content: String?): Boolean = false
 
     // The picture text is already stored by the time this runs; a problem here must not crash the app
     // (that would also stop the next text's notification).
@@ -448,9 +449,14 @@ object MmsDownloads {
             if (age < MIN_AGE_SECONDS || age > MAX_AGE_SECONDS) continue
             // a notice whose text is already stored (the picture-text library leaves them behind) is not a text
             // still waiting: asking again would store it a second time. The notice goes instead.
-            if (MmsRepeats.alreadyStored(app, item.location, item.transactionId)) {
-                MmsRepeats.forgetNotices(app, item.location)
-                continue
+            when (MmsRepeats.alreadyStored(app, item.location, item.transactionId)) {
+                true -> {
+                    MmsRepeats.forgetNotices(app, item.location)
+                    continue
+                }
+                // the phone's store couldn't be read: the notice stays as it is, and is asked for another time
+                null -> continue
+                false -> Unit
             }
             val triesKey = KEY_TRIES + item.id
             val tries = prefs.getInt(triesKey, 0)

@@ -1405,6 +1405,13 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
 
     # left to right: flips read / unread, and back again. A short, thumb-length swipe starting on the
     # name (about a third of the way across), like a real one, not a long one from the edge.
+    # Two more texts first, so the chat has several received texts: marking it unread must make only the newest
+    # one unread (December 2026: every text in the chat was marked unread, and a long chat showed 99+ and opened
+    # at the oldest text loaded).
+    adb emu sms send "$FRIEND" "Unread check one" || true
+    sleep 2
+    adb emu sms send "$FRIEND" "Unread check two" || true
+    sleep 4
     go_to_chat_list || true
     BEFORE=$(unread_count)
     swipe_chat 300 650 3000 || true
@@ -1416,6 +1423,35 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
         pass "swiping a chat left to right flips it between read and unread"
     else
         fail "swiping left to right did not flip read/unread (unread texts: $BEFORE, then $AFTER, then $AGAIN)"
+    fi
+    # marked unread: exactly one text unread, the newest
+    if [ "$(unread_count)" = 0 ]; then swipe_chat 300 650 3000 || true; fi
+    MARKED=$(unread_count)
+    adb shell content query --uri content://sms/inbox --projection address:body:read 2>/dev/null \
+        | grep -F "address=$FRIEND" > "$OUT/sms-marked-unread.txt" || true
+    if [ "$MARKED" = 1 ] && grep -F "body=Unread check two" "$OUT/sms-marked-unread.txt" | grep -q "read=0"; then
+        pass "marking a chat unread makes only its newest text unread"
+    else
+        fail "marking a chat unread left $MARKED texts unread, not only the newest (see sms-marked-unread.txt)"
+    fi
+    # opening it then leaves nothing unread
+    dump_ui "$OUT/current.xml" || true
+    if tap "text=\"$FRIEND\""; then
+        sleep 5
+        snap "opened-after-marked-unread"
+        go_to_chat_list || true
+        OPENED=$(unread_count)
+        if [ "$OPENED" = 0 ]; then
+            pass "opening a chat marked unread leaves nothing unread"
+        else
+            fail "after opening a chat marked unread, $OPENED texts stayed unread"
+        fi
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'text="99+"'; then
+            fail "the chat list shows 99+ unread after opening the chat"
+        fi
+    else
+        fail "could not open the chat after marking it unread"
     fi
     dump_ui "$OUT/current.xml" || true
     if screen_has "text=\"$FRIEND\""; then
@@ -2334,6 +2370,13 @@ if open_setting "Off" && wait_for 'Off, chosen"' 8; then
         if [ "$(message_box_text)" = "$NO_WAIT" ] && tap "$PKG:id/thread_send_message"; then
             NO_WAIT_SHOWN=0
             NO_WAIT_SENT=0
+            # at once: handed to the phone within 4 seconds (with an Undo time of 5 seconds it would still wait)
+            NO_WAIT_AT_ONCE=0
+            for i in 1 2 3 4; do
+                sleep 1
+                adb shell content query --uri content://sms --projection body:type > "$OUT/sms-no-wait.txt" 2>&1 || true
+                if grep -F "body=$NO_WAIT" "$OUT/sms-no-wait.txt" | grep -qv "type=3"; then NO_WAIT_AT_ONCE=1; break; fi
+            done
             for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 sleep 2
                 dump_ui "$OUT/current.xml" || true
@@ -2349,14 +2392,20 @@ if open_setting "Off" && wait_for 'Off, chosen"' 8; then
                 fail "with the Undo time Off the text did not show in the chat (see sent-with-undo-off)"
             fi
             if [ "$NO_WAIT_SENT" = 1 ]; then
-                pass "with the Undo time Off the text goes out at once"
+                pass "with the Undo time Off the text goes out"
             else
                 fail "with the Undo time Off the text did not go out (see sms-no-wait.txt)"
             fi
-            if [ "$(grep -c -F "body=$NO_WAIT" "$OUT/sms-no-wait.txt")" -le 1 ]; then
+            if [ "$NO_WAIT_AT_ONCE" = 1 ]; then
+                pass "with the Undo time Off the text goes at once, without waiting"
+            else
+                fail "with the Undo time Off the text was not handed to the phone within 4 seconds"
+            fi
+            NO_WAIT_COPIES=$(grep -c -F "body=$NO_WAIT" "$OUT/sms-no-wait.txt" || true)
+            if [ "$NO_WAIT_COPIES" = 1 ]; then
                 pass "with the Undo time Off the text goes out only once"
             else
-                fail "with the Undo time Off the text went out more than once (see sms-no-wait.txt)"
+                fail "with the Undo time Off the text is in the phone $NO_WAIT_COPIES times, not once (see sms-no-wait.txt)"
             fi
         else
             fail "could not type and send a text with the Undo time Off"
@@ -2365,8 +2414,12 @@ if open_setting "Off" && wait_for 'Off, chosen"' 8; then
         fail "could not open a chat to send with the Undo time Off"
     fi
     # back to the usual 5 seconds for everything after this
-    open_setting "5 seconds" || true
-    sleep 1
+    if open_setting "5 seconds" && wait_for '5 seconds, chosen"' 8; then
+        pass "the Undo time can be set back to 5 seconds"
+    else
+        snap "undo-back-to-5"
+        fail "could not set the Undo time back to 5 seconds"
+    fi
 else
     snap "undo-off"
     fail "could not set the Undo time to Off"

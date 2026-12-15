@@ -84,6 +84,7 @@ import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.addBlockedNumber
 import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.appLockManager
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.helpers.PERMISSION_RECORD_AUDIO
 import org.fossify.commons.extensions.hasPermission
@@ -599,14 +600,17 @@ open class ThreadActivity : SimpleActivity() {
         ensureUnlocked()
         applyPrivateTyping()
 
-        // a locked chat only counts as read once it has really been unlocked and shown
-        if (isChatShown) OpenChat.shown(threadId)
-        if (isChatShown) cancelChatNotification()
-        if (isChatShown) openKeyboardInPopup()
+        // a locked chat only counts as read once it has really been unlocked and shown; with the whole app locked,
+        // only once the app is unlocked (its lock screen is opening over this one now); a chat seen from the recycle
+        // bin never counts
+        val seen = isChatShown && !isRecycleBin && !appLockShowing()
+        if (seen) OpenChat.shown(threadId)
+        if (seen) cancelChatNotification()
+        if (seen) openKeyboardInPopup()
         // a text still waiting its Undo time (sent before Back, turning the phone or closing the app) shows again
         restoreWaiting()
 
-        if (isChatShown && lookForNewTexts) holdMarkingRead = true
+        if (seen && lookForNewTexts) holdMarkingRead = true
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
             if (newConv != null) {
@@ -617,14 +621,14 @@ open class ThreadActivity : SimpleActivity() {
             }
 
             // which texts are new is read before they're marked read, for the "new texts" line
-            if (isChatShown) {
+            if (seen) {
                 try {
                     noteNewTexts()
                 } catch (_: Exception) {
                 }
             }
             holdMarkingRead = false
-            if (isChatShown) markThreadMessagesRead(threadId)
+            if (seen) markThreadMessagesRead(threadId)
         }
         restoreDraft()
 
@@ -1385,7 +1389,9 @@ open class ThreadActivity : SimpleActivity() {
                     box.setText(combined)
                     box.setSelection(box.text?.length ?: 0)
                 }
-                messageToResend = any.messageId
+                // a plain text goes again in its own place; a failed picture text's words go as a new text (its
+                // number is a picture text's, and would change an unrelated plain text with the same number)
+                messageToResend = if (any.isMms) null else any.messageId
             }
         }
     }
@@ -2154,7 +2160,7 @@ open class ThreadActivity : SimpleActivity() {
             items.add(message)
 
             if (message.type == Telephony.Sms.MESSAGE_TYPE_FAILED) {
-                items.add(ThreadError(message.id, message.body))
+                items.add(ThreadError(message.id, message.body, message.isMMS))
             }
 
             if (message.type == Telephony.Sms.MESSAGE_TYPE_OUTBOX) {
@@ -2243,8 +2249,15 @@ open class ThreadActivity : SimpleActivity() {
      * read now, one after another off the screen's thread, then the chat list, unread widget and watch catch up. Only
      * while the chat is really on the screen (not behind Home, not still locked); otherwise they wait for next time.
      */
+    /** True while the whole-app lock is (being) shown over the app: nothing counts as seen until it is passed. */
+    private fun appLockShowing(): Boolean = try {
+        appLockManager.isLocked()
+    } catch (_: Exception) {
+        false
+    }
+
     private fun markShownTextsRead() {
-        if (!isActivityVisible || !isChatShown || isFinishing || markingReadStopped || holdMarkingRead) return
+        if (!isActivityVisible || !isChatShown || isFinishing || markingReadStopped || holdMarkingRead || isRecycleBin || appLockShowing()) return
         val batch = synchronized(unreadDrawn) {
             val waiting = unreadDrawn.values.toList()
             unreadDrawn.clear()

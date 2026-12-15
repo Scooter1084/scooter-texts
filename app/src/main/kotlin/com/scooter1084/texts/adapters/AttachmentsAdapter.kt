@@ -202,6 +202,12 @@ class AttachmentsAdapter(
 
                 imageCompressor.compressImage(attachment.uri, config.mmsFileSizeLimit) { compressedUri ->
                     activity.runOnUiThread {
+                        // taken out (or the box was cleared, or sent) while it was being made smaller: it stays out,
+                        // and never goes with a later text
+                        if (attachments.none { it.uri == attachment.uri }) {
+                            onReady()
+                            return@runOnUiThread
+                        }
                         when (compressedUri) {
                             attachment.uri -> {
                                 attachments.find { it.uri == attachment.uri }?.isPending = false

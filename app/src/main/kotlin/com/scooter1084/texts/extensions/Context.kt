@@ -1668,19 +1668,98 @@ fun Context.markThreadMessagesRead(threadId: Long) {
     WatchLink.unreadChanged(this)
 }
 
+/**
+ * Marks the chat unread the way other texting apps do: only its newest text from the other person (or people)
+ * becomes unread, so the chat shows 1 new text and opens at it. In a chat with nothing received, its newest text.
+ * (Until December 2026 every text in the chat was marked unread: a long chat showed 99+ and opened at the oldest
+ * text it had loaded.)
+ */
 fun Context.markThreadMessagesUnread(threadId: Long) {
-    arrayOf(Sms.CONTENT_URI, Mms.CONTENT_URI).forEach { uri ->
+    newestTextToMarkUnread(threadId)?.let { (uri, id) ->
         val contentValues = ContentValues().apply {
             put(Sms.READ, 0)
             put(Sms.SEEN, 0)
         }
-        val selection = "${Sms.THREAD_ID} = ?"
-        val selectionArgs = arrayOf(threadId.toString())
-        contentResolver.update(uri, contentValues, selection, selectionArgs)
+        try {
+            contentResolver.update(uri, contentValues, "${Sms._ID} = ?", arrayOf(id.toString()))
+        } catch (_: Exception) {
+        }
     }
     conversationsDB.markUnread(threadId)
     WatchLink.unreadChanged(this)
-} 
+}
+
+/** Download notices of picture texts are not texts: never marked, never counted. */
+private val NOT_A_NOTICE = "(${Mms.MESSAGE_TYPE} IS NULL OR ${Mms.MESSAGE_TYPE} != ${PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND})"
+
+/** The chat's newest received text (plain or picture), else its newest text of any kind: where it is and its number. */
+private fun Context.newestTextToMarkUnread(threadId: Long): Pair<Uri, Long>? {
+    // its number, and when it came in milliseconds (a picture text's time is kept in seconds)
+    fun newest(uri: Uri, selection: String, toMillis: Long): Pair<Long, Long>? = try {
+        contentResolver.query(uri, arrayOf(Sms._ID, Sms.DATE), selection, arrayOf(threadId.toString()), "${Sms.DATE} DESC LIMIT 1")
+            ?.use { if (it.moveToFirst()) it.getLong(0) to it.getLong(1) * toMillis else null }
+    } catch (_: Exception) {
+        null
+    }
+    for (receivedOnly in listOf(true, false)) {
+        val sms = newest(
+            Sms.CONTENT_URI,
+            "${Sms.THREAD_ID} = ?" + if (receivedOnly) " AND ${Sms.TYPE} = ${Sms.MESSAGE_TYPE_INBOX}" else "",
+            1L
+        )
+        val mms = newest(
+            Mms.CONTENT_URI,
+            "${Mms.THREAD_ID} = ? AND $NOT_A_NOTICE" + if (receivedOnly) " AND ${Mms.MESSAGE_BOX} = ${Mms.MESSAGE_BOX_INBOX}" else "",
+            1000L
+        )
+        val pick = if (sms != null && (mms == null || sms.second >= mms.second)) {
+            Sms.CONTENT_URI to sms.first
+        } else if (mms != null) {
+            Mms.CONTENT_URI to mms.first
+        } else {
+            null
+        }
+        if (pick != null) return pick
+    }
+    return null
+}
+
+/**
+ * Marks read the chat's texts that came up to [untilMillis] (a reply from the notification: a text that lands while
+ * the reply is being sent stays new). True when the chat still has unread texts that came after.
+ */
+fun Context.markThreadMessagesReadUpTo(threadId: Long, untilMillis: Long): Boolean {
+    val id = threadId.toString()
+    val values = ContentValues().apply {
+        put(Sms.READ, 1)
+        put(Sms.SEEN, 1)
+    }
+    // the user's own texts (the reply too) always: one saved as "unread" would keep the chat unread for good
+    contentResolver.update(
+        Sms.CONTENT_URI, values,
+        "${Sms.THREAD_ID} = ? AND (${Sms.DATE} <= ? OR ${Sms.TYPE} != ${Sms.MESSAGE_TYPE_INBOX}) AND (${Sms.READ} = 0 OR ${Sms.SEEN} = 0)",
+        arrayOf(id, untilMillis.toString())
+    )
+    contentResolver.update(
+        Mms.CONTENT_URI, values,
+        "${Mms.THREAD_ID} = ? AND (${Mms.DATE} <= ? OR ${Mms.MESSAGE_BOX} != ${Mms.MESSAGE_BOX_INBOX}) AND (${Mms.READ} = 0 OR ${Mms.SEEN} = 0)",
+        arrayOf(id, (untilMillis / 1000L).toString())
+    )
+    fun unreadLeft(uri: Uri, selection: String): Boolean = try {
+        contentResolver.query(uri, arrayOf(Sms._ID), selection, arrayOf(id), null)?.use { it.moveToFirst() } ?: false
+    } catch (_: Exception) {
+        false
+    }
+    val newer = unreadLeft(Sms.CONTENT_URI, "${Sms.THREAD_ID} = ? AND ${Sms.READ} = 0 AND ${Sms.TYPE} = ${Sms.MESSAGE_TYPE_INBOX}") ||
+        unreadLeft(Mms.CONTENT_URI, "${Mms.THREAD_ID} = ? AND ${Mms.READ} = 0 AND ${Mms.MESSAGE_BOX} = ${Mms.MESSAGE_BOX_INBOX} AND $NOT_A_NOTICE")
+    if (!newer) {
+        messagesDB.markThreadRead(threadId)
+        conversationsDB.markRead(threadId)
+    }
+    WatchLink.unreadChanged(this)
+    return newer
+}
+
 
 @SuppressLint("NewApi")
 fun Context.getThreadId(address: String): Long {

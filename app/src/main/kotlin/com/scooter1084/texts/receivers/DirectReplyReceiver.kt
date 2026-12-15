@@ -21,6 +21,8 @@ import com.scooter1084.texts.messaging.sendMessageForOutcome
 class DirectReplyReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
+        // what came after this moment stays new, even while the reply is still being sent
+        val repliedAt = System.currentTimeMillis()
         val address = intent.getStringExtra(THREAD_NUMBER) ?: return
         val threadId = intent.getLongExtra(THREAD_ID, 0L)
         val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString() ?: return
@@ -60,21 +62,24 @@ class DirectReplyReceiver : BroadcastReceiver() {
                 }
 
                 if (outcome == SendOutcome.HANDED_OFF) {
+                    var newerArrived = false
                     try {
                         context.getMessages(threadId = threadId, includeScheduledMessages = false, limit = 1)
                             .lastOrNull()?.let {
                                 context.messagesDB.insertOrUpdate(it)
                                 context.updateLastConversationMessage(threadId)
                             }
-                        context.markThreadMessagesRead(threadId)
-                        context.conversationsDB.markRead(threadId)
+                        newerArrived = context.markThreadMessagesReadUpTo(threadId, repliedAt)
                     } catch (_: Exception) {
                     }
-                    // the reply shows in the notification for a moment, then it goes
-                    Handler(Looper.getMainLooper()).post {
-                        try {
-                            context.notificationHelper.showReplyThenClear(threadId, body)
-                        } catch (_: Throwable) {
+                    // the reply shows in the notification for a moment, then it goes; a text that came in while it was
+                    // being sent keeps its own notification instead
+                    if (!newerArrived) {
+                        Handler(Looper.getMainLooper()).post {
+                            try {
+                                context.notificationHelper.showReplyThenClear(threadId, body)
+                            } catch (_: Throwable) {
+                            }
                         }
                     }
                     finishLater = true

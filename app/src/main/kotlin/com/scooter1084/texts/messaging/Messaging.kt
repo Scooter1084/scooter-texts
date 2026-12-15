@@ -82,16 +82,18 @@ fun Context.sendMessageForOutcome(
     val isMms = attachments.isNotEmpty() || isLongMmsMessage(text, settings)
             || addresses.size > 1 && settings.group
     if (isMms) {
+        // A plain text that failed is sent again in its own place only as a plain text: its number means nothing
+        // among picture texts (the one with that number would be deleted), so a picture text always goes as new.
         // Every photo and file is read first: if any can't be, nothing of the text is sent (not the words without it).
         val media = attachments.map { messagingUtils.readMmsMedia(it, showErrors) }
         val handedOff = when {
             media.any { it == null } -> false
-            media.isEmpty() -> messagingUtils.sendMmsMessage(text, addresses, null, settings, messageId, showErrors)
+            media.isEmpty() -> messagingUtils.sendMmsMessage(text, addresses, null, settings, null, showErrors)
             // each attachment goes as its own picture message (fewer hit the carrier's size limit), the words with
             // the last one; if one can't be handed over, the rest aren't tried
             else -> media.withIndex().all { (index, part) ->
                 val words = if (index == media.lastIndex) text else ""
-                messagingUtils.sendMmsMessage(words, addresses, part, settings, messageId, showErrors)
+                messagingUtils.sendMmsMessage(words, addresses, part, settings, null, showErrors)
             }
         }
         if (!handedOff) {

@@ -177,9 +177,15 @@ object HouseholdSends {
         val threadId = context.getThreadId(waiting.number)
         if (threadId == 0L) return
         val existing = context.draftsDB.getDraftById(threadId)?.body.orEmpty()
-        if (existing.isNotBlank() && existing != waiting.body) return // the user's own draft stays
-        context.draftsDB.insertOrUpdate(Draft(threadId = threadId, body = waiting.body, date = System.currentTimeMillis()))
-        TextLink.markHouseholdDraft(context, threadId, waiting.body)
+        // the user's own draft stays, and Household's words go ahead of it: nothing is dropped
+        val body = when {
+            existing.isBlank() -> waiting.body
+            existing == waiting.body || existing.startsWith("${waiting.body} ") -> existing
+            else -> "${waiting.body} $existing"
+        }
+        context.draftsDB.insertOrUpdate(Draft(threadId = threadId, body = body, date = System.currentTimeMillis()))
+        // only a draft that is Household's alone is Household's to clear later
+        if (body == waiting.body) TextLink.markHouseholdDraft(context, threadId, waiting.body)
         refreshConversations()
     }
 

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.provider.Telephony.Mms
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -75,6 +76,7 @@ object ReceiveNotices {
     private const val RESCUED_BASE = 690_200
     private const val PREFS = "receive_notices"
     private const val KEY_MMS_ALERTED = "mms_alerted"
+    private const val KEY_MMS_ALERTED_FOR = "mms_alerted_for"
 
     /** A picture text failing again soon after (another try that didn't work) updates the note without a sound. */
     private const val MMS_ALERT_AGAIN_MILLIS = 6 * 60 * 60 * 1000L
@@ -112,17 +114,39 @@ object ReceiveNotices {
         post(context, id, builder)
     }
 
+    /** The download notices of picture texts still waiting, by number; null when the phone's store didn't answer. */
+    private fun waitingPictureTexts(context: Context): Set<String>? = try {
+        context.contentResolver.query(
+            Mms.CONTENT_URI,
+            arrayOf(Mms._ID),
+            "${Mms.MESSAGE_TYPE} = 130 AND ${Mms.MESSAGE_BOX} = ${Mms.MESSAGE_BOX_INBOX}",
+            null,
+            null
+        )?.use { cursor ->
+            val ids = HashSet<String>()
+            while (cursor.moveToNext()) ids += cursor.getLong(0).toString()
+            ids
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     /**
-     * A picture or group text couldn't download (mobile data off, no signal...). Shown at most once every 6 hours:
-     * with mobile data off, every try the app makes fails again, and the notice must not keep coming back.
+     * A picture or group text couldn't download (mobile data off, no signal...). A picture text not told about yet always
+     * shows it; the same ones failing again (with mobile data off, every try the app makes fails again) at most once
+     * every 6 hours, so it doesn't keep coming back.
      */
     fun pictureTextNotDownloaded(context: Context) {
         val now = System.currentTimeMillis()
         val alert = try {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val last = prefs.getLong(KEY_MMS_ALERTED, 0L)
-            val again = last > now || now - last > MMS_ALERT_AGAIN_MILLIS
-            if (again) prefs.edit().putLong(KEY_MMS_ALERTED, now).apply()
+            val waiting = waitingPictureTexts(context)
+            val told = prefs.getStringSet(KEY_MMS_ALERTED_FOR, null).orEmpty()
+            // a picture text not told about yet always shows it; the same ones failing again, at most every 6 hours
+            val newOne = waiting == null || waiting.any { it !in told }
+            val again = newOne || last > now || now - last > MMS_ALERT_AGAIN_MILLIS
+            if (again) prefs.edit().putLong(KEY_MMS_ALERTED, now).putStringSet(KEY_MMS_ALERTED_FOR, waiting ?: told).apply()
             again
         } catch (_: Exception) {
             true

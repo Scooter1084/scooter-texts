@@ -68,4 +68,29 @@ class MmsRepeatsTest {
         val texts = listOf(text(9, messageId = "a"), text(4, messageId = "a"), text(6, messageId = "a"))
         assertEquals(listOf(6L, 9L), MmsRepeats.repeatsToRemove(texts, 0))
     }
+
+    @Test
+    fun theCompanysCouldNotGetItAnswerIsNeverATextOrACopy() {
+        val texts = listOf(
+            text(1, messageId = "a").copy(retrieved = false),
+            text(2, messageId = "a"),
+            text(3, messageId = "a").copy(retrieved = false),
+            text(4, messageId = "a"),
+        )
+        // the first real download stays; only the second real one is a copy
+        assertEquals(listOf(4L), MmsRepeats.repeatsToRemove(texts, 0))
+        assertEquals(false, MmsRepeats.isSameText(texts[0], texts[1]))
+    }
+
+    @Test
+    fun theSameIdSentAtDifferentTimesIsTwoTexts() {
+        val texts = listOf(
+            text(1, messageId = "a").copy(dateSentSeconds = 100),
+            text(2, messageId = "a").copy(dateSentSeconds = 200),
+            text(3, messageId = "a").copy(dateSentSeconds = 100),
+            text(4, messageId = "a").copy(dateSentSeconds = 0),
+        )
+        // 2 is another text; 3 is a copy of 1; 4 doesn't say when, so it is a copy of the first
+        assertEquals(listOf(3L, 4L), MmsRepeats.repeatsToRemove(texts, 0))
+    }
 }

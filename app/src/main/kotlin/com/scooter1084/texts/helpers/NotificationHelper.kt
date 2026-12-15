@@ -710,9 +710,16 @@ class NotificationHelper(private val context: Context) {
                 // the clear below still happens
             }
         }
-        // a moment later it goes, once Android has taken the update
+        // a moment later it goes, once Android has taken the update, unless a new text's notification took its
+        // place meanwhile: that one stays
+        val shownAt = System.currentTimeMillis()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            notificationManager.cancel(notificationId)
+            try {
+                val now = notificationManager.activeNotifications.find { it.id == notificationId }
+                if (now == null || now.postTime <= shownAt) notificationManager.cancel(notificationId)
+            } catch (_: Exception) {
+                notificationManager.cancel(notificationId)
+            }
         }, REPLY_SHOWN_MILLIS)
     }
 
