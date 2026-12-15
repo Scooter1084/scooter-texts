@@ -317,6 +317,35 @@ message_box_text() {
     grep -o "<node [^>]*$PKG:id/thread_type_message[^>]*>" "$OUT/current.xml" | head -1 | sed -n 's/.* text="\([^"]*\)".*/\1/p'
 }
 
+# Types words into the chat's empty message box. A busy simulator sometimes drops letters on their way in (its home
+# screen freezing, December 2026: only "t" of a whole sentence arrived). Then the box is emptied and the words are
+# typed again, up to 3 tries, with a note in the results. The checks after it still need the full words in the box,
+# so an app that really loses letters still fails.
+type_in_box() {
+    local want="$1" try got keys i
+    for try in 1 2 3; do
+        dump_ui "$OUT/current.xml" || true
+        clear_system_popups
+        tap "$PKG:id/thread_type_message" || true
+        sleep 1
+        adb shell input text "${want// /%s}"
+        sleep 2
+        dump_ui "$OUT/current.xml" || true
+        got=$(message_box_text)
+        [ "$got" = "$want" ] && return 0
+        [ "$try" = 3 ] && break
+        echo "note: the simulator typed '$got' instead of '$want' (try $try of 3), so it was typed again" >> "$OUT/results.txt"
+        # empty the box: to its end, then one delete per letter there (and a few more)
+        keys=""
+        for i in $(seq 1 $(( ${#got} + 5 ))); do keys="$keys KEYCODE_DEL"; done
+        adb shell input keyevent KEYCODE_MOVE_END
+        # shellcheck disable=SC2086
+        adb shell input keyevent $keys
+        sleep 1
+    done
+    return 1
+}
+
 # asked up to three times: one adb hiccup is not the app having stopped
 app_is_alive() {
     local i
@@ -488,20 +517,9 @@ snap "conversation-open"
 
 # ---------------------------------------------------------------- 4. sends
 log "Typing and sending '$OUTGOING'"
-for _ in 1 2 3; do
-    dump_ui "$OUT/current.xml" || true
-    clear_system_popups
-    tap "$PKG:id/thread_type_message" || true
-    sleep 1
-    adb shell input text "${OUTGOING// /%s}"
-    sleep 2
-    dump_ui "$OUT/current.xml" || true
-    if screen_has "$OUTGOING"; then break; fi
-    # only retry when the simulator's own popup got in the way
-    grep -q "android:id/aerr_wait" "$OUT/current.xml" || break
-done
+type_in_box "$OUTGOING" || true
 snap "typed-before-send"
-if screen_has "$OUTGOING"; then pass "typed text appears in the message box"; else fail "typed text is not in the message box"; fi
+if [ "$(message_box_text)" = "$OUTGOING" ]; then pass "typed text appears in the message box"; else fail "typed text is not in the message box (it holds '$(message_box_text)')"; fi
 
 # Undo send: the text moves into the chat and waits a few seconds with a small Undo under it.
 # The message box is free straight away. Undo must stop it from going out and put it back in the box.
@@ -741,10 +759,7 @@ adb shell input keyevent KEYCODE_BACK
 
 # Leaving the chat during the Undo countdown: the text still goes once the time is up (not at once)
 if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
-    tap "$PKG:id/thread_type_message" || true
-    adb shell input text "Left%sduring%sundo"
-    sleep 2
-    dump_ui "$OUT/current.xml" || true
+    type_in_box "Left during undo" || true
     tap "$PKG:id/thread_send_message" || true
     adb shell input keyevent KEYCODE_HOME
     sleep 1
@@ -2399,10 +2414,7 @@ NO_WAIT="Sent with no wait"
 if open_setting "Off" && wait_for 'Off, chosen"' 8; then
     pass "the Undo time can be set to Off"
     if open_visitor_chat; then
-        tap "$PKG:id/thread_type_message" || true
-        adb shell input text "${NO_WAIT// /%s}"
-        sleep 1
-        dump_ui "$OUT/current.xml" || true
+        type_in_box "$NO_WAIT" || true
         if [ "$(message_box_text)" = "$NO_WAIT" ] && tap "$PKG:id/thread_send_message"; then
             NO_WAIT_SHOWN=0
             NO_WAIT_SENT=0
