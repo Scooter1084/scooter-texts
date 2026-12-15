@@ -27,6 +27,7 @@ import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.conversationsDB
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.helpers.GroupNames
+import com.scooter1084.texts.helpers.MmsRepeats
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.userHasWrittenTo
 import com.scooter1084.texts.helpers.AutoReply
@@ -82,6 +83,15 @@ class MmsReceiver : MmsReceivedReceiver() {
                 refreshConversations()
                 // it is stored, but its details couldn't be read: a plain notification all the same
                 ReceiveNotices.newPictureText(app)
+                return
+            }
+
+            // the library leaves the phone company's download notice behind (it goes now), and a text downloaded
+            // a second time is stored again: a copy of a text already in the chat is deleted, and nobody is told
+            if (MmsRepeats.afterStored(app, mms.id)) {
+                ReceiveProblems.note(app, "mms-repeat-dropped")
+                refreshMessages()
+                refreshConversations()
                 return
             }
 
@@ -375,6 +385,12 @@ object MmsDownloads {
     }
 
     private fun retry(app: Context, byUser: Boolean) {
+        // first, once: the second copies an earlier version made here are deleted, and the leftover notices with them
+        try {
+            MmsRepeats.cleanUpOnce(app)
+        } catch (e: Exception) {
+            ReceiveProblems.note(app, "mms-repeats-clean-up", e)
+        }
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastKey = KEY_LAST + if (byUser) "_open" else "_start"
@@ -430,6 +446,12 @@ object MmsDownloads {
         for (item in waiting) {
             val age = nowSeconds - item.dateSeconds
             if (age < MIN_AGE_SECONDS || age > MAX_AGE_SECONDS) continue
+            // a notice whose text is already stored (the picture-text library leaves them behind) is not a text
+            // still waiting: asking again would store it a second time. The notice goes instead.
+            if (MmsRepeats.alreadyStored(app, item.location, item.transactionId)) {
+                MmsRepeats.forgetNotices(app, item.location)
+                continue
+            }
             val triesKey = KEY_TRIES + item.id
             val tries = prefs.getInt(triesKey, 0)
             if (!byUser && tries >= MAX_AUTO_TRIES) continue
