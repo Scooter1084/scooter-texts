@@ -234,6 +234,14 @@
             android:label="@string/photo_edit" />
 
         <activity
+            android:name=".activities.SendSeparatelyActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/send_separately_title"
+            android:parentActivityName=".activities.NewConversationActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".activities.AutoBackupActivity"
             android:configChanges="orientation"
             android:exported="false"

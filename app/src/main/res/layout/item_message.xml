@@ -112,4 +112,16 @@
             android:visibility="gone"
             tools:visibility="visible" />
     </RelativeLayout>
+
+    <!-- the text's exact time: shown at the right while the chat is dragged to the left (ThreadActivity.showTimes) -->
+    <TextView
+        android:id="@+id/thread_message_exact_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="13sp"
+        android:visibility="invisible"
+        app:layout_constraintBottom_toBottomOf="@id/thread_message_wrapper"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/thread_message_wrapper"
+        tools:text="09:18 AM" />
 </androidx.constraintlayout.widget.ConstraintLayout>

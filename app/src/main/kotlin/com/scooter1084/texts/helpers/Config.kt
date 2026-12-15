@@ -17,6 +17,24 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun getUseSIMIdAtNumber(number: String) = prefs.getInt(USE_SIM_ID_PREFIX + number, 0)
 
+    /** Bedtime quiet (see Bedtime): off until switched on. Times are minutes after midnight. */
+    var bedtimeQuiet: Boolean
+        get() = prefs.getBoolean("scooter_bedtime_quiet", false)
+        set(on) = prefs.edit().putBoolean("scooter_bedtime_quiet", on).apply()
+
+    var bedtimeStart: Int
+        get() = prefs.getInt("scooter_bedtime_start", Bedtime.DEFAULT_START)
+        set(minute) = prefs.edit().putInt("scooter_bedtime_start", minute).apply()
+
+    var bedtimeEnd: Int
+        get() = prefs.getInt("scooter_bedtime_end", Bedtime.DEFAULT_END)
+        set(minute) = prefs.edit().putInt("scooter_bedtime_end", minute).apply()
+
+    /** At bedtime, pinned chats (the Favorites) still ring. On unless switched off. */
+    var bedtimePinnedRing: Boolean
+        get() = prefs.getBoolean("scooter_bedtime_pinned_ring", true)
+        set(on) = prefs.edit().putBoolean("scooter_bedtime_pinned_ring", on).apply()
+
     /** The chat list's pills: Unread only (true) or All chats; the app opens on the one last chosen. */
     var chatListUnreadOnly: Boolean
         get() = prefs.getBoolean("chat_list_unread_only", false)

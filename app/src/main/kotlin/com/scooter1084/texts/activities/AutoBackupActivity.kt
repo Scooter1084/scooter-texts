@@ -9,6 +9,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.DialogAutoBackupPasswordBinding
+import com.scooter1084.texts.dialogs.ChoicesDialog
 import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.helpers.PillUi
 
@@ -22,6 +23,22 @@ class AutoBackupActivity : PillScreenActivity() {
         if (uri != null) {
             backup.setFolder(uri)
             build()
+        }
+    }
+
+    // the phone's own "save as" screen: Google Drive is there, and any other place the phone offers
+    private val pickCloudCopy = registerForActivityResult(ActivityResultContracts.CreateDocument(AutoBackup.CLOUD_COPY_MIME)) { uri ->
+        if (uri != null) {
+            backup.setCloudCopy(uri)
+            build()
+            // the newest backup goes there right away, so it's never empty
+            ensureBackgroundThread {
+                val copied = backup.copyNewestToCloud()
+                runOnUiThread {
+                    if (copied) toast(R.string.backup_cloud_copy_saved)
+                    if (!isDestroyed) build()
+                }
+            }
         }
     }
 
@@ -60,6 +77,24 @@ class AutoBackupActivity : PillScreenActivity() {
             folderName ?: getString(R.string.weekly_backup_pick),
         ) { pickFolder.launch(null) }
 
+        val cloudName = backup.cloudCopyName()
+        val cloudDetail = when {
+            backup.cloudCopy == null -> getString(R.string.backup_cloud_copy_detail)
+            cloudName == null -> getString(R.string.backup_cloud_copy_lost)
+            backup.cloudProblem != null -> getString(R.string.backup_cloud_copy_failed, backup.cloudProblem)
+            backup.lastCloudCopyAt > 0L -> getString(
+                R.string.backup_cloud_copy_updated,
+                DateUtils.getRelativeTimeSpanString(backup.lastCloudCopyAt).toString()
+            )
+            else -> getString(R.string.backup_cloud_copy_waiting)
+        }
+        ui.row(
+            card,
+            getString(R.string.backup_cloud_copy),
+            cloudDetail,
+            if (backup.cloudCopy == null) getString(R.string.setting_off) else cloudName ?: getString(R.string.weekly_backup_pick),
+        ) { askCloudCopy() }
+
         ui.row(
             card,
             getString(R.string.weekly_backup_password),
@@ -88,6 +123,26 @@ class AutoBackupActivity : PillScreenActivity() {
         if (running) binding.root.postDelayed(refresh, REFRESH_MILLIS)
 
         ui.note(holder, getString(R.string.weekly_backup_note))
+    }
+
+    private fun askCloudCopy() {
+        if (backup.cloudCopy == null) {
+            pickCloudCopy.launch(getString(R.string.backup_cloud_copy_file))
+            return
+        }
+        ChoicesDialog(
+            this,
+            getString(R.string.backup_cloud_copy),
+            null,
+            listOf(getString(R.string.backup_cloud_copy_pick_again), getString(R.string.backup_cloud_copy_stop)),
+        ) { picked ->
+            if (picked == 0) {
+                pickCloudCopy.launch(getString(R.string.backup_cloud_copy_file))
+            } else {
+                backup.setCloudCopy(null)
+                build()
+            }
+        }
     }
 
     private fun askPassword() {

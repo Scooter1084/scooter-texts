@@ -223,6 +223,9 @@ class NotificationHelper(private val context: Context) {
         }
 
         builder.setChannelId(notificationChannelId)
+        // bedtime quiet: the text still shows in the pull-down, without a sound, a buzz or a banner (pinned chats
+        // can still ring)
+        if (Bedtime.silences(context, threadId)) builder.setSilent(true)
         if (privateBanner) {
             // the banner that pops up: "Who only" shows who, "Nothing" (and a hidden chat) just "New message"
             builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else shownSender ?: address, whatCame, newMessage))

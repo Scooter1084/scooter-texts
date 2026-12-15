@@ -3,7 +3,9 @@ package com.scooter1084.texts.activities
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.RelativeLayout
 import android.widget.Toast
 import com.google.gson.Gson
 import com.reddit.indicatorfastscroll.FastScrollItemIndicator
@@ -39,6 +41,7 @@ import com.scooter1084.texts.databinding.ActivityNewConversationBinding
 import com.scooter1084.texts.databinding.ItemSuggestedContactBinding
 import com.scooter1084.texts.extensions.getSuggestedContacts
 import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.SmsIntentParser
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URI
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URIS
@@ -90,6 +93,7 @@ class NewConversationActivity : SimpleActivity() {
             return
         }
 
+        addSendSeparatelyPill()
         fetchContacts()
         binding.newConversationAddress.onTextChangeListener { searchString ->
             val filteredContacts = ArrayList<SimpleContact>()
@@ -133,6 +137,25 @@ class NewConversationActivity : SimpleActivity() {
         binding.contactsLetterFastscrollerThumb.setupWithFastScroller(binding.contactsLetterFastscroller)
         binding.contactsLetterFastscrollerThumb.textColor = properPrimaryColor.getContrastColor()
         binding.contactsLetterFastscrollerThumb.thumbColor = properPrimaryColor.getColorStateList()
+    }
+
+    /** "Text several people, each on their own", under the box: opens that screen. Not while sharing from another app. */
+    private fun addSendSeparatelyPill() {
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) return
+        if (findViewById<android.view.View>(R.id.new_conversation_separately) != null) return
+        val pill = PillUi(this).bigPill(getString(R.string.send_separately_pill), filled = false).apply {
+            id = R.id.new_conversation_separately
+            setOnClickListener { startActivity(Intent(this@NewConversationActivity, SendSeparatelyActivity::class.java)) }
+        }
+        val side = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val params = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            addRule(RelativeLayout.BELOW, R.id.add_contact_divider)
+            marginStart = side
+            marginEnd = side
+            topMargin = side / 2
+        }
+        binding.newConversationHolder.addView(pill, params)
+        (binding.suggestionsLabel.layoutParams as? RelativeLayout.LayoutParams)?.addRule(RelativeLayout.BELOW, pill.id)
     }
 
     private fun isThirdPartyIntent(): Boolean {

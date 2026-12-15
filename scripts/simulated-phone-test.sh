@@ -181,7 +181,7 @@ settings_page_of() {
         "Swipes on the chat list"|"Favorites row"|"Left (left hand)") echo "Chat list\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
-        "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
+        "Triple"|"Normal"|"Who only"|"Who and what"|"Bedtime quiet") echo "Notifications\"" ;;
         "Off"|"5 seconds") echo "Sending\"" ;;
         *) echo "" ;;
     esac
@@ -415,7 +415,7 @@ in_part() {
     [ -z "$PART" ] && return 0
     case "$PART:$1" in
         1:6|1:7|1:8|1:11|1:12|1:13|1:25) return 0 ;;
-        2:9|2:10|2:14|2:15|2:16) return 0 ;;
+        2:9|2:10|2:14|2:15|2:16|2:26) return 0 ;;
         3:17|3:18|3:19|3:20|3:21|3:22|3:23|3:24) return 0 ;;
     esac
     return 1
@@ -459,6 +459,13 @@ open_visitor_chat() {
     wait_for "$PKG:id/thread_type_message" 20
 }
 app_prefs() { adb shell run-as "$PKG" cat "shared_prefs/$1.xml" 2>/dev/null; }
+# Closes the keyboard only when it is open: a Back with no keyboard would leave the screen instead.
+hide_keyboard() {
+    if adb shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then
+        adb shell input keyevent KEYCODE_BACK
+        sleep 1
+    fi
+}
 
 # ---------------------------------------------------------------- 1. opens
 log "Opening the app"
@@ -2471,6 +2478,193 @@ if open_setting "Off" && wait_for 'Off, chosen"' 8; then
 else
     snap "undo-off"
     fail "could not set the Undo time to Off"
+fi
+go_to_chat_list || true
+fi
+
+# ---------------------------------------------------------------- 26. exact times, bedtime quiet, Save as PDF, texting several people
+# Asked for in December 2026. Runs late in part 2 and leaves Bedtime quiet off for everything after it.
+if in_part 26; then
+log "Checking exact times, Bedtime quiet, Save as PDF and texting several people"
+
+# dragging a chat to the left shows every text's exact time; letting go hides them again
+if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    hide_keyboard
+    adb shell input motionevent DOWN 760 900
+    for x in 720 660 580 500 420 380; do adb shell input motionevent MOVE "$x" 902; done
+    sleep 1
+    snap "exact-times-while-dragging"
+    cp "$OUT/$(printf "%02d" "$STEP")-exact-times-while-dragging.xml" "$OUT/current.xml" 2>/dev/null || dump_ui "$OUT/current.xml" || true
+    if grep -E -q "text=\"[0-9]{1,2}:[0-9]{2}[^\"]*\" resource-id=\"$PKG:id/thread_message_exact_time\"" "$OUT/current.xml"; then
+        pass "dragging a chat to the left shows each text's exact time"
+    else
+        fail "dragging a chat to the left did not show the texts' exact times (see exact-times-while-dragging)"
+    fi
+    adb shell input motionevent UP 380 902
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "$PKG:id/thread_message_exact_time"; then
+        fail "the exact times stayed after letting go"
+    else
+        pass "letting go hides the exact times again"
+    fi
+    if screen_has "$PKG:id/thread_type_message"; then pass "the chat is still open after dragging"; else fail "dragging to the left closed the chat"; fi
+else
+    fail "could not open the friend's chat to drag it"
+fi
+
+# Save as PDF: asks which texts, then opens the phone's print screen with the chat on it
+if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    if chat_menu "Save as PDF" && wait_for 'text="The whole chat"' 8; then
+        pass "Save as PDF asks which texts to save"
+        tap 'text="The whole chat"' || true
+        PRINT_OPEN=0
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 2
+            if resumed_screen | grep -q "printspooler"; then PRINT_OPEN=1; break; fi
+        done
+        sleep 3
+        snap "save-as-pdf-print-screen"
+        if [ "$PRINT_OPEN" = 1 ]; then
+            pass "Save as PDF opens the phone's print screen"
+        else
+            fail "Save as PDF did not open the phone's print screen (see save-as-pdf-print-screen)"
+        fi
+        # out of the print screen without saving or printing anything
+        for i in 1 2 3; do
+            resumed_screen | grep -q "printspooler" || break
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+        done
+        if app_is_alive; then pass "the app is fine after leaving the print screen"; else fail "the app stopped after the print screen"; fi
+    else
+        snap "save-as-pdf-menu"
+        fail "Save as PDF is not in the chat's menu, or did not ask which texts"
+    fi
+else
+    fail "could not open the friend's chat for Save as PDF"
+fi
+
+# Bedtime quiet: off at first; on shows its times and the pinned-chats choice; off again
+if open_setting "Bedtime quiet"; then
+    # the page may need a little scrolling to show all of it: what was seen on any of the looks counts
+    BED_ON=0; BED_FROM=0; BED_PINNED=0; BED_START=0; BED_END=0; BED_PINNED_ON=0
+    for i in 1 2 3; do
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        cat "$OUT/current.xml" >> "$OUT/bedtime-pages.xml"
+        screen_has 'content-desc="Bedtime quiet: On' && BED_ON=1
+        screen_has 'text="Quiet from"' && BED_FROM=1
+        screen_has 'text="Pinned chats still ring"' && BED_PINNED=1
+        screen_has 'content-desc="Pinned chats still ring: On' && BED_PINNED_ON=1
+        screen_has 'text="10:00' && BED_START=1
+        screen_has 'text="7:00' && BED_END=1
+        if [ "$BED_ON" = 1 ] && [ "$BED_FROM" = 1 ] && [ "$BED_PINNED" = 1 ] && [ "$BED_START" = 1 ] && [ "$BED_END" = 1 ]; then break; fi
+        adb shell input swipe 540 1500 540 1100 300
+    done
+    snap "bedtime-quiet-on"
+    if [ "$BED_ON" = 1 ] && [ "$BED_FROM" = 1 ] && [ "$BED_PINNED" = 1 ]; then
+        pass "Bedtime quiet switches on and shows its times and Pinned chats still ring"
+        if [ "$BED_START" = 1 ] && [ "$BED_END" = 1 ]; then
+            pass "Bedtime quiet starts out from 10:00 at night until 7:00 in the morning"
+        else
+            fail "Bedtime quiet does not start out 10:00 to 7:00 (see bedtime-pages.xml)"
+        fi
+        if [ "$BED_PINNED_ON" = 1 ]; then pass "pinned chats still ring at bedtime unless switched off"; else fail "Pinned chats still ring is not on to start with"; fi
+    else
+        fail "Bedtime quiet did not switch on or show its times (see bedtime-quiet-on)"
+    fi
+    # off again, for the checks after this one
+    if open_setting "Bedtime quiet"; then
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'content-desc="Bedtime quiet: Off' && ! screen_has 'text="Quiet from"'; then
+            pass "Bedtime quiet switches off again and its times go away"
+        else
+            snap "bedtime-quiet-off"
+            fail "Bedtime quiet did not switch off again"
+        fi
+    else
+        fail "could not get back to Bedtime quiet to switch it off"
+    fi
+else
+    snap "bedtime-quiet-missing"
+    fail "the Bedtime quiet setting is missing"
+fi
+
+# Text several people, each on their own: Cancel sends nothing; Send gives each their own text in their own chat
+SEPARATE="Each on their own check"
+if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "Text several people, each on their own" 10 \
+    && tap "Text several people, each on their own" && wait_for 'text="Who gets it"' 10; then
+    pass "Text several people opens from the new chat screen"
+    for number in "$FRIEND" "$VISITOR"; do
+        dump_ui "$OUT/current.xml" || true
+        tap 'Type a number"' || true
+        wait_for 'Phone number"' 6 || true
+        adb shell input text "$number"
+        sleep 1
+        tap 'text="Add"' || true
+        sleep 2
+    done
+    dump_ui "$OUT/current.xml" || true
+    if screen_has 'text="Send to 2 people"'; then pass "two people can be added by number"; else snap "send-separately-people"; fail "could not add two people by number"; fi
+    hide_keyboard
+    dump_ui "$OUT/current.xml" || true
+    tap 'hint="Type your text"' || tap 'text="Type your text"' || tap 'class="android.widget.EditText"' || true
+    sleep 1
+    adb shell input text "$(echo "$SEPARATE" | sed 's/ /%s/g')"
+    sleep 1
+    hide_keyboard
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "text=\"$SEPARATE\""; then pass "the text can be typed in"; else fail "the text did not get typed in"; fi
+    if tap 'text="Send to 2 people"' && wait_for 'text="Send this to 2 people?"' 8; then
+        snap "send-separately-confirm"
+        pass "sending to several people asks first, naming how many"
+        tap 'text="Cancel"' || true
+        sleep 4
+        adb shell content query --uri content://sms --projection address:body:type > "$OUT/sms-separately.txt" 2>&1 || true
+        if grep -q -F "body=$SEPARATE" "$OUT/sms-separately.txt"; then
+            fail "Cancel on the question still sent the text (see sms-separately.txt)"
+        else
+            pass "Cancel on the question sends nothing"
+        fi
+        dump_ui "$OUT/current.xml" || true
+        if tap 'text="Send to 2 people"' && wait_for 'text="Send this to 2 people?"' 8; then
+            tap 'text="Yes, send to 2 people"' || true
+            SEPARATE_FRIEND=0
+            SEPARATE_VISITOR=0
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                sleep 2
+                adb shell content query --uri content://sms --projection address:body:type:thread_id > "$OUT/sms-separately.txt" 2>&1 || true
+                grep -F "body=$SEPARATE" "$OUT/sms-separately.txt" | grep -F "$FRIEND" | grep -q "type=2" && SEPARATE_FRIEND=1
+                grep -F "body=$SEPARATE" "$OUT/sms-separately.txt" | grep -F "$VISITOR" | grep -q "type=2" && SEPARATE_VISITOR=1
+                if [ "$SEPARATE_FRIEND" = 1 ] && [ "$SEPARATE_VISITOR" = 1 ]; then break; fi
+            done
+            if [ "$SEPARATE_FRIEND" = 1 ] && [ "$SEPARATE_VISITOR" = 1 ]; then
+                pass "the text went to each person as their own text"
+            else
+                fail "the text did not go to each person on their own (see sms-separately.txt)"
+            fi
+            SEPARATE_COPIES=$(grep -c -F "body=$SEPARATE" "$OUT/sms-separately.txt" || true)
+            if [ "$SEPARATE_COPIES" = 2 ]; then pass "each person got it once"; else fail "the text is in the phone $SEPARATE_COPIES times, not twice (see sms-separately.txt)"; fi
+            SEPARATE_THREADS=$(grep -F "body=$SEPARATE" "$OUT/sms-separately.txt" | grep -o "thread_id=[0-9]*" | sort -u | wc -l | tr -d ' ')
+            if [ "$SEPARATE_THREADS" = 2 ]; then pass "it is in two separate chats, not a group"; else fail "it is in $SEPARATE_THREADS chats, not 2 (see sms-separately.txt)"; fi
+            adb shell content query --uri content://mms/part --projection text > "$OUT/mms-separately.txt" 2>&1 || true
+            if grep -q -F "$SEPARATE" "$OUT/mms-separately.txt"; then
+                fail "it also went as a group picture text (see mms-separately.txt)"
+            else
+                pass "it did not go as a group text"
+            fi
+        else
+            fail "could not get the send question again"
+        fi
+    else
+        snap "send-separately-no-confirm"
+        fail "sending to several people did not ask first"
+    fi
+else
+    snap "send-separately-missing"
+    fail "Text several people is not on the new chat screen"
 fi
 go_to_chat_list || true
 fi

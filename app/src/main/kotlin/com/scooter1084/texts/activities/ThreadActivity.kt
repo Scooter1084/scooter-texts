@@ -137,7 +137,9 @@ import com.scooter1084.texts.adapters.AutoCompleteTextViewAdapter
 import com.scooter1084.texts.adapters.ThreadAdapter
 import com.scooter1084.texts.databinding.ActivityThreadBinding
 import com.scooter1084.texts.databinding.ItemSelectedContactBinding
+import com.scooter1084.texts.dialogs.ChoicesDialog
 import com.scooter1084.texts.dialogs.GroupMessageSendDialog
+import com.scooter1084.texts.helpers.ChatPdf
 import com.scooter1084.texts.dialogs.InvalidNumberDialog
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import com.scooter1084.texts.dialogs.ScheduleMessageDialog
@@ -829,6 +831,17 @@ open class ThreadActivity : SimpleActivity() {
     /** What the More… sheet offers right now: group title, then (menu id, label) pairs. */
     private var moreChoices: List<Pair<Int, List<Pair<Int, String>>>> = emptyList()
 
+    /** Save as PDF: which texts, then the phone's print screen, where "Save as PDF" is. */
+    private fun askSavePdf() {
+        val days = listOf(31L, 183L, 366L, 0L)
+        val names = listOf(R.string.save_pdf_month, R.string.save_pdf_six_months, R.string.save_pdf_year, R.string.save_pdf_all)
+        ChoicesDialog(this, getString(R.string.save_pdf), getString(R.string.save_pdf_detail), names.map { getString(it) }) { picked ->
+            val since = if (days[picked] == 0L) 0L else System.currentTimeMillis() - days[picked] * DAY_MILLIS
+            val title = binding.threadToolbar.title?.toString()?.takeIf { it.isNotBlank() } ?: participants.getThreadTitle()
+            ChatPdf.save(this, threadId, title, since)
+        }
+    }
+
     private fun showMoreSheet() {
         PillSheet.show(this) { box, ui, close ->
             var picked = false
@@ -891,6 +904,7 @@ open class ThreadActivity : SimpleActivity() {
             R.id.dial_number -> dialNumber()
             R.id.manage_people -> managePeople()
             R.id.mark_as_unread -> markAsUnread()
+            R.id.save_pdf -> askSavePdf()
             else -> return false
         }
 
@@ -1337,11 +1351,93 @@ open class ThreadActivity : SimpleActivity() {
         })
     }
 
+    private var timeRevealReady = false
+
+    /**
+     * Dragging the chat to the left shows every text's exact time at its right, as on other phones; letting go puts
+     * the texts back. Up and down still scrolls, and two fingers still zoom (asked for in December 2026).
+     */
+    private fun setupTimeReveal() {
+        if (timeRevealReady) return
+        timeRevealReady = true
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        val most = resources.displayMetrics.density * TIME_REVEAL_DP
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        binding.threadMessagesList.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        downY = e.y
+                        dragging = false
+                    }
+
+                    MotionEvent.ACTION_MOVE -> if (!dragging && e.pointerCount == 1 && rv.scrollState != RecyclerView.SCROLL_STATE_DRAGGING) {
+                        val left = downX - e.x
+                        // clearly sideways, to the left: the times come in from the right
+                        if (left > slop && left > kotlin.math.abs(e.y - downY) * 2) {
+                            dragging = true
+                            downX = e.x
+                            rv.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                }
+                return dragging
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> showTimes(((downX - e.x) / most).coerceIn(0f, 1f))
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        dragging = false
+                        hideTimes()
+                    }
+                }
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+    }
+
+    /** [progress] 0 to 1: how far the times are in. A bubble moves left only as far as its time needs room. */
+    private fun showTimes(progress: Float) {
+        val list = binding.threadMessagesList
+        val gap = resources.displayMetrics.density * TIME_GAP_DP
+        for (i in 0 until list.childCount) {
+            val row = list.getChildAt(i)
+            val wrapper = row.findViewById<View>(R.id.thread_message_wrapper) ?: continue
+            val time = row.findViewById<View>(R.id.thread_message_exact_time) ?: continue
+            val room = (row.width - row.paddingEnd - wrapper.right).toFloat()
+            val need = time.width + gap
+            wrapper.animate().cancel()
+            time.animate().cancel()
+            wrapper.translationX = -(progress * need - room).coerceAtLeast(0f)
+            time.visibility = if (progress > 0f) View.VISIBLE else View.INVISIBLE
+            time.alpha = progress
+            time.translationX = (1f - progress) * need
+        }
+    }
+
+    private fun hideTimes() {
+        val list = binding.threadMessagesList
+        for (i in 0 until list.childCount) {
+            val row = list.getChildAt(i)
+            row.findViewById<View>(R.id.thread_message_wrapper)?.animate()?.translationX(0f)?.setDuration(TIME_HIDE_MILLIS)?.start()
+            row.findViewById<View>(R.id.thread_message_exact_time)?.let { time ->
+                time.animate().alpha(0f).translationX(time.width.toFloat()).setDuration(TIME_HIDE_MILLIS)
+                    .withEndAction { time.visibility = View.INVISIBLE }.start()
+            }
+        }
+    }
+
     /** True once you have dragged the chat yourself; until then it keeps the newest text in sight. */
     private var movedListByHand = false
 
     private fun setupScrollListener() {
         setupPinchToZoom()
+        setupTimeReveal()
         // the list gets shorter when the keyboard opens (in the pop-up above all): keep the newest text in sight
         binding.threadMessagesList.addOnLayoutChangeListener { list, _, _, _, bottom, _, _, _, oldBottom ->
             if (!movedListByHand && !heldAtNewLine && bottom != oldBottom) {
@@ -3857,6 +3953,7 @@ open class ThreadActivity : SimpleActivity() {
                 R.id.manage_people, R.id.rename_conversation, R.id.mark_as_unread,
             ),
             R.string.chat_more_reminders to listOf(R.id.remind_no_reply, R.id.cancel_remind_no_reply),
+            R.string.chat_more_save to listOf(R.id.save_pdf),
             R.string.chat_more_privacy to listOf(
                 R.id.lock_chat, R.id.unlock_chat, R.id.hide_chat, R.id.unhide_chat, R.id.move_to_spam, R.id.not_spam, R.id.block_number,
             ),
@@ -3884,6 +3981,10 @@ open class ThreadActivity : SimpleActivity() {
         private const val STAR = "★"
         private const val PERCENT = 100
         private const val PINCH_STEP = 5
+        private const val TIME_REVEAL_DP = 80
+        private const val TIME_GAP_DP = 8
+        private const val TIME_HIDE_MILLIS = 180L
+        private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
         private const val TYPE_EDIT = 14
         private const val TYPE_SEND = 15
         private const val TYPE_DELETE = 16

@@ -376,6 +376,12 @@
     <string name="text_pills_title">What would you like to do with this text?</string>
     <string name="remove_person_confirm">Take %s off the list? They will get the away message again.</string>
     <string name="open_in_popup">Open texts in a pop-up window</string>
+    <string name="bedtime_quiet">Bedtime quiet</string>
+    <string name="bedtime_quiet_detail">Each night, texts come in without a sound, a buzz or a pop-up. They still show when you pull down.</string>
+    <string name="bedtime_from">Quiet from</string>
+    <string name="bedtime_until">Quiet until</string>
+    <string name="bedtime_pinned_ring">Pinned chats still ring</string>
+    <string name="bedtime_pinned_ring_detail">Your Favorites: the chats you\'ve pinned to the top.</string>
     <string name="open_in_popup_detail">Tapping a notification shows the chat over what you\'re doing. It closes after you send. Not replying? Swipe its top away and the text is marked read.</string>
     <!-- Chat look, as pill cards -->
     <string name="more_colors">More…</string>
@@ -685,6 +691,16 @@
     <string name="weekly_backup_detail">Saves all your texts to a folder once a week, locked with a password</string>
     <string name="weekly_backup_needs_setup">Pick a folder and a password first</string>
     <string name="weekly_backup_folder">Folder</string>
+    <string name="backup_cloud_copy">Also keep a copy in Google Drive</string>
+    <string name="backup_cloud_copy_detail">After each weekly backup, a copy goes to a spot you pick in Drive (or another place). It\'s locked with the same password, and the Drive app uploads it.</string>
+    <string name="backup_cloud_copy_updated">Copy updated %s</string>
+    <string name="backup_cloud_copy_waiting">The copy is updated after the next backup</string>
+    <string name="backup_cloud_copy_failed">The copy couldn\'t be updated: %s</string>
+    <string name="backup_cloud_copy_lost">Can\'t reach the copy any more. Tap to pick its place again.</string>
+    <string name="backup_cloud_copy_pick_again">Pick another place</string>
+    <string name="backup_cloud_copy_stop">Stop keeping a copy</string>
+    <string name="backup_cloud_copy_file">Scooter Texts backup copy.json</string>
+    <string name="backup_cloud_copy_saved">Copy saved</string>
     <string name="weekly_backup_folder_lost">The app can\'t reach this folder any more. Pick it again.</string>
     <string name="weekly_backup_pick">Pick</string>
     <string name="weekly_backup_password_detail">Needed to open a backup. Keep it somewhere safe: without it the backup can\'t be opened.</string>
@@ -922,5 +938,64 @@
     <string name="chat_more_person">👤  This chat</string>
     <string name="chat_more_reminders">⏰  Reminders</string>
     <string name="chat_more_privacy">🔒  Privacy</string>
+    <string name="chat_more_save">💾  Save</string>
+    <string name="send_separately_pill">👥  Text several people, each on their own</string>
+    <string name="send_separately_title">Text several people</string>
+    <string name="send_separately_note">Each person gets the text as their own, and their reply comes back to their own chat, never a group. Nothing goes until you say Send at the end.</string>
+    <string name="send_separately_who">Who gets it</string>
+    <string name="send_separately_add">➕  Add a person</string>
+    <string name="send_separately_remove">Remove</string>
+    <string name="send_separately_type_number">🔢  Type a number</string>
+    <string name="send_separately_number_hint">Phone number</string>
+    <string name="send_separately_add_number">Add</string>
+    <string name="send_separately_bad_number">That doesn\'t look like a phone number</string>
+    <string name="send_separately_words">The text</string>
+    <string name="send_separately_hint">Type your text</string>
+    <string name="send_separately_send_nobody">Add people first</string>
+    <string name="send_separately_sending">Sending…</string>
+    <string name="send_separately_no_words">Type the text first</string>
+    <string name="send_separately_no_number">That contact has no phone number</string>
+    <string name="send_separately_already">Already on the list</string>
+    <string name="send_separately_too_many">Up to %d people at a time</string>
+    <string name="send_separately_no_contacts_app">The phone has no contacts app to pick from</string>
+    <string name="send_separately_confirm_detail">Each gets it as their own text: %s</string>
+    <string name="send_separately_some_failed">Sent to %1$d of %2$d</string>
+    <string name="send_separately_some_failed_detail">It couldn\'t go to: %s. The text is kept as a draft in their chats, and they\'re still on the list to try again.</string>
+    <plurals name="send_separately_send">
+        <item quantity="one">Send to %d person</item>
+        <item quantity="other">Send to %d people</item>
+    </plurals>
+    <plurals name="send_separately_yes_send">
+        <item quantity="one">Yes, send to %d person</item>
+        <item quantity="other">Yes, send to %d people</item>
+    </plurals>
+    <plurals name="send_separately_confirm_title">
+        <item quantity="one">Send this to %d person?</item>
+        <item quantity="other">Send this to %d people?</item>
+    </plurals>
+    <plurals name="send_separately_sent">
+        <item quantity="one">Sent to %d person</item>
+        <item quantity="other">Sent to all %d people</item>
+    </plurals>
+    <string name="save_pdf">Save as PDF</string>
+    <string name="save_pdf_detail">Which texts? Then choose Save as PDF on the next screen (or a printer).</string>
+    <string name="save_pdf_month">The last month</string>
+    <string name="save_pdf_six_months">The last 6 months</string>
+    <string name="save_pdf_year">The last year</string>
+    <string name="save_pdf_all">The whole chat</string>
+    <string name="save_pdf_getting_ready">Getting the texts ready…</string>
+    <string name="save_pdf_nothing">There are no texts in that time to save</string>
+    <string name="save_pdf_failed">The PDF couldn\'t be made</string>
+    <string name="save_pdf_job">Scooter Texts - %s</string>
+    <string name="save_pdf_saved_on">Saved %s from Scooter Texts.</string>
+    <string name="save_pdf_picture">📷 Picture</string>
+    <string name="save_pdf_video">🎬 Video</string>
+    <string name="save_pdf_voice">🎤 Voice note</string>
+    <string name="save_pdf_contact">👤 Contact card</string>
+    <string name="save_pdf_file">📎 %s</string>
+    <plurals name="save_pdf_summary">
+        <item quantity="one">%1$d text, %2$s to %3$s.</item>
+        <item quantity="other">%1$d texts, %2$s to %3$s.</item>
+    </plurals>
     <string name="delete_scheduled_confirm">Delete this scheduled text? It won\'t be sent.</string>
 </resources>

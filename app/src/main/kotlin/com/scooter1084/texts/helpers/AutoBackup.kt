@@ -130,6 +130,95 @@ class AutoBackup(private val context: Context) {
     /** Why the last backup didn't work, in plain words, or null. */
     val lastProblem: String? get() = prefs.getString(KEY_PROBLEM, null)
 
+    /**
+     * A second copy of each weekly backup, written over one file the user picked, in Google Drive or any other place
+     * the phone offers. The Drive app uploads it: Scooter Texts itself never goes online. It is locked with the same
+     * password as the backup.
+     */
+    val cloudCopy: Uri? get() = prefs.getString(KEY_CLOUD, null)?.let { Uri.parse(it) }
+    val lastCloudCopyAt get() = prefs.getLong(KEY_CLOUD_LAST, 0L)
+    val cloudProblem: String? get() = prefs.getString(KEY_CLOUD_PROBLEM, null)
+
+    /** The copy's file name as the phone shows it, or null if it can't be reached any more. */
+    fun cloudCopyName(): String? = cloudCopy?.let {
+        try {
+            DocumentFile.fromSingleUri(context, it)?.takeIf { file -> file.exists() }?.name
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Keeps a copy at [uri] from now on (null: no copy any more; the file already there stays). */
+    fun setCloudCopy(uri: Uri?) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        cloudCopy?.takeIf { it != uri }?.let {
+            try {
+                context.contentResolver.releasePersistableUriPermission(it, flags)
+            } catch (_: Exception) {
+            }
+        }
+        if (uri == null) {
+            prefs.edit().remove(KEY_CLOUD).remove(KEY_CLOUD_LAST).remove(KEY_CLOUD_PROBLEM).apply()
+            return
+        }
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: Exception) {
+            // the place didn't offer a lasting permission: the next copy will say so if it fails
+        }
+        prefs.edit().putString(KEY_CLOUD, uri.toString()).remove(KEY_CLOUD_LAST).remove(KEY_CLOUD_PROBLEM).apply()
+    }
+
+    /** Copies the newest weekly backup to the picked place now (right after it's picked). True if it worked. */
+    fun copyNewestToCloud(): Boolean {
+        val dir = folder?.let { DocumentFile.fromTreeUri(context, it) } ?: return false
+        val newest = try {
+            dir.listFiles().filter { it.name?.startsWith(FILE_PREFIX) == true }.maxByOrNull { it.name.orEmpty() }
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return copyToCloud(newest.uri)
+    }
+
+    /** Writes the backup at [from] over the copy. Never touches the backup itself. */
+    private fun copyToCloud(from: Uri): Boolean {
+        val to = cloudCopy ?: return false
+        val problem = try {
+            val input = context.contentResolver.openInputStream(from) ?: throw java.io.IOException("the new backup wouldn't open")
+            input.use { source ->
+                val output = openForReplacing(to) ?: throw java.io.IOException("it wouldn't open for saving. Pick the place again")
+                output.use { source.copyTo(it, COPY_BUFFER) }
+            }
+            null
+        } catch (e: Exception) {
+            e.message ?: e.javaClass.simpleName
+        }
+        prefs.edit().apply {
+            if (problem == null) {
+                putLong(KEY_CLOUD_LAST, System.currentTimeMillis())
+                remove(KEY_CLOUD_PROBLEM)
+            } else {
+                putString(KEY_CLOUD_PROBLEM, problem)
+            }
+        }.apply()
+        return problem == null
+    }
+
+    /**
+     * Opened so the old contents go first ("wt"), so a shorter backup never leaves the end of the old one behind.
+     * Google Drive replaces the whole file whatever it is asked, so there a plain "w" is fine too.
+     */
+    private fun openForReplacing(uri: Uri): java.io.OutputStream? {
+        val modes = if (uri.authority?.startsWith(GOOGLE_DRIVE_AUTHORITY) == true) listOf("wt", "rwt", "w") else listOf("wt", "rwt")
+        for (mode in modes) {
+            try {
+                context.contentResolver.openOutputStream(uri, mode)?.let { return it }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
     /** Makes one backup now. Returns true if it was saved. Runs on the calling thread. */
     /**
      * Android looks in once a day; the backup itself only runs once a week, or once a day at most
@@ -196,7 +285,11 @@ class AutoBackup(private val context: Context) {
                         } finally {
                             if (!saved) file.delete()
                         }
-                        if (saved) removeOldBackups(dir)
+                        if (saved) {
+                            removeOldBackups(dir)
+                            // the copy can fail on its own (Drive full, the file deleted there): the backup still counts
+                            if (cloudCopy != null) copyToCloud(file.uri)
+                        }
                     }
                 }
             }
@@ -238,6 +331,12 @@ class AutoBackup(private val context: Context) {
         private const val RETRY_HOURS = 20L
         private const val KEY_LAST_FAILED = "last_failed"
         private const val KEY_PROBLEM = "problem"
+        private const val KEY_CLOUD = "cloud_copy"
+        private const val KEY_CLOUD_LAST = "cloud_copy_last"
+        private const val KEY_CLOUD_PROBLEM = "cloud_copy_problem"
+        private const val GOOGLE_DRIVE_AUTHORITY = "com.google.android.apps.docs.storage"
+        private const val COPY_BUFFER = 64 * 1024
+        const val CLOUD_COPY_MIME = "application/json"
         private const val KEY_SNOOZED_UNTIL = "reminder_snoozed_until"
         private const val REMIND_AFTER_DAYS = 8L
         private const val SNOOZE_DAYS = 3L

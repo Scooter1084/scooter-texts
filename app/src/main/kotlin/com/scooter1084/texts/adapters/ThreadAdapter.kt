@@ -115,6 +115,9 @@ import com.scooter1084.texts.models.ThreadItem.ThreadSending
 import com.scooter1084.texts.models.ThreadItem.ThreadSent
 import com.scooter1084.texts.models.ThreadItem.ThreadWaiting
 import org.joda.time.DateTime
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ThreadAdapter(
     activity: SimpleActivity,
@@ -469,9 +472,23 @@ class ThreadAdapter(
         }
     }
 
+    /** Each text's own time, as the phone shows times (12 or 24 hour). */
+    private val exactTimeFormat by lazy { SimpleDateFormat(activity.getTimeFormat(), Locale.getDefault()) }
+
     private fun setupView(holder: ViewHolder, view: View, message: Message) {
         ItemMessageBinding.bind(view).apply {
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
+            // the exact time, shown at the right while the chat is dragged to the left (ThreadActivity.showTimes)
+            threadMessageWrapper.animate().cancel()
+            threadMessageWrapper.translationX = 0f
+            threadMessageExactTime.apply {
+                animate().cancel()
+                text = exactTimeFormat.format(Date(message.millis()))
+                setTextColor(look.onBackgroundTextColor(textColor))
+                visibility = View.INVISIBLE
+                alpha = 0f
+                translationX = 0f
+            }
             threadMessageBody.apply {
                 setText(message.body, TextView.BufferType.SPANNABLE)
                 // links ask first and show where they really go

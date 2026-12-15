@@ -46,6 +46,7 @@ import com.scooter1084.texts.extensions.emptyMessagesRecycleBin
 import com.scooter1084.texts.extensions.launchChatLook
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.helpers.AutoReply
+import com.scooter1084.texts.helpers.Bedtime
 import com.scooter1084.texts.helpers.FILE_SIZE_100_KB
 import com.scooter1084.texts.helpers.FILE_SIZE_1_MB
 import com.scooter1084.texts.helpers.FILE_SIZE_200_KB
@@ -272,6 +273,15 @@ class SettingsActivity : SimpleActivity() {
                     ui.button(card, getString(R.string.open_phone_notification_settings)) { openPhoneNotificationSettings() }
                 }
                 onOff(card, R.string.open_in_popup, R.string.open_in_popup_detail, config.openTextsInPopup) { config.openTextsInPopup = it }
+                // bedtime: texts come in without a sound for a set time each night (pinned chats can still ring)
+                onOff(card, R.string.bedtime_quiet, R.string.bedtime_quiet_detail, config.bedtimeQuiet) { config.bedtimeQuiet = it }
+                if (config.bedtimeQuiet) {
+                    ui.row(card, getString(R.string.bedtime_from), value = Bedtime.label(this, config.bedtimeStart)) { pickBedtime(start = true) }
+                    ui.row(card, getString(R.string.bedtime_until), value = Bedtime.label(this, config.bedtimeEnd)) { pickBedtime(start = false) }
+                    onOff(card, R.string.bedtime_pinned_ring, R.string.bedtime_pinned_ring_detail, config.bedtimePinnedRing) {
+                        config.bedtimePinnedRing = it
+                    }
+                }
             }
 
             SECTION_HELPERS -> {
@@ -368,6 +378,19 @@ class SettingsActivity : SimpleActivity() {
                 ui.row(card, getString(R.string.about_title)) { startActivity(Intent(this, AboutScooterActivity::class.java)) }
             }
         }
+    }
+
+    /** Bedtime quiet's start ([start]) or end time, on the phone's own clock picker. */
+    private fun pickBedtime(start: Boolean) {
+        val current = if (start) config.bedtimeStart else config.bedtimeEnd
+        android.app.TimePickerDialog(
+            this,
+            { _, hour, minute ->
+                if (start) config.bedtimeStart = hour * 60 + minute else config.bedtimeEnd = hour * 60 + minute
+                build()
+            },
+            current / 60, current % 60, DateFormat.is24HourFormat(this),
+        ).show()
     }
 
     private fun countRecycleBin() {
