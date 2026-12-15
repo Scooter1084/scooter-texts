@@ -406,6 +406,13 @@ unread_count() {
     adb shell content query --uri content://sms/inbox --projection address:read 2>/dev/null \
         | grep -F "address=$FRIEND" | grep -c "read=0" || true
 }
+# Swipes the friend's chat left to right and taps "Mark as read" or "Mark as unread" in the question that follows.
+swipe_mark() {
+    swipe_chat 300 650 3000 || return 1
+    wait_for "text=\"Mark as $1\"" 8 || return 1
+    tap "text=\"Mark as $1\"" || return 1
+    sleep 3
+}
 swipe_chat() {
     local pos y
     dump_ui "$OUT/current.xml" || return 1
@@ -1414,19 +1421,34 @@ if go_to_chat_list && screen_has "text=\"$FRIEND\""; then
     sleep 4
     go_to_chat_list || true
     BEFORE=$(unread_count)
+    # the swipe asks first: Mark as read or Mark as unread, and Cancel changes nothing
     swipe_chat 300 650 3000 || true
-    AFTER=$(unread_count)
-    swipe_chat 300 650 3000 || true
-    AGAIN=$(unread_count)
-    snap "after-read-swipes"
-    if { [ "$BEFORE" = 0 ] && [ "$AFTER" != 0 ] && [ "$AGAIN" = 0 ]; } || { [ "$BEFORE" != 0 ] && [ "$AFTER" = 0 ] && [ "$AGAIN" != 0 ]; }; then
-        pass "swiping a chat left to right flips it between read and unread"
+    if wait_for 'text="Mark as unread"' 8 && screen_has 'text="Mark as read"'; then
+        pass "swiping a chat left to right asks: Mark as read or Mark as unread"
+        snap "read-prompt"
+        tap 'text="Cancel"' || true
+        sleep 3
+        if [ "$(unread_count)" = "$BEFORE" ]; then
+            pass "Cancel leaves the chat as it was"
+        else
+            fail "Cancel changed the chat (unread texts: $BEFORE, then $(unread_count))"
+        fi
     else
-        fail "swiping left to right did not flip read/unread (unread texts: $BEFORE, then $AFTER, then $AGAIN)"
+        snap "no-read-prompt"
+        fail "swiping a chat left to right did not ask Mark as read or Mark as unread"
+    fi
+    go_to_chat_list || true
+    swipe_mark read || true
+    AFTER=$(unread_count)
+    if [ "$BEFORE" != 0 ] && [ "$AFTER" = 0 ]; then
+        pass "Mark as read from the swipe marks the chat read"
+    else
+        fail "Mark as read from the swipe did not mark the chat read (unread texts: $BEFORE, then $AFTER)"
     fi
     # marked unread: exactly one text unread, the newest
-    if [ "$(unread_count)" = 0 ]; then swipe_chat 300 650 3000 || true; fi
+    swipe_mark unread || true
     MARKED=$(unread_count)
+    snap "after-read-swipes"
     adb shell content query --uri content://sms/inbox --projection address:body:read 2>/dev/null \
         | grep -F "address=$FRIEND" > "$OUT/sms-marked-unread.txt" || true
     if [ "$MARKED" = 1 ] && grep -F "body=Unread check two" "$OUT/sms-marked-unread.txt" | grep -q "read=0"; then
@@ -1957,6 +1979,20 @@ fi
 if go_to_chat_list && wait_for 'text="All chats"' 15 && tap 'text="Unread only' && sleep 2 && wait_for 'text="All chats"' 8 && grep -E -q 'Unread only[^"]*, chosen"' "$OUT/current.xml"; then
     pass "the chat list can show unread chats only"
     snap "unread-only"
+    # remembered: the app closed and opened again still shows Unread only
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+    adb shell am kill "$PKG" > /dev/null 2>&1 || true
+    sleep 1
+    if [ -n "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')" ]; then
+        echo "note: the app was still running after being closed, so the Unread only memory check did not test a closed app" >> "$OUT/results.txt"
+    fi
+    if go_to_chat_list && wait_for 'text="All chats"' 15 && grep -E -q 'Unread only[^"]*, chosen"' "$OUT/current.xml"; then
+        pass "the chat list opens on Unread only when it was left on it"
+    else
+        snap "unread-only-forgotten"
+        fail "after closing the app, the chat list forgot Unread only"
+    fi
     if tap 'text="All chats"' && wait_for 'All chats, chosen"' 8 && wait_for "${VISITOR}\"" 15; then
         pass "All chats brings every chat back"
     else

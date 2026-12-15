@@ -5,6 +5,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.TextCleanup
 import com.scooter1084.texts.dialogs.CallPromptDialog
+import com.scooter1084.texts.dialogs.ReadPromptDialog
 import com.scooter1084.texts.extensions.dialNumber
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.markThreadMessagesUnread
@@ -537,7 +538,7 @@ class MainActivity : SimpleActivity() {
 
     /** The word shown behind a chat while it is swiped, or null when this chat cannot do the action. */
     private fun swipeLabel(conversation: Conversation, action: Int): String? = when (action) {
-        ChatSwipes.READ -> getString(if (conversation.read) R.string.swipe_mark_unread else R.string.swipe_mark_read)
+        ChatSwipes.READ -> getString(R.string.swipe_action_read)
         ChatSwipes.CALL -> if (canCall(conversation)) getString(R.string.call_now) else null
         ChatSwipes.PIN -> {
             val pinned = config.pinnedConversations.contains(conversation.threadId.toString())
@@ -550,14 +551,17 @@ class MainActivity : SimpleActivity() {
 
     private fun runChatSwipe(conversation: Conversation, action: Int) {
         when (action) {
-            ChatSwipes.READ -> ensureBackgroundThread {
-                if (conversation.read) {
-                    markThreadMessagesUnread(conversation.threadId)
-                } else {
-                    markThreadMessagesRead(conversation.threadId)
-                    notificationManager.cancel(conversation.threadId.hashCode())
+            // always asks: Mark as read or Mark as unread (a stray swipe changes nothing)
+            ChatSwipes.READ -> ReadPromptDialog(this, conversation.title, conversation.read) { read ->
+                ensureBackgroundThread {
+                    if (read) {
+                        markThreadMessagesRead(conversation.threadId)
+                        notificationManager.cancel(conversation.threadId.hashCode())
+                    } else {
+                        markThreadMessagesUnread(conversation.threadId)
+                    }
+                    runOnUiThread { refreshConversations() }
                 }
-                runOnUiThread { refreshConversations() }
             }
 
             ChatSwipes.CALL -> if (canCall(conversation)) {

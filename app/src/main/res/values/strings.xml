@@ -339,8 +339,6 @@
     <string name="swipe_action_pin">Pin / unpin</string>
     <string name="swipe_action_nothing">Nothing</string>
     <string name="swipes_note">Call always asks first, so a stray swipe never dials anyone. A swipe never deletes or sends anything.</string>
-    <string name="swipe_mark_read">Read</string>
-    <string name="swipe_mark_unread">Unread</string>
     <string name="swipe_pin">Pin</string>
     <string name="call_now">Call</string>
     <string name="call_question">Call %s?</string>

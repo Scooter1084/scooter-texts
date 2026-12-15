@@ -17,6 +17,11 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun getUseSIMIdAtNumber(number: String) = prefs.getInt(USE_SIM_ID_PREFIX + number, 0)
 
+    /** The chat list's pills: Unread only (true) or All chats; the app opens on the one last chosen. */
+    var chatListUnreadOnly: Boolean
+        get() = prefs.getBoolean("chat_list_unread_only", false)
+        set(unreadOnly) = prefs.edit().putBoolean("chat_list_unread_only", unreadOnly).apply()
+
     var showCharacterCounter: Boolean
         get() = prefs.getBoolean(SHOW_CHARACTER_COUNTER, false)
         set(showCharacterCounter) = prefs.edit()

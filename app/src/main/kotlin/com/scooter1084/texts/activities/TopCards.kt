@@ -46,8 +46,8 @@ class TopCards(
     private val ui = PillUi(activity)
     private var lastChats: List<Conversation> = emptyList()
 
-    /** "Unread only": the chat list shows just the chats with unread texts. Starts on All each time. */
-    var unreadOnly = false
+    /** "Unread only": the chat list shows just the chats with unread texts. The app opens on the one last chosen. */
+    var unreadOnly = activity.config.chatListUnreadOnly
         private set
     var onFilterChanged: (() -> Unit)? = null
     private var bottomInset = 0
@@ -130,6 +130,7 @@ class TopCards(
             val on = it == 1
             if (on == unreadOnly) return@choices
             unreadOnly = on
+            activity.config.chatListUnreadOnly = on
             show(lastChats)
             onFilterChanged?.invoke()
             list.scrollToPosition(0)
