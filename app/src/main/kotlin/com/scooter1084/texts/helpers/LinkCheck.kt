@@ -39,6 +39,11 @@ object LinkCheck {
 
     private var lastLinkTap = 0L
 
+    /** A tap on something in a text (a link, a phone number, a day and time): the bubble's own tap stays quiet. */
+    fun noteTap() {
+        lastLinkTap = android.os.SystemClock.uptimeMillis()
+    }
+
     /** True right after a link was tapped, so the bubble's own tap (which Android also fires) can stay quiet. */
     fun linkJustTapped() = android.os.SystemClock.uptimeMillis() - lastLinkTap < LINK_TAP_MILLIS
 

@@ -35,6 +35,7 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
+import com.scooter1084.texts.helpers.LastWriters
 import com.scooter1084.texts.helpers.MessagingCache
 import com.scooter1084.texts.models.Conversation
 
@@ -98,6 +99,28 @@ abstract class BaseConversationsAdapter(
     fun redrawRows() {
         forgetRowFacts()
         notifyDataSetChanged()
+    }
+
+    // who wrote the newest text in each group chat ("Jane"), for "Jane: See you at 5"
+    private var lastWriters: Map<Long, String> = emptyMap()
+
+    /** Works out who wrote last in each group chat, off the screen's thread, and redraws if that changed. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateLastWriters(chats: List<Conversation>) {
+        if (chats.none { it.isGroupConversation }) return
+        ensureBackgroundThread {
+            val found = try {
+                LastWriters.of(activity, chats)
+            } catch (_: Exception) {
+                return@ensureBackgroundThread
+            }
+            activity.runOnUiThread {
+                if (found != lastWriters) {
+                    lastWriters = found
+                    notifyDataSetChanged()
+                }
+            }
+        }
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -207,7 +230,9 @@ abstract class BaseConversationsAdapter(
                 text = if (isLocked(conversation.threadId)) {
                     activity.getString(R.string.locked_chat)
                 } else {
-                    smsDraft ?: conversation.snippet
+                    // a group chat says who wrote last: "Jane: See you at 5"
+                    smsDraft ?: lastWriters[conversation.threadId]?.takeIf { conversation.snippet.isNotBlank() }
+                        ?.let { "$it: ${conversation.snippet}" } ?: conversation.snippet
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 0.9f)
             }

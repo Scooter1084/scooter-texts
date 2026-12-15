@@ -631,6 +631,7 @@ class MainActivity : SimpleActivity() {
                         showOrHidePlaceholder(currentList.isEmpty())
                     }
                 }
+                updateLastWriters(listed)
             }
         } catch (_: Exception) {
         }

@@ -66,6 +66,11 @@ import com.scooter1084.texts.databinding.ItemThreadDateTimeBinding
 import com.scooter1084.texts.databinding.ItemThreadErrorBinding
 import com.scooter1084.texts.databinding.ItemThreadSendingBinding
 import com.scooter1084.texts.databinding.ItemThreadWaitingBinding
+import com.scooter1084.texts.databinding.ItemThreadNewLineBinding
+import com.scooter1084.texts.helpers.TextActions
+import com.scooter1084.texts.helpers.TextFinds
+import com.scooter1084.texts.helpers.THREAD_NEW_LINE
+import com.scooter1084.texts.models.ThreadItem.ThreadNewLine
 import com.scooter1084.texts.databinding.ItemThreadSuccessBinding
 import com.scooter1084.texts.dialogs.DeleteConfirmationDialog
 import com.scooter1084.texts.dialogs.MessageDetailsDialog
@@ -240,7 +245,7 @@ class ThreadAdapter(
 
     override fun getSelectableItemCount() = currentList.filterIsInstance<Message>().size
 
-    override fun getIsItemSelectable(position: Int) = !isThreadDateTime(position)
+    override fun getIsItemSelectable(position: Int) = !isThreadDateTime(position) && currentList.getOrNull(position) !is ThreadNewLine
 
     override fun getItemSelectionKey(position: Int): Int? {
         return (currentList.getOrNull(position) as? Message)?.getSelectionKey()
@@ -257,6 +262,7 @@ class ThreadAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = when (viewType) {
             THREAD_DATE_TIME -> ItemThreadDateTimeBinding.inflate(layoutInflater, parent, false)
+            THREAD_NEW_LINE -> ItemThreadNewLineBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_ERROR -> ItemThreadErrorBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENT -> ItemThreadSuccessBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENDING -> ItemThreadSendingBinding.inflate(layoutInflater, parent, false)
@@ -274,6 +280,7 @@ class ThreadAdapter(
         holder.bindView(item, isClickable, isLongClickable) { itemView, _ ->
             when (item) {
                 is ThreadDateTime -> setupDateTime(itemView, item)
+                is ThreadNewLine -> setupNewLine(itemView, item)
                 is ThreadError -> setupThreadError(itemView)
                 is ThreadSent -> setupThreadSuccess(itemView, item.delivered)
                 is ThreadSending -> setupThreadSending(itemView)
@@ -292,6 +299,7 @@ class ThreadAdapter(
                 val key = (item.date.toLong() shl SIM_BITS) or sim
                 generateStableId(THREAD_DATE_TIME, key)
             }
+            is ThreadNewLine -> generateStableId(THREAD_NEW_LINE, 0L)
             is ThreadError -> generateStableId(THREAD_SENT_MESSAGE_ERROR, item.messageId)
             is ThreadSending -> generateStableId(THREAD_SENT_MESSAGE_SENDING, item.messageId)
             is ThreadWaiting -> generateStableId(THREAD_WAITING_TO_SEND, 0L)
@@ -302,6 +310,7 @@ class ThreadAdapter(
     override fun getItemViewType(position: Int): Int {
         return when (val item = getItem(position)) {
             is ThreadDateTime -> THREAD_DATE_TIME
+            is ThreadNewLine -> THREAD_NEW_LINE
             is ThreadError -> THREAD_SENT_MESSAGE_ERROR
             is ThreadSent -> THREAD_SENT_MESSAGE_SENT
             is ThreadSending -> THREAD_SENT_MESSAGE_SENDING
@@ -438,18 +447,25 @@ class ThreadAdapter(
     fun updateMessages(
         newMessages: List<ThreadItem>,
         scrollPosition: Int = -1,
-        smoothScroll: Boolean = false
+        smoothScroll: Boolean = false,
+        alignTop: Boolean = false,
+        onDone: (() -> Unit)? = null,
     ) {
         val latestMessages = newMessages.toMutableList()
         submitList(latestMessages) {
             refreshBadges(onlyIfChanged = true)
             if (scrollPosition != -1) {
-                if (smoothScroll) {
+                val manager = recyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+                if (alignTop && manager != null) {
+                    // the new-texts line at the top of the screen, the texts after it below
+                    manager.scrollToPositionWithOffset(scrollPosition, 0)
+                } else if (smoothScroll) {
                     recyclerView.smoothScrollToPosition(scrollPosition)
                 } else {
                     recyclerView.scrollToPosition(scrollPosition)
                 }
             }
+            onDone?.invoke()
         }
     }
 
@@ -457,10 +473,14 @@ class ThreadAdapter(
         ItemMessageBinding.bind(view).apply {
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
             threadMessageBody.apply {
-                text = message.body
+                setText(message.body, TextView.BufferType.SPANNABLE)
                 // links ask first and show where they really go
                 LinkCheck.guardLinks(this, activity)
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
+                // phone numbers, addresses, and days with times can be tapped too
+                TextActions.addTaps(this, activity, message.date.toLong(), message.body)
+                // a text that's just one to three emoji shows them big
+                val emoji = TextFinds.emojiOnlyCount(message.body)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, if (emoji in 1..JUMBO_EMOJI_MOST) jumboSize() else fontSize)
                 beVisibleIf(message.body.isNotEmpty())
                 setOnLongClickListener {
                     holder.viewLongClicked()
@@ -506,7 +526,7 @@ class ThreadAdapter(
 
             // in a group chat, who wrote it: their first name over the first of their texts in a row
             val writer = if (message.isReceivedMessage() && message.participants.size > 1) writerName(message)?.takeIf { it.isNotBlank() } else null
-            val showWriter = writer != null && !sameWriterJustBefore(holder.bindingAdapterPosition, message)
+            val showWriter = writer != null && !sameWriterJustBefore(currentList, holder.bindingAdapterPosition, message)
             threadMessageSenderName.apply {
                 beVisibleIf(showWriter)
                 if (showWriter) {
@@ -572,9 +592,59 @@ class ThreadAdapter(
     }
 
     /** The text just above is from the same person (so their name is already showing). */
-    private fun sameWriterJustBefore(position: Int, message: Message): Boolean {
-        val before = currentList.getOrNull(position - 1) as? Message ?: return false
+    private fun sameWriterJustBefore(list: List<ThreadItem>, position: Int, message: Message): Boolean {
+        val before = list.getOrNull(position - 1) as? Message ?: return false
         return message.senderPhoneNumber.isNotEmpty() && before.isReceivedMessage() && before.senderPhoneNumber == message.senderPhoneNumber
+    }
+
+    /** Whether a group text shows its writer's name over it (the first of their texts in a row). */
+    private fun showsWriter(list: List<ThreadItem>, position: Int, message: Message) =
+        message.isReceivedMessage() && message.participants.size > 1 && !sameWriterJustBefore(list, position, message)
+
+    /**
+     * A writer's name depends on the text above it. When that changed without the text itself changing (older
+     * texts loaded above, a text deleted, the new-texts line put in), the name is redrawn so it's never left wrong.
+     */
+    override fun onCurrentListChanged(previousList: MutableList<ThreadItem>, currentList: MutableList<ThreadItem>) {
+        super.onCurrentListChanged(previousList, currentList)
+        if (previousList.isEmpty()) return
+        val before = HashMap<Long, Boolean>()
+        previousList.forEachIndexed { index, item ->
+            if (item is Message && item.isReceivedMessage() && item.participants.size > 1) {
+                before[item.getStableId()] = showsWriter(previousList, index, item)
+            }
+        }
+        if (before.isEmpty()) return
+        val changed = ArrayList<Long>()
+        currentList.forEachIndexed { index, item ->
+            if (item is Message) {
+                val was = before[item.getStableId()] ?: return@forEachIndexed
+                if (was != showsWriter(currentList, index, item)) changed.add(item.getStableId())
+            }
+        }
+        if (changed.isEmpty()) return
+        recyclerView.post {
+            changed.forEach { key ->
+                val at = this.currentList.indexOfFirst { (it as? Message)?.getStableId() == key }
+                if (at >= 0) notifyItemChanged(at, WRITER_CHANGED)
+            }
+        }
+    }
+
+    /** Big emoji: a few times the text size, but never huge. */
+    private fun jumboSize(): Float {
+        val most = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, JUMBO_EMOJI_MAX_SP, activity.resources.displayMetrics)
+        return maxOf(fontSize, minOf(fontSize * JUMBO_EMOJI_SCALE, most))
+    }
+
+    private fun setupNewLine(view: View, line: ThreadNewLine) {
+        ItemThreadNewLineBinding.bind(view).apply {
+            val color = activity.getProperPrimaryColor()
+            threadNewLineLabel.text = activity.resources.getQuantityString(R.plurals.new_texts_line, line.count, line.count)
+            threadNewLineLabel.setTextColor(color)
+            threadNewLineLeft.setBackgroundColor(color)
+            threadNewLineRight.setBackgroundColor(color)
+        }
     }
 
     private fun setupReceivedMessageView(messageBinding: ItemMessageBinding, message: Message) {
@@ -890,6 +960,7 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
             is ThreadSent -> oldItem.messageId == (newItem as ThreadSent).messageId
             is ThreadSending -> oldItem.messageId == (newItem as ThreadSending).messageId
             is ThreadWaiting -> true
+            is ThreadNewLine -> true
             is Message -> Message.areItemsTheSame(oldItem, newItem as Message)
             is ThreadDateTime -> {
                 val new = newItem as ThreadDateTime
@@ -903,6 +974,7 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
         return when (oldItem) {
             is ThreadSending -> true
             is ThreadWaiting -> oldItem.text == (newItem as ThreadWaiting).text
+            is ThreadNewLine -> oldItem.count == (newItem as ThreadNewLine).count
             is ThreadDateTime -> oldItem.simID == (newItem as ThreadDateTime).simID
             is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
             is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered
@@ -910,3 +982,8 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
         }
     }
 }
+
+private const val WRITER_CHANGED = "writer"
+private const val JUMBO_EMOJI_MOST = 3
+private const val JUMBO_EMOJI_SCALE = 2.5f
+private const val JUMBO_EMOJI_MAX_SP = 64f

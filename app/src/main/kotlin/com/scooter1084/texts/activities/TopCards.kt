@@ -23,6 +23,8 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.AutoBackup
+import com.scooter1084.texts.helpers.GroupNames
+import com.scooter1084.texts.helpers.MissedTexts
 import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.THREAD_TITLE
@@ -88,6 +90,7 @@ class TopCards(
     fun show(chats: List<Conversation>) {
         lastChats = chats
         top.removeAllViews()
+        missedTextsWarning()
         backupReminder()
         unreadPills(chats)
         top.beVisibleIf(top.childCount > 0)
@@ -133,6 +136,38 @@ class TopCards(
         }
     }
 
+    /** A card at the very top when new texts could be missed, with a button to fix it. */
+    private fun missedTextsWarning() {
+        val problem = MissedTexts.firstProblem(activity) ?: return
+        val (title, detail, fix) = when (problem) {
+            MissedTexts.Problem.NOT_TEXTING_APP -> Triple(R.string.missed_not_texting_title, R.string.missed_not_texting_detail, R.string.missed_not_texting_fix)
+            MissedTexts.Problem.NOTIFICATIONS_OFF -> Triple(R.string.missed_notifications_title, R.string.missed_notifications_detail, R.string.missed_notifications_fix)
+            MissedTexts.Problem.BATTERY_RESTRICTED -> Triple(R.string.missed_restricted_title, R.string.missed_restricted_detail, R.string.missed_fix_settings)
+            MissedTexts.Problem.BATTERY_OPTIMIZED -> Triple(R.string.missed_optimized_title, R.string.missed_optimized_detail, R.string.missed_optimized_fix)
+        }
+        val card = ui.card(top)
+        ui.row(card, activity.getString(title), activity.getString(detail), arrow = false)
+        val buttons = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val gap = dp(GAP_DP)
+        // only the gentle battery tip can be put off; the others mean texts are being missed now
+        if (problem == MissedTexts.Problem.BATTERY_OPTIMIZED) {
+            val later = ui.bigPill(activity.getString(R.string.missed_not_now), filled = false).apply {
+                setOnClickListener {
+                    MissedTexts.snooze(activity)
+                    show(lastChats)
+                }
+            }
+            buttons.addView(later, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
+        }
+        buttons.addView(ui.bigPill(activity.getString(fix), filled = true).apply {
+            setOnClickListener { MissedTexts.fix(activity, problem) }
+        })
+        card.addView(buttons)
+    }
+
     private fun backupReminder() {
         val backup = AutoBackup(activity)
         val message = backup.reminder() ?: return
@@ -175,7 +210,8 @@ class TopCards(
         }
         val helper = SimpleContactsHelper(activity)
         people.forEachIndexed { index, chat ->
-            val firstName = chat.title.trim().split(" ").firstOrNull().orEmpty().ifEmpty { chat.title }
+            // the first name, without Dr., Mr. and the like
+            val firstName = GroupNames.firstName(chat.title).ifEmpty { chat.title }
             val person = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL

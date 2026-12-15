@@ -54,6 +54,7 @@ const val MARK_AS_READ = PATH + "mark_as_read"
 const val REPLY = PATH + "reply"
 
 // view types for the thread list view
+const val THREAD_NEW_LINE = 0
 const val THREAD_DATE_TIME = 1
 const val THREAD_RECEIVED_MESSAGE = 2
 const val THREAD_SENT_MESSAGE = 3

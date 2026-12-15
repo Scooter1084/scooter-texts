@@ -320,6 +320,8 @@ adb shell settings put global animator_duration_scale 0 || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS > /dev/null 2>&1 || true
+# like Battery > Unrestricted on a real phone (the chat list's battery tip is checked on its own further on)
+adb shell dumpsys deviceidle whitelist +"$PKG" > /dev/null 2>&1 || true
 
 # let the freshly started simulator finish its own start-up work first; its launcher
 # often freezes for a while just after boot and covers the screen with a popup
@@ -1873,6 +1875,52 @@ sleep 1
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 go_to_chat_list || true
+
+# Texts that came while you were away: the chat opens at the first of them, under a "3 new texts" line
+adb emu sms send "$FAVE" "First new one" || true
+sleep 2
+adb emu sms send "$FAVE" "Second new one" || true
+sleep 2
+adb emu sms send "$FAVE" "Tomorrow at 5pm?" || true
+sleep 10
+if go_to_chat_list && wait_for 'text="FavePal"' 10 && tap 'text="FavePal"' && wait_for '3 new texts' 15; then
+    pass "a chat opens at the first new text, under a 3 new texts line"
+else
+    snap "new-texts-line"
+    fail "no 3 new texts line when opening a chat with new texts (see new-texts-line)"
+fi
+# a day and time in a text can be tapped: it offers to add it to the calendar (nothing is saved here)
+if wait_for 'text="Tomorrow at 5pm?"' 10 && tap 'text="Tomorrow at 5pm?"' && wait_for 'Add to your calendar?' 8; then
+    pass "a day and time in a text can be tapped to add it to the calendar"
+    snap "add-to-calendar"
+    adb shell input keyevent KEYCODE_BACK
+else
+    snap "add-to-calendar"
+    fail "tapping a day and time in a text did not offer the calendar (see add-to-calendar)"
+fi
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+go_to_chat_list || true
+
+# The chat list warns when texts could be missed: here, the phone's battery saving holding the app back
+adb shell dumpsys deviceidle whitelist -"$PKG" > /dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+if go_to_chat_list && wait_for 'Let texts come right away' 10; then
+    pass "the chat list warns when the battery setting could hold texts back"
+    snap "missed-texts-card"
+else
+    snap "missed-texts-card"
+    fail "no warning card when the battery setting could hold texts back (see missed-texts-card)"
+fi
+adb shell dumpsys deviceidle whitelist +"$PKG" > /dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+if go_to_chat_list && wait_for_gone 'Let texts come right away' 10; then
+    pass "the warning card goes away once the battery setting is fixed"
+else
+    fail "the battery warning card stayed after the setting was fixed"
+fi
 
 # Chat look: a look can go to several chats at once
 if open_visitor_chat && chat_menu "Chat look" && wait_for "One-tap themes" 15; then

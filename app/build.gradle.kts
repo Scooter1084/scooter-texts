@@ -87,6 +87,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // The build that goes on the phone: the test build without its test extras, so Android runs it at full
+        // speed (a debuggable app opens and scrolls noticeably slower). Same app ID and key as the test build,
+        // so it installs over it and keeps every text and setting. The simulated phone tests use the test build.
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isJniDebuggable = false
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

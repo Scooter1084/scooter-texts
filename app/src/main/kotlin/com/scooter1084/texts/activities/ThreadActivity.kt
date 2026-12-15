@@ -33,6 +33,8 @@ import com.scooter1084.texts.helpers.Transcripts
 import com.scooter1084.texts.helpers.VoiceRecorder
 import com.scooter1084.texts.helpers.VoiceTranscriber
 import com.scooter1084.texts.helpers.Reactions
+import com.scooter1084.texts.helpers.THREAD_RECEIVED_MESSAGE
+import com.scooter1084.texts.helpers.generateStableId
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.VerificationCodes
@@ -242,6 +244,7 @@ import com.scooter1084.texts.models.SIMCard
 import com.scooter1084.texts.models.ThreadItem
 import com.scooter1084.texts.models.ThreadItem.ThreadDateTime
 import com.scooter1084.texts.models.ThreadItem.ThreadError
+import com.scooter1084.texts.models.ThreadItem.ThreadNewLine
 import com.scooter1084.texts.models.ThreadItem.ThreadSending
 import com.scooter1084.texts.models.ThreadItem.ThreadSent
 import com.scooter1084.texts.models.ThreadItem.ThreadWaiting
@@ -449,6 +452,25 @@ open class ThreadActivity : SimpleActivity() {
     @Volatile
     private var isActivityVisible = false
 
+    // "3 new texts": the texts that came in while you were away (by their stable id), read from the phone each time
+    // the chat comes on the screen, before anything marks them read. The first of them gets a line above it, and
+    // the chat opens there so you read from the start.
+    @Volatile
+    private var newLineIds: Set<Long> = emptySet()
+
+    @Volatile
+    private var lookForNewTexts = true
+
+    @Volatile
+    private var jumpToNewLine = false
+
+    // while the chat is deciding where the line goes, nothing is marked read yet
+    @Volatile
+    private var holdMarkingRead = false
+
+    /** Opened at the new-texts line: the chat stays there (instead of going to the newest text) until you scroll. */
+    private var heldAtNewLine = false
+
     /** The draft's photos and files are put back in the box once per opening of the chat, not on every return. */
     private var draftFilesRestored = false
 
@@ -585,6 +607,7 @@ open class ThreadActivity : SimpleActivity() {
         // a text still waiting its Undo time (sent before Back, turning the phone or closing the app) shows again
         restoreWaiting()
 
+        if (isChatShown && lookForNewTexts) holdMarkingRead = true
         ensureBackgroundThread {
             val newConv = conversationsDB.getConversationWithThreadId(threadId)
             if (newConv != null) {
@@ -594,6 +617,14 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
 
+            // which texts are new is read before they're marked read, for the "new texts" line
+            if (isChatShown) {
+                try {
+                    noteNewTexts()
+                } catch (_: Exception) {
+                }
+            }
+            holdMarkingRead = false
             if (isChatShown) markThreadMessagesRead(threadId)
         }
         restoreDraft()
@@ -668,6 +699,8 @@ open class ThreadActivity : SimpleActivity() {
         super.onPause()
         // no longer showing: a text that can't go from now on is also told in a notification
         isActivityVisible = false
+        // texts that come while you're away get the "new texts" line when you're back
+        lookForNewTexts = true
         // a text waiting to go keeps counting down while the user's away: coming back in time, Undo is still
         // there; otherwise it goes when the time is up (or at once if the chat is closed for good)
         stopVoiceNote(keep = false)
@@ -1149,10 +1182,21 @@ open class ThreadActivity : SimpleActivity() {
                 val layoutManager = binding.threadMessagesList.layoutManager as LinearLayoutManager
                 val lastPosition = itemCount - 1
                 val lastVisiblePosition = layoutManager.findLastVisibleItemPosition()
-                // until you scroll the chat yourself, it always shows the newest text
-                val shouldScrollToBottom = !movedListByHand ||
-                    (currentList.lastOrNull() != latestThreadItems.lastOrNull() && lastPosition - lastVisiblePosition <= 1)
-                updateMessages(latestThreadItems, if (shouldScrollToBottom) latestThreadItems.lastIndex else -1)
+                // texts came while you were away: the chat opens at the first of them, under the "new texts" line
+                val newLineAt = if (jumpToNewLine && !movedListByHand) latestThreadItems.indexOfFirst { it is ThreadNewLine } else -1
+                if (newLineAt >= 0) {
+                    // marked done only once the jump really happened (a newer redraw can replace this one first)
+                    updateMessages(latestThreadItems, newLineAt, alignTop = true) {
+                        jumpToNewLine = false
+                        heldAtNewLine = true
+                    }
+                } else {
+                    // until you scroll the chat yourself, it always shows the newest text
+                    val stays = movedListByHand || heldAtNewLine
+                    val shouldScrollToBottom = !stays ||
+                        (currentList.lastOrNull() != latestThreadItems.lastOrNull() && lastPosition - lastVisiblePosition <= 1)
+                    updateMessages(latestThreadItems, if (shouldScrollToBottom) latestThreadItems.lastIndex else -1)
+                }
             }
             // drawn: the unread texts among them are marked read now (not before, so the chat isn't kept waiting)
             markShownTextsRead()
@@ -1297,7 +1341,7 @@ open class ThreadActivity : SimpleActivity() {
         setupPinchToZoom()
         // the list gets shorter when the keyboard opens (in the pop-up above all): keep the newest text in sight
         binding.threadMessagesList.addOnLayoutChangeListener { list, _, _, _, bottom, _, _, _, oldBottom ->
-            if (!movedListByHand && bottom != oldBottom) {
+            if (!movedListByHand && !heldAtNewLine && bottom != oldBottom) {
                 val last = getOrCreateThreadAdapter().currentList.lastIndex
                 if (last >= 0) list.post { (list as RecyclerView).scrollToPosition(last) }
             }
@@ -1311,9 +1355,14 @@ open class ThreadActivity : SimpleActivity() {
                     lastVisibleItemPosition >= getOrCreateThreadAdapter().itemCount - SCROLL_TO_BOTTOM_FAB_LIMIT
                 val fab = binding.scrollToBottomFab
                 if (isCloseToBottom) fab.hide() else fab.show()
+                // the newest text is in sight: from here the chat follows new texts again
+                if (heldAtNewLine && !binding.threadMessagesList.canScrollVertically(1)) heldAtNewLine = false
             },
             onScrollStateChanged = { newState ->
-                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) movedListByHand = true
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    movedListByHand = true
+                    jumpToNewLine = false
+                }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) tryLoadMoreMessages()
             }
         )
@@ -2078,12 +2127,23 @@ open class ThreadActivity : SimpleActivity() {
         var prevSIMId = -2
         // texts only count as read while the chat is really on screen (not behind Home, not still locked)
         val canMarkRead = isActivityVisible && isChatShown
+        // the "new texts" line goes above the first of the texts that came while you were away
+        val newIds = newLineIds
+        val newCount = if (newIds.isEmpty()) 0 else messageSnapshot.count {
+            val key = it.getStableId()
+            key in newIds && key !in reactions.hidden
+        }
+        var newLineDue = newCount > 0
         val cnt = messageSnapshot.size
         for (i in 0 until cnt) {
             val message = messageSnapshot.getOrNull(i) ?: continue
             if (message.getStableId() in reactions.hidden) {
                 if (!message.read && canMarkRead) noteUnreadDrawn(message)
                 continue
+            }
+            if (newLineDue && message.getStableId() in newIds) {
+                items.add(ThreadNewLine(newCount))
+                newLineDue = false
             }
             // do not show the date/time above every message, only if the difference between the 2 messages is at least MIN_DATE_TIME_DIFF_SECS,
             // or if the message is sent from a different SIM
@@ -2137,12 +2197,55 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     /**
+     * Each time the chat comes on the screen (off the screen's thread, before anything marks them read): the texts
+     * that came in while you were away, read straight from the phone. If there are any, the chat is drawn again with
+     * the "new texts" line above the first of them, and opens there.
+     */
+    private fun noteNewTexts() {
+        if (!lookForNewTexts || !isChatShown) return
+        lookForNewTexts = false
+        val thread = threadId.toString()
+        val ids = HashSet<Long>()
+        contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID),
+            "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0 AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
+            arrayOf(thread),
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) ids.add(generateStableId(THREAD_RECEIVED_MESSAGE, cursor.getLong(0) shl 1))
+        }
+        contentResolver.query(
+            Telephony.Mms.CONTENT_URI,
+            arrayOf(Telephony.Mms._ID),
+            "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.READ} = 0 AND ${Telephony.Mms.MESSAGE_BOX} = ${Telephony.Mms.MESSAGE_BOX_INBOX}",
+            arrayOf(thread),
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) ids.add(generateStableId(THREAD_RECEIVED_MESSAGE, (cursor.getLong(0) shl 1) or 1L))
+        }
+        if (ids.isEmpty()) {
+            // nothing new since last time: an old line goes away
+            if (newLineIds.isNotEmpty()) {
+                newLineIds = emptySet()
+                setupAdapter()
+            }
+            return
+        }
+        newLineIds = ids
+        jumpToNewLine = true
+        // new texts: the chat goes to them, even if you had scrolled up last time
+        runOnUiThread { movedListByHand = false }
+        setupAdapter()
+    }
+
+    /**
      * Called on the screen's thread just after the chat's texts are drawn: the unread ones among them are marked
      * read now, one after another off the screen's thread, then the chat list, unread widget and watch catch up. Only
      * while the chat is really on the screen (not behind Home, not still locked); otherwise they wait for next time.
      */
     private fun markShownTextsRead() {
-        if (!isActivityVisible || !isChatShown || isFinishing || markingReadStopped) return
+        if (!isActivityVisible || !isChatShown || isFinishing || markingReadStopped || holdMarkingRead) return
         val batch = synchronized(unreadDrawn) {
             val waiting = unreadDrawn.values.toList()
             unreadDrawn.clear()
@@ -2753,7 +2856,14 @@ open class ThreadActivity : SimpleActivity() {
                 binding.threadCoordinator.beVisible()
                 openKeyboardInPopup()
                 cancelChatNotification()
-                ensureBackgroundThread { markThreadMessagesRead(threadId) }
+                ensureBackgroundThread {
+                    // the "new texts" line, read before the texts are marked read
+                    try {
+                        noteNewTexts()
+                    } catch (_: Exception) {
+                    }
+                    markThreadMessagesRead(threadId)
+                }
             } else {
                 finish()
             }

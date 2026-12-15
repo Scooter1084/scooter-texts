@@ -26,6 +26,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- lets the battery tip ask the phone's own "let it always run in the background?" question -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission
         android:name="android.permission.USE_BIOMETRIC"
         tools:node="remove" />

@@ -51,12 +51,13 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
         # Both are built in one go so they are signed the same way, which the phone-to-watch link needs.
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
-        run: ./gradlew assembleFossDebug :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        # The fast build (the same app without its test extras) is the one to install on the phone.
+        run: ./gradlew assembleFossDebug assembleFossFast :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Check that neither app asks for internet access
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-          for apk in app/build/outputs/apk/foss/debug/*.apk wear/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/foss/debug/*.apk app/build/outputs/apk/foss/fast/*.apk wear/build/outputs/apk/debug/*.apk; do
             echo "== $apk"
             "$AAPT" dump permissions "$apk"
             if "$AAPT" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
@@ -70,11 +71,13 @@ jobs:
           SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           print() { "$SIGNER" verify --print-certs "$1" | grep "certificate SHA-256"; }
           PHONE=$(print app/build/outputs/apk/foss/debug/*.apk)
+          FAST=$(print app/build/outputs/apk/foss/fast/*.apk)
           WATCH=$(print wear/build/outputs/apk/debug/*.apk)
           echo "phone: $PHONE"
+          echo "fast:  $FAST"
           echo "watch: $WATCH"
-          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ]; then
-            echo "::error::The phone app and the watch app are not signed with the same key"
+          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$FAST" != "$WATCH" ]; then
+            echo "::error::The phone apps and the watch app are not signed with the same key"
             exit 1
           fi
 
@@ -83,6 +86,14 @@ jobs:
         with:
           name: scooter-texts-debug
           path: app/build/outputs/apk/foss/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the fast phone app (the one to install)
+        uses: actions/upload-artifact@v5
+        with:
+          name: scooter-texts-fast
+          path: app/build/outputs/apk/foss/fast/*.apk
           if-no-files-found: error
           retention-days: 14
 
