@@ -2,4 +2,8 @@
 <resources>
     <!-- A reminder's pop-up banner and lock screen copy when "On pop-ups and the lock screen, show" is "Nothing" -->
     <string name="reminder_private_title">Reminder</string>
+    <!-- Under who wrote, for a text in a group chat: the group's name, or everyone's first names ("Jane, Bob, Aunt Sue") -->
+    <string name="new_message_in_group">New message in %1$s</string>
+    <!-- The reply box on a group text's notification: the reply goes to the whole group -->
+    <string name="reply_to_everyone">Reply to everyone</string>
 </resources>

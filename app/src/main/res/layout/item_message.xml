@@ -30,10 +30,26 @@
             tools:ignore="ContentDescription"
             tools:visibility="visible" />
 
+        <!-- in a group chat: who wrote it (first name), over the first of their texts in a row -->
+        <TextView
+            android:id="@+id/thread_message_sender_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_toEndOf="@id/thread_message_sender_photo"
+            android:paddingHorizontal="@dimen/small_margin"
+            android:paddingTop="@dimen/tiny_margin"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="Jane"
+            tools:visibility="visible" />
+
         <LinearLayout
             android:id="@+id/thread_message_attachments_holder"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_below="@id/thread_message_sender_name"
             android:layout_toEndOf="@id/thread_message_sender_photo"
             android:divider="@drawable/linear_layout_vertical_divider"
             android:orientation="vertical"

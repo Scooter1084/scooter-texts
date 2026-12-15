@@ -53,6 +53,7 @@ class NotificationHelper(private val context: Context) {
         bitmap: Bitmap?,
         sender: String?,
         alertOnlyOnce: Boolean = false,
+        groupLabel: String? = null,
     ) {
         // "On pop-ups and the lock screen, show": with "Who only" or "Nothing" the pop-up banner gets its own
         // small layout that never has the words, and it goes after about 2 seconds (endBannerSoon). The
@@ -73,6 +74,12 @@ class NotificationHelper(private val context: Context) {
         val sender = if (isHidden) context.getString(R.string.hidden_chat_sender) else Nicknames(context).get(address) ?: sender
         @Suppress("NAME_SHADOWING")
         val bitmap = if (isHidden) null else bitmap
+        // A group text says so: the group's name ([groupLabel]: its own name, or everyone's first names) and who
+        // in it wrote, by first name. A hidden chat names no one.
+        val groupName = if (isHidden) null else groupLabel?.takeIf { it.isNotBlank() }
+        val shownSender = if (groupName != null && sender != null) GroupNames.firstName(sender) else sender
+        val newMessage = context.getString(R.string.new_message)
+        val whatCame = if (groupName != null) context.getString(R.string.new_message_in_group, groupName) else newMessage
         // a chat with its own sound uses its own channel (or an old per-chat one from before), but only while
         // that channel is still there: Android quietly drops a notification sent to a channel that's gone
         val customChannel = (PersonSounds(context).channelFor(threadId)
@@ -127,8 +134,9 @@ class NotificationHelper(private val context: Context) {
         // a locked chat is answered inside the app, behind its lock
         if (!isNoReplySms && !flags.isLocked(threadId)) {
             val replyLabel = context.getString(R.string.reply)
+            // in a group, the box says the reply goes to everyone (it does: see DirectReplyReceiver)
             val remoteInput = RemoteInput.Builder(REPLY)
-                .setLabel(replyLabel)
+                .setLabel(if (groupName != null) context.getString(R.string.reply_to_everyone) else replyLabel)
                 .build()
 
             val replyIntent = Intent(context, DirectReplyReceiver::class.java).apply {
@@ -186,8 +194,10 @@ class NotificationHelper(private val context: Context) {
             setLargeIcon(largeIcon)
             setStyle(
                 getMessagesStyle(
-                    if (isHidden) "" else address, shownBody, notificationId, sender, chatPicture, bigPicture, bigIsVideo,
-                    hideWords = hideText, isHidden = isHidden,
+                    // in a group, the chat's own picture is not the writer's: Android gives each writer their letter
+                    if (isHidden) "" else address, shownBody, notificationId, shownSender,
+                    if (groupName != null) null else chatPicture, bigPicture, bigIsVideo,
+                    hideWords = hideText, isHidden = isHidden, groupName = groupName,
                 )
             )
 
@@ -207,7 +217,7 @@ class NotificationHelper(private val context: Context) {
         builder.setChannelId(notificationChannelId)
         if (privateBanner) {
             // the banner that pops up: "Who only" shows who, "Nothing" (and a hidden chat) just "New message"
-            builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else sender ?: address))
+            builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else shownSender ?: address, whatCame, newMessage))
         }
         // the first button: copy a sign-in code when there is one, otherwise "remind me" (picks when)
         val code = VerificationCodes.find(if (hideText) "" else body)
@@ -271,7 +281,7 @@ class NotificationHelper(private val context: Context) {
             ).setChannelId(notificationChannelId)
         }
 
-        setLockScreenCopy(builder, notificationChannelId, lockShows, sender ?: address)
+        setLockScreenCopy(builder, notificationChannelId, lockShows, shownSender ?: address, whatCame, newMessage)
 
         UnreadWidget.update(context)
         // a quiet re-post still waiting for this chat's last text must not cover up this one
@@ -283,9 +293,11 @@ class NotificationHelper(private val context: Context) {
             return
         }
 
-        // a shortcut made before the chat was loaded may be named with the chat's inner number: make it again
+        // a shortcut made before the chat was loaded may be named with the chat's inner number, and a group's
+        // may still have everyone's whole names: make it again (Android shows its name on the notification)
         val shortcut = context.shortcutHelper.getShortcut(threadId)
             ?.takeUnless { it.shortLabel.toString() == threadId.toString() }
+            ?.takeUnless { groupName != null && it.shortLabel.toString() != groupName }
         if (shortcut == null) {
             // Making the shortcut happens off the main thread, where nothing would catch a problem (it would
             // close the app). So nothing here may stop the text getting a notification: without the shortcut
@@ -306,7 +318,7 @@ class NotificationHelper(private val context: Context) {
                 } catch (e: Throwable) {
                     ReceiveProblems.note(context, "notification", e)
                     try {
-                        showPlainMessageNotification(threadId, sender ?: address, body)
+                        showPlainMessageNotification(threadId, sender ?: address, body, groupLabel)
                     } catch (e2: Throwable) {
                         ReceiveProblems.note(context, "notification-plain", e2)
                     }
@@ -412,8 +424,8 @@ class NotificationHelper(private val context: Context) {
 
     /**
      * The pop-up banner stays about [BANNER_MILLIS], not Android's usual five seconds or so. Then the same
-     * notification (same number, no tag) is posted again, quietly (only alert once, silent), in a group of
-     * its own: Android never pops a quiet group member up, nor sounds or buzzes for it, so it takes the
+     * notification (same number, no tag) is posted again, quietly (only alert once, silent), in the group it
+     * was in from the start ([bannerGroup]): Android never pops a quiet group member up, nor sounds or buzzes for it, so it takes the
      * banner away. While Android still counts a text as popped up, the pull-down can keep showing the
      * banner's private layout ("Who only"), so this is also what makes the whole text show there. The
      * private layout is kept in the quiet copy, so even a phone that left the banner up would never show
@@ -479,7 +491,7 @@ class NotificationHelper(private val context: Context) {
      * rules: a locked or hidden chat's words never show, the banner is the private one unless "Who and text"
      * is picked and goes after about 2 seconds, and the lock screen gets its own copy.
      */
-    fun showPlainMessageNotification(threadId: Long, sender: String, body: String) {
+    fun showPlainMessageNotification(threadId: Long, sender: String, body: String, groupLabel: String? = null) {
         val flags = ChatFlags(context)
         if (flags.isMuted(threadId)) return
         val channelId = PersonSounds.defaultChannel(context)
@@ -493,8 +505,11 @@ class NotificationHelper(private val context: Context) {
         )
         val isHidden = flags.isHidden(threadId)
         val hideWords = flags.isLocked(threadId) || isHidden
-        val who = if (isHidden) context.getString(R.string.hidden_chat_sender) else sender
-        val words = if (hideWords) context.getString(R.string.new_message) else body
+        val groupName = if (isHidden) null else groupLabel?.takeIf { it.isNotBlank() }
+        val who = if (isHidden) context.getString(R.string.hidden_chat_sender) else if (groupName != null) GroupNames.firstName(sender) else sender
+        val newMessage = context.getString(R.string.new_message)
+        val whatCame = if (groupName != null) context.getString(R.string.new_message_in_group, groupName) else newMessage
+        val words = if (hideWords) newMessage else body
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_messenger)
             .setColor(context.getProperPrimaryColor())
@@ -507,12 +522,15 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setGroup(bannerGroup(notificationId))
         val bannerShows = context.config.lockScreenVisibilitySetting
+        // a group text: the group's name next to the app's name (only when the banner may show names and words:
+        // Android puts its own header, with this in it, around the private banner too)
+        if (groupName != null && bannerShows == LOCK_SCREEN_SENDER_MESSAGE) builder.setSubText(groupName)
         if (bannerShows != LOCK_SCREEN_SENDER_MESSAGE) {
-            builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else who))
+            builder.setCustomHeadsUpContentView(bannerView(bannerShows, if (isHidden) null else who, whatCame, newMessage))
         }
         // with the app lock on, texts stay off the watch (it can't ask for the lock)
         if (context.config.isAppPasswordProtectionOn) builder.setLocalOnly(true)
-        setLockScreenCopy(builder, channelId, lockScreenShows(threadId, flags), who)
+        setLockScreenCopy(builder, channelId, lockScreenShows(threadId, flags), who, whatCame, newMessage)
         bannerTokens.remove(notificationId)
         notificationManager.notify(notificationId, builder.build())
         endBannerSoon(notificationId, builder, threadId)
@@ -599,6 +617,7 @@ class NotificationHelper(private val context: Context) {
         bigIsVideo: Boolean = false,
         hideWords: Boolean = false,
         isHidden: Boolean = false,
+        groupName: String? = null,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
@@ -611,6 +630,11 @@ class NotificationHelper(private val context: Context) {
         }
 
         return NotificationCompat.MessagingStyle(user).also { style ->
+            // a group chat: its name on top, and each text with who wrote it
+            if (groupName != null) {
+                style.setConversationTitle(groupName)
+                style.setGroupConversation(true)
+            }
             val earlier = getOldMessages(notificationId)
             // earlier texts of a chat locked or hidden since they showed keep their words out too (and, for a
             // hidden chat, the names); replies typed from the notification are left out

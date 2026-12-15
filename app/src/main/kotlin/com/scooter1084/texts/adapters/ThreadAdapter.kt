@@ -49,6 +49,7 @@ import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.usableScreenSize
 import org.fossify.commons.helpers.FontHelper
 import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.GroupNames
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.R
@@ -503,6 +504,17 @@ class ThreadAdapter(
                 setupSentMessageView(messageBinding = this, message = message)
             }
 
+            // in a group chat, who wrote it: their first name over the first of their texts in a row
+            val writer = if (message.isReceivedMessage() && message.participants.size > 1) writerName(message)?.takeIf { it.isNotBlank() } else null
+            val showWriter = writer != null && !sameWriterJustBefore(holder.bindingAdapterPosition, message)
+            threadMessageSenderName.apply {
+                beVisibleIf(showWriter)
+                if (showWriter) {
+                    text = writer
+                    setTextColor(look.onBackgroundTextColor(textColor))
+                }
+            }
+
             threadMessageAttachmentsHolder.removeAllViews()
             if (message.attachment?.attachments?.isNotEmpty() == true) {
                 threadMessageAttachmentsHolder.beVisible()
@@ -545,6 +557,24 @@ class ThreadAdapter(
                 },
             )
         }
+    }
+
+    /** A group text's writer by first name, with a last initial when two in the group share it ("Sam J."). */
+    private fun writerName(message: Message): String? {
+        val people = message.participants
+        // only a real match (getSender() would fall back to the first person, labeling the text with the wrong name)
+        val index = if (message.senderPhoneNumber.isEmpty()) -1 else people.indexOfFirst { it.doesHavePhoneNumber(message.senderPhoneNumber) }
+        return if (index >= 0) {
+            GroupNames.firstNames(people.map { it.name })[index]
+        } else {
+            GroupNames.firstName(message.senderName)
+        }
+    }
+
+    /** The text just above is from the same person (so their name is already showing). */
+    private fun sameWriterJustBefore(position: Int, message: Message): Boolean {
+        val before = currentList.getOrNull(position - 1) as? Message ?: return false
+        return message.senderPhoneNumber.isNotEmpty() && before.isReceivedMessage() && before.senderPhoneNumber == message.senderPhoneNumber
     }
 
     private fun setupReceivedMessageView(messageBinding: ItemMessageBinding, message: Message) {

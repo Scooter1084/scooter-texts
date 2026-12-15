@@ -24,6 +24,9 @@ import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.shouldTreatAsSpam
 import com.scooter1084.texts.extensions.shouldUnarchive
 import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.extensions.getThreadParticipants
+import com.scooter1084.texts.helpers.GroupNames
 import com.scooter1084.texts.extensions.showReceivedMessageNotification
 import com.scooter1084.texts.extensions.userHasWrittenTo
 import com.scooter1084.texts.helpers.AutoReply
@@ -109,6 +112,15 @@ class MmsReceiver : MmsReceivedReceiver() {
         } catch (e: Throwable) {
             ReceiveProblems.note(app, "mms-download-failed-notice", e)
         }
+    }
+
+    /** A group's own name when the user gave it one, else everyone's first names ("Jane, Bob, Aunt Sue"). */
+    private fun groupLabelOf(context: Context, threadId: Long, mms: Message): String? {
+        val ownName = context.conversationsDB.getConversationWithThreadId(threadId)?.takeIf { it.usesCustomTitle }?.title
+        if (!ownName.isNullOrBlank()) return ownName
+        val people = runCatching { context.getThreadParticipants(threadId, null) }.getOrNull()?.takeIf { it.size > 1 }
+            ?: mms.participants
+        return GroupNames.label(people.map { it.name }).takeIf { it.isNotBlank() }
     }
 
     private fun handleMmsMessage(
@@ -219,6 +231,9 @@ class MmsReceiver : MmsReceivedReceiver() {
         } catch (_: Exception) {
         }
 
+        // a group text's notification names the group (its own name, or everyone's first names)
+        val groupLabel = if (isGroup) runCatching { groupLabelOf(context, threadId, mms) }.getOrNull() else null
+
         // the notification first; the chat list, the open chat, the watch and an automatic reply after it
         decided.set(true)
         context.showReceivedMessageNotification(
@@ -228,7 +243,8 @@ class MmsReceiver : MmsReceivedReceiver() {
             senderName = senderName,
             body = mms.body,
             threadId = threadId,
-            bitmap = glideBitmap
+            bitmap = glideBitmap,
+            groupLabel = groupLabel,
         )
         updateChatList(context, threadId, unarchive = true)
 

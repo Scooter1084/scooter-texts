@@ -1851,6 +1851,29 @@ else
     fail "could not find Favorites row in Settings"
 fi
 
+# A group chat shows everyone's first names at the top, without titles like Dr. (opened from a "text these
+# people" link, so nothing is sent)
+DANA="5550155"
+adb shell content insert --uri content://com.android.contacts/raw_contacts --bind account_type:s:local --bind account_name:s:local > /dev/null 2>&1 || true
+DANA_RAW=$(adb shell content query --uri content://com.android.contacts/raw_contacts --projection _id 2>/dev/null | tr -d '\r' | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | tail -1)
+if [ -n "$DANA_RAW" ]; then
+    adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$DANA_RAW" --bind mimetype:s:vnd.android.cursor.item/name --bind "data1:s:'Dr. Dana Lee'" > /dev/null 2>&1 || true
+    adb shell content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:"$DANA_RAW" --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:"$DANA" > /dev/null 2>&1 || true
+    sleep 3
+fi
+adb shell am start -a android.intent.action.SENDTO -d "smsto:${FAVE},${DANA}" -n "$PKG/com.scooter1084.texts.activities.NewConversationActivity" > /dev/null 2>&1 || true
+if wait_for 'text="FavePal, Dana"' 20; then
+    pass "a group chat shows first names at the top, without titles"
+else
+    snap "group-chat-names"
+    fail "a group chat did not show first names at the top (see group-chat-names)"
+fi
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+go_to_chat_list || true
+
 # Chat look: a look can go to several chats at once
 if open_visitor_chat && chat_menu "Chat look" && wait_for "One-tap themes" 15; then
     # the row sits right under the themes; bring it up into view slowly, so the list stops where it's let go

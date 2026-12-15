@@ -619,7 +619,12 @@ fun Context.getConversations(
                         }
                     }
                 }
-                val title = TextUtils.join(", ", threadNames.toTypedArray())
+                // a group is named by first names, without titles ("Jane, Bob, Aunt Sue")
+                val title = if (threadNames.size > 1) {
+                    com.scooter1084.texts.helpers.GroupNames.label(threadNames)
+                } else {
+                    TextUtils.join(", ", threadNames.toTypedArray())
+                }
                 val photoUri =
                     if (phoneNumbers.size == 1) {
                         getNameAndPhotoFromPhoneNumber(phoneNumbers.first()).photoUri ?: ""
@@ -1703,6 +1708,7 @@ fun Context.showReceivedMessageNotification(
     body: String,
     threadId: Long,
     bitmap: Bitmap?,
+    groupLabel: String? = null,
 ) {
     Handler(Looper.getMainLooper()).post {
         // each extra on its own: none of them may stop the notification (or crash the app)
@@ -1734,14 +1740,15 @@ fun Context.showReceivedMessageNotification(
                 body = body,
                 threadId = threadId,
                 bitmap = bitmap,
-                sender = senderName
+                sender = senderName,
+                groupLabel = groupLabel,
             )
         } catch (e: Throwable) {
             // the full notification failed (a picture too big, a shortcut problem...): a plain one instead,
             // so a text never arrives without one
             com.scooter1084.texts.helpers.ReceiveProblems.note(this, "notification", e)
             try {
-                notificationHelper.showPlainMessageNotification(threadId, senderName, body)
+                notificationHelper.showPlainMessageNotification(threadId, senderName, body, groupLabel)
             } catch (e2: Throwable) {
                 com.scooter1084.texts.helpers.ReceiveProblems.note(this, "notification-plain", e2)
             }

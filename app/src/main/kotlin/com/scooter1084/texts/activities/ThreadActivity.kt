@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.ChatSends
 import com.scooter1084.texts.helpers.ChatLook
+import com.scooter1084.texts.helpers.GroupNames
 import kotlin.math.roundToInt
 import com.scooter1084.texts.helpers.DraftFiles
 import com.scooter1084.texts.helpers.KeptFiles
@@ -1739,10 +1740,44 @@ open class ThreadActivity : SimpleActivity() {
 
     private fun setupThreadTitle() {
         val title = conversation?.title
-        binding.threadToolbar.title = if (!title.isNullOrEmpty()) {
-            title
+        val isGroup = participants.size > 1
+        // a group without its own name shows everyone's first names, without titles ("Jane, Bob, Aunt Sue")
+        val groupNames = if (isGroup && conversation?.usesCustomTitle != true) {
+            GroupNames.label(participants.map { it.name }).takeIf { it.isNotBlank() }
         } else {
-            participants.getThreadTitle()
+            null
+        }
+        binding.threadToolbar.title = when {
+            groupNames != null -> groupNames
+            !title.isNullOrEmpty() -> title
+            else -> participants.getThreadTitle()
+        }
+        showWholeTitle(twoLines = isGroup)
+    }
+
+    /** The toolbar's own title size, kept so a chat with one person gets it back. */
+    private var titleSizePx = 0f
+
+    /** A group's names may take two lines at the top, a little smaller, so more of them show. */
+    private fun showWholeTitle(twoLines: Boolean) {
+        val toolbar = binding.threadToolbar
+        val shown = toolbar.title?.toString() ?: return
+        for (i in 0 until toolbar.childCount) {
+            val view = toolbar.getChildAt(i) as? android.widget.TextView ?: continue
+            if (view.text?.toString() != shown) continue
+            if (titleSizePx == 0f) titleSizePx = view.textSize
+            if (twoLines) {
+                view.setSingleLine(false)
+                view.maxLines = 2
+                view.ellipsize = TextUtils.TruncateAt.END
+                val smaller = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, GROUP_TITLE_SP, resources.displayMetrics)
+                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(titleSizePx, smaller))
+            } else {
+                view.setSingleLine(true)
+                view.ellipsize = TextUtils.TruncateAt.END
+                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, titleSizePx)
+            }
+            break
         }
     }
 
@@ -3707,6 +3742,8 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     companion object {
+        /** A group chat's names at the top: up to two lines at this size. */
+        private const val GROUP_TITLE_SP = 18f
         private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         // marking drawn texts read, and marking a chat unread: one at a time, in the order asked
         private val MARK_READ_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()

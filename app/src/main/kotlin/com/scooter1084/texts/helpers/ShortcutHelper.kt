@@ -47,6 +47,12 @@ class ShortcutHelper(private val context: Context) {
 
         val participants = context.getThreadParticipants(conv.threadId, contactsMap)
         val persons: Array<Person> = participants.map { it.toPerson(context) }.toTypedArray()
+        // a group without its own name is named by first names; Android shows this name on its notifications
+        val label = if (!conv.usesCustomTitle && participants.size > 1) {
+            GroupNames.label(participants.map { it.name }).ifBlank { conv.title }
+        } else {
+            conv.title
+        }
         val intent = Intent(context, ThreadActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             putExtra(THREAD_ID, conv.threadId)
@@ -59,8 +65,8 @@ class ShortcutHelper(private val context: Context) {
         }
 
         val shortcut = ShortcutInfoCompat.Builder(context, conv.threadId.toString()).apply {
-            setShortLabel(conv.title)
-            setLongLabel(conv.title)
+            setShortLabel(label)
+            setLongLabel(label)
             setIsConversation()
             setLongLived(true)
             setPersons(persons)
@@ -107,11 +113,12 @@ class ShortcutHelper(private val context: Context) {
 
         if (conv == null) {
             // a chat not loaded yet is named after the people in it, never after its inner number
-            val names = try {
-                if (isOnMainThread()) "" else context.getThreadParticipants(threadId, null).joinToString(", ") { it.name }
+            val people = try {
+                if (isOnMainThread()) emptyList<String>() else context.getThreadParticipants(threadId, null).map { it.name }
             } catch (_: Exception) {
-                ""
+                emptyList<String>()
             }
+            val names = if (people.size > 1) GroupNames.label(people) else people.joinToString(", ")
             val conv = Conversation(
                 threadId = threadId,
                 snippet = "",
@@ -119,7 +126,7 @@ class ShortcutHelper(private val context: Context) {
                 read = false,
                 title = names.ifBlank { context.getString(R.string.app_launcher_name) },
                 photoUri = "",
-                isGroupConversation = false,
+                isGroupConversation = people.size > 1,
                 phoneNumber = "",
                 isScheduled = false,
                 usesCustomTitle = false,
