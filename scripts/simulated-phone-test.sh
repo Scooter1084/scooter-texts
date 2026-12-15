@@ -391,6 +391,10 @@ adb shell settings put secure show_ime_with_hard_keyboard 1 || true
 adb shell settings put global window_animation_scale 0 || true
 adb shell settings put global transition_animation_scale 0 || true
 adb shell settings put global animator_duration_scale 0 || true
+# The simulator's own home screen often freezes and covers everything with "isn't responding", eating
+# taps and typing. With these pop-ups off, Android restarts a frozen app instead of asking. Scooter Texts
+# freezing or crashing is still caught the same way as before: from the phone's log (check_no_freeze_or_crash).
+adb shell settings put global hide_error_dialogs 1 || true
 
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO > /dev/null 2>&1 || true
