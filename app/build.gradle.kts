@@ -170,6 +170,12 @@ tasks.named("preBuild") {
     }
 }
 
+// The test build and the fast build both write the database's schema file (room.schemaLocation). Run side by
+// side, one read the other's half-written file and the build stopped, so the fast one waits its turn.
+tasks.matching { it.name == "kspFossFastKotlin" }.configureEach {
+    mustRunAfter("kspFossDebugKotlin")
+}
+
 detekt {
     baseline = file("detekt-baseline.xml")
     config.setFrom("$rootDir/detekt.yml")

@@ -21,8 +21,12 @@ object MissedTexts {
     enum class Problem { NOT_TEXTING_APP, NOTIFICATIONS_OFF, BATTERY_RESTRICTED, BATTERY_OPTIMIZED }
 
     fun firstProblem(context: Context): Problem? {
+        // the texting-app role first (Android 10 and up), as the rest of the app asks: on some phones the
+        // older question below names another app even when this one holds the role, a false alarm
         val isTextingApp = try {
-            Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
+            val roles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.getSystemService(RoleManager::class.java) else null
+            val holdsRole = roles != null && roles.isRoleAvailable(RoleManager.ROLE_SMS) && roles.isRoleHeld(RoleManager.ROLE_SMS)
+            holdsRole || Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
         } catch (_: Exception) {
             true
         }

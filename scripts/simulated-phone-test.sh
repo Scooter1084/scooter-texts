@@ -81,6 +81,40 @@ wait_for() {
     return 1
 }
 
+# Prints the title of the chat list's missed-texts warning card on the last read screen; fails when none shows.
+missed_card_showing() {
+    local title
+    for title in "coming here" "Notifications are off" "Battery is set to Restricted" "Let texts come right away"; do
+        if screen_has "$title"; then echo "$title"; return 0; fi
+    done
+    return 1
+}
+
+# Swipes the pull-down row that shows $1 away: first a steady drag across, as a thumb does, then quick flicks
+# right and left (Android treats a slow drag and a flick differently). Prints the kind that worked.
+swipe_row_away() {
+    local needle="$1" kind pos y
+    for kind in drag-right flick-right flick-left; do
+        dump_ui "$OUT/current.xml" || true
+        if ! pos=$(center_of "$OUT/current.xml" "$needle"); then
+            open_shade > /dev/null 2>&1
+            dump_ui "$OUT/current.xml" || true
+            pos=$(center_of "$OUT/current.xml" "$needle") || pos=""
+        fi
+        if [ -n "$pos" ]; then
+            y=${pos#* }
+            case "$kind" in
+                drag-right) adb shell input swipe 150 "$y" 1050 "$y" 500 > /dev/null 2>&1 ;;
+                flick-right) adb shell input swipe 200 "$y" 1000 "$y" 120 > /dev/null 2>&1 ;;
+                flick-left) adb shell input swipe 900 "$y" 100 "$y" 120 > /dev/null 2>&1 ;;
+            esac
+            sleep 3
+        fi
+        if ! notifications_show "$needle"; then echo "$kind"; return 0; fi
+    done
+    return 1
+}
+
 # Waits until the given text is no longer on screen.
 wait_for_gone() {
     local needle="$1" seconds="${2:-30}" i
@@ -382,7 +416,14 @@ app_prefs() { adb shell run-as "$PKG" cat "shared_prefs/$1.xml" 2>/dev/null; }
 log "Opening the app"
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
 if wait_for "$PKG:id/" 60; then pass "app opens to its main screen"; else fail "app did not show its main screen"; fi
+sleep 2
 snap "main-screen-empty"
+cp "$OUT/$(printf "%02d" "$STEP")-main-screen-empty.xml" "$OUT/current.xml" 2>/dev/null || dump_ui "$OUT/current.xml" || true
+if CARD=$(missed_card_showing); then
+    fail "a warning card ($CARD) shows on a phone that is set up right"
+else
+    pass "no missed-texts warning card on a phone that is set up right"
+fi
 check_no_freeze_or_crash "after opening"
 
 # ---------------------------------------------------------------- 2. receives
@@ -750,23 +791,31 @@ ICON_BEFORE=$(notification_icon)
 sleep 3
 open_shade
 if wait_for "Notify one" 10; then
-    POS=$(center_of "$OUT/current.xml" "Notify one") || POS=""
-    if [ -n "$POS" ]; then
-        Y=${POS#* }
-        adb shell input swipe 150 "$Y" 1050 "$Y" 500
-        sleep 3
-        if notifications_show "Notify one"; then
-            adb shell input swipe 950 "$Y" 30 "$Y" 500
-            sleep 3
-        fi
-    fi
+    SWIPED=$(swipe_row_away "Notify one") || SWIPED=""
     snap "after-swiping-notification"
     close_shade
     adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-swipe.txt" 2>&1 || true
+    if [ -n "$SWIPED" ]; then
+        echo "note: the notification went away with a $SWIPED" >> "$OUT/results.txt"
+    fi
     if notifications_show "Notify one"; then
-        fail "could not swipe the notification away"
         cp "$OUT/notifications.txt" "$OUT/notifications-swipe-failed.txt" 2>/dev/null || true
         adb shell dumpsys activity service com.android.systemui > "$OUT/systemui-swipe-failed.txt" 2>/dev/null || true
+        # a yardstick: a plain notification from the phone itself, swiped the same ways
+        # (one quoted line: the phone's own shell splits it again)
+        adb shell "cmd notification post -t 'Swipe yardstick' swipe_yardstick 'Plain phone notification'" > /dev/null 2>&1 || true
+        sleep 2
+        open_shade
+        if wait_for "Plain phone notification" 10; then
+            if PLAIN=$(swipe_row_away "Plain phone notification"); then
+                fail "could not swipe the notification away (a plain phone notification went with a $PLAIN)"
+            else
+                echo "note: swipe-away not tested: here even a plain phone notification could not be swiped away" >> "$OUT/results.txt"
+            fi
+        else
+            fail "could not swipe the notification away"
+        fi
+        close_shade
     elif grep -F "body=Notify one" "$OUT/sms-after-swipe.txt" | grep -q "read=0"; then
         pass "swiping a notification away leaves the text unread"
     else
@@ -1259,9 +1308,20 @@ if [ "$HIDE_ON" = 1 ]; then
     remove_test_pin
     adb shell settings put secure lock_screen_allow_private_notifications 1 > /dev/null 2>&1 || true
     sleep 2
+    # the home screen first: a stray touch while unlocking can open another app (the lock screen's date
+    # opens the calendar) right over the pull-down
+    adb shell input keyevent KEYCODE_HOME
+    sleep 2
     # unlocked now: the same notification shows the whole text in the pull-down
     open_shade
     dump_ui "$OUT/current.xml" || true
+    if ! screen_has "Hidden words here"; then
+        close_shade
+        adb shell input keyevent KEYCODE_HOME
+        sleep 2
+        open_shade
+        dump_ui "$OUT/current.xml" || true
+    fi
     snap "unlocked-pull-down"
     if screen_has "Hidden words here"; then
         pass "once the phone is unlocked, the pull-down shows the whole text"
@@ -1911,15 +1971,17 @@ if go_to_chat_list && wait_for 'Let texts come right away' 10; then
     snap "missed-texts-card"
 else
     snap "missed-texts-card"
-    fail "no warning card when the battery setting could hold texts back (see missed-texts-card)"
+    adb shell dumpsys deviceidle whitelist > "$OUT/battery-allowed-apps.txt" 2>&1 || true
+    CARD=$(missed_card_showing) || CARD="none"
+    fail "no battery warning card when the battery setting could hold texts back (card showing: $CARD; see missed-texts-card)"
 fi
 adb shell dumpsys deviceidle whitelist +"$PKG" > /dev/null 2>&1 || true
 adb shell input keyevent KEYCODE_HOME
 sleep 1
-if go_to_chat_list && wait_for_gone 'Let texts come right away' 10; then
+if go_to_chat_list && wait_for_gone 'Let texts come right away' 10 && ! missed_card_showing > /dev/null; then
     pass "the warning card goes away once the battery setting is fixed"
 else
-    fail "the battery warning card stayed after the setting was fixed"
+    fail "a warning card stayed after the battery setting was fixed ($(missed_card_showing || echo "see the screen"))"
 fi
 
 # Chat look: a look can go to several chats at once
