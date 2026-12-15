@@ -230,7 +230,6 @@ import com.scooter1084.texts.messaging.isShortCodeWithLetters
 import com.scooter1084.texts.messaging.ScheduledSends
 import com.scooter1084.texts.messaging.SendOutcome
 import com.scooter1084.texts.messaging.scheduleMessage
-import com.scooter1084.texts.messaging.sendMessageCompat
 import com.scooter1084.texts.messaging.sendMessageForOutcome
 import com.scooter1084.texts.models.Attachment
 import com.scooter1084.texts.models.AttachmentSelection
@@ -2509,7 +2508,9 @@ open class ThreadActivity : SimpleActivity() {
             if (waitingId == null) sendMessage()
             return
         }
-        if (isScheduledMessage || config.undoSendSeconds <= 0) {
+        // a scheduled text goes its own way. With the Undo time Off a text still takes the road below, the same
+        // one as a text whose Undo time is up: it shows in the chat at once, and one that can't go comes back
+        if (isScheduledMessage) {
             sendMessage()
             return
         }
@@ -2544,9 +2545,7 @@ open class ThreadActivity : SimpleActivity() {
             at = 0L,
         )
         clearCurrentMessage()
-        startSendCountdown(waiting) {
-            sendNormalMessage(text, subscriptionId, selections, resend, clearBox = false)
-        }
+        startSendCountdown(waiting)
     }
 
     /** False (with a short note) while the chat's people haven't loaded yet: then nothing may be held or sent. */
@@ -2573,18 +2572,19 @@ open class ThreadActivity : SimpleActivity() {
      * Waits the Undo time before [waiting] really goes. It shows as its preview at the bottom of the chat,
      * with a small "Sending…" and Undo under it. The line stays still (no ticking countdown), so the chat is
      * calm while the text waits. It is kept by [ChatSends], not just this screen, so Back, turning the phone
-     * or closing the app neither sends it early nor loses it. With no Undo time, [sendAtOnce] runs instead.
+     * or closing the app neither sends it early nor loses it.
+     *
+     * With the Undo time Off it goes at once, but still this way: kept by [ChatSends] first, then sent just like
+     * one whose time is up. (Until December 2026 it went a separate, older way that could clear the box
+     * without the text showing in the chat or going out.)
      */
-    private fun startSendCountdown(waiting: ChatSends.Waiting, sendAtOnce: () -> Unit) {
+    private fun startSendCountdown(waiting: ChatSends.Waiting) {
         // one thing waits at a time; whatever is tapped while it waits is ignored, never sent early
         if (waitingId != null) return
-        val seconds = config.undoSendSeconds
-        if (seconds <= 0) {
-            sendAtOnce()
-            return
-        }
+        val seconds = maxOf(config.undoSendSeconds, 0)
         val held = ChatSends.hold(applicationContext, waiting.copy(at = System.currentTimeMillis() + seconds * MILLIS_IN_SECOND))
         showWaiting(held)
+        if (seconds == 0) sendPendingMessageNow()
     }
 
     /** Shows a waiting text at the bottom of the chat and sends it from here when its time is up. */
@@ -3086,28 +3086,8 @@ open class ThreadActivity : SimpleActivity() {
                 files = emptyList(),
                 at = 0L,
             )
-            startSendCountdown(waiting) { sendReaction(message, picked) }
-        }
-    }
-
-    /** A reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble. */
-    private fun sendReaction(message: Message, emoji: String) {
-        val text = Reactions.textFor(emoji, message.body)
-        val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
-            ?: SmsManager.getDefaultSmsSubscriptionId()
-        try {
-            refreshedSinceSent = false
-            sendMessageCompat(text, participants.getAddresses(), subscriptionId, emptyList())
-            ensureBackgroundThread {
-                val existingMessages = messages.toSortedMessages()
-                getMessages(threadId, limit = 1)
-                    .filterNotInByKey(existingMessages) { it.getStableId() }
-                    .forEach { insertOrUpdateMessage(it) }
-            }
-        } catch (e: Exception) {
-            showErrorToast(e)
-        } catch (e: Error) {
-            showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+            // a reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble
+            startSendCountdown(waiting)
         }
     }
 

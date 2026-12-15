@@ -182,6 +182,7 @@ settings_page_of() {
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
         "Triple"|"Normal"|"Who only"|"Who and what") echo "Notifications\"" ;;
+        "Off"|"5 seconds") echo "Sending\"" ;;
         *) echo "" ;;
     esac
 }
@@ -384,7 +385,7 @@ PART="${PART:-}"
 in_part() {
     [ -z "$PART" ] && return 0
     case "$PART:$1" in
-        1:6|1:7|1:8|1:11|1:12|1:13) return 0 ;;
+        1:6|1:7|1:8|1:11|1:12|1:13|1:25) return 0 ;;
         2:9|2:10|2:14|2:15|2:16) return 0 ;;
         3:17|3:18|3:19|3:20|3:21|3:22|3:23|3:24) return 0 ;;
     esac
@@ -2315,6 +2316,62 @@ if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Secur
 else
     fail "could not open the security check-up"
 fi
+fi
+
+# ---------------------------------------------------------------- 25. a text with the Undo time Off
+# With "Time to undo a text" Off a text goes at once. It must show in the chat, go out, and leave the box empty.
+# (December 2026: on a real phone such a text vanished, the box cleared but the text neither showed nor went.)
+if in_part 25; then
+log "Checking a text sent with the Undo time Off"
+NO_WAIT="Sent with no wait"
+if open_setting "Off" && wait_for 'Off, chosen"' 8; then
+    pass "the Undo time can be set to Off"
+    if open_visitor_chat; then
+        tap "$PKG:id/thread_type_message" || true
+        adb shell input text "${NO_WAIT// /%s}"
+        sleep 1
+        dump_ui "$OUT/current.xml" || true
+        if [ "$(message_box_text)" = "$NO_WAIT" ] && tap "$PKG:id/thread_send_message"; then
+            NO_WAIT_SHOWN=0
+            NO_WAIT_SENT=0
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                sleep 2
+                dump_ui "$OUT/current.xml" || true
+                if screen_has "text=\"$NO_WAIT\"" && [ "$(message_box_text)" != "$NO_WAIT" ]; then NO_WAIT_SHOWN=1; fi
+                adb shell content query --uri content://sms --projection body:type > "$OUT/sms-no-wait.txt" 2>&1 || true
+                if grep -F "body=$NO_WAIT" "$OUT/sms-no-wait.txt" | grep -q "type=2"; then NO_WAIT_SENT=1; fi
+                if [ "$NO_WAIT_SHOWN" = 1 ] && [ "$NO_WAIT_SENT" = 1 ]; then break; fi
+            done
+            snap "sent-with-undo-off"
+            if [ "$NO_WAIT_SHOWN" = 1 ]; then
+                pass "with the Undo time Off the text shows in the chat and the box empties"
+            else
+                fail "with the Undo time Off the text did not show in the chat (see sent-with-undo-off)"
+            fi
+            if [ "$NO_WAIT_SENT" = 1 ]; then
+                pass "with the Undo time Off the text goes out at once"
+            else
+                fail "with the Undo time Off the text did not go out (see sms-no-wait.txt)"
+            fi
+            if [ "$(grep -c -F "body=$NO_WAIT" "$OUT/sms-no-wait.txt")" -le 1 ]; then
+                pass "with the Undo time Off the text goes out only once"
+            else
+                fail "with the Undo time Off the text went out more than once (see sms-no-wait.txt)"
+            fi
+        else
+            fail "could not type and send a text with the Undo time Off"
+        fi
+    else
+        fail "could not open a chat to send with the Undo time Off"
+    fi
+    # back to the usual 5 seconds for everything after this
+    open_setting "5 seconds" || true
+    sleep 1
+else
+    snap "undo-off"
+    fail "could not set the Undo time to Off"
+fi
+go_to_chat_list || true
 fi
 
 # ---------------------------------------------------------------- 21. hidden chats (last: it removes the test screen lock when done)
