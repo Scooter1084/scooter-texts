@@ -38,6 +38,17 @@ dump_ui() {
     [ -s "$target" ]
 }
 
+# Like dump_ui, but every window on the screen, not just the app in front. A pop-up banner is a window of its
+# own, so a plain dump never has it (only what can be seen is written, never the closed pull-down).
+dump_all_windows() {
+    local target="$1"
+    if timeout 30 adb shell uiautomator dump --windows /sdcard/ui.xml > /dev/null 2>&1 \
+        && timeout 15 adb exec-out cat /sdcard/ui.xml > "$target" 2>/dev/null && [ -s "$target" ]; then
+        return 0
+    fi
+    dump_ui "$target"
+}
+
 # Prints "x y" for the middle of the first element matching the given attribute text.
 center_of() {
     local file="$1" needle="$2"
@@ -1545,10 +1556,16 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     BANNER_SEEN=0
     BANNER_LEAK=0
     for _ in $(seq 1 20); do
-        dump_ui "$OUT/current.xml" || true
+        dump_all_windows "$OUT/current.xml" || true
         if screen_has 'Private banner words'; then BANNER_LEAK=1; break; fi
-        if screen_has 'text="5550166"' || screen_has 'text="New message"'; then BANNER_SEEN=1; break; fi
-        sleep 1
+        # 5550166 is saved as the contact PatFriend by now
+        if screen_has 'text="PatFriend"' || screen_has 'text="5550166"' || screen_has 'text="New message"'; then
+            BANNER_SEEN=1
+            # a picture of the banner while it is up (the name should be in orange) and what was read
+            adb exec-out screencap -p > "$OUT/private-banner-up.png" 2>/dev/null || true
+            cp "$OUT/current.xml" "$OUT/private-banner-up.xml" 2>/dev/null || true
+            break
+        fi
     done
     snap "private-banner"
     # after about 2 seconds the banner is taken away by a quiet copy of the notification; that copy must
@@ -1556,9 +1573,9 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
     BANNER_GONE_AFTER=""
     if [ "$BANNER_SEEN" = 1 ]; then
         for _ in $(seq 1 10); do
-            dump_ui "$OUT/current.xml" || true
+            dump_all_windows "$OUT/current.xml" || true
             if screen_has 'Private banner words'; then BANNER_LEAK=1; break; fi
-            if ! screen_has 'text="5550166"' && ! screen_has 'text="New message"'; then
+            if ! screen_has 'text="PatFriend"' && ! screen_has 'text="5550166"' && ! screen_has 'text="New message"'; then
                 BANNER_GONE_AFTER=$(( $(date +%s) - SENT_AT ))
                 break
             fi
@@ -1569,6 +1586,11 @@ if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then
         fail "the pop-up banner showed the words with Who only chosen"
     elif [ "$BANNER_SEEN" = 1 ]; then
         pass "with Who only, the pop-up banner shows who but not the words"
+        if grep -q -E 'text="(PatFriend|5550166)"' "$OUT/private-banner-up.xml" && grep -q -F 'text="New message"' "$OUT/private-banner-up.xml"; then
+            pass "with Who only, the pop-up banner shows the name and New message"
+        else
+            fail "with Who only, the pop-up banner does not show both the name and New message"
+        fi
     else
         echo "note: the pop-up banner was gone before the screen could be read" >> "$OUT/results.txt"
     fi
