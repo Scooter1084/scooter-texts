@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.wear.protolayout)
     implementation(libs.wear.complications)
     implementation(libs.wear.input)
+    implementation(libs.wear.phone.interactions)
     implementation(libs.guava)
     implementation(libs.compose.activity)
     implementation(libs.androidx.lifecycle.viewModel.compose)

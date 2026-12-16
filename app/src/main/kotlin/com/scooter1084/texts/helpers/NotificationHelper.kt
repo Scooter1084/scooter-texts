@@ -508,6 +508,8 @@ class NotificationHelper(private val context: Context) {
             if (!keptOffWatch || context.config.isAppPasswordProtectionOn) return@sendNewText
             builder.setLocalOnly(false)
             builder.setOnlyAlertOnce(true)
+            // the watch app keeps the phone's copies off the watch; this tag lets this one through
+            builder.extend(NotificationCompat.WearableExtender(builder.build()).setBridgeTag(WatchLink.FALLBACK_TAG))
             ensureBackgroundThread {
                 try {
                     if (notificationManager.activeNotifications.any { it.id == notificationId && it.tag == null }) {

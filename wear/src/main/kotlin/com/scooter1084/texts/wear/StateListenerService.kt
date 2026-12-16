@@ -25,6 +25,8 @@ class StateListenerService : WearableListenerService() {
 
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
         if (path != PhoneLink.PATH_TEXT) return null
+        // the phone's own copy stays off the watch while this app shows texts (and comes back if it can't)
+        Bridging.update(this)
         val shown = try {
             TextNotifications.show(this, JSONObject(String(request, Charsets.UTF_8)))
         } catch (_: Exception) {

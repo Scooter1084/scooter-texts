@@ -92,6 +92,7 @@ private object Screens {
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // the phone hears straight away that new texts can come here (then its own copy stays off the watch)
+        Bridging.update(this)
         if (granted) ViewModelProvider(this)[WatchModel::class.java].loadChats()
     }
 
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (!demo) askForNotifications()
+            if (!demo) Bridging.update(this)
         }
         setContent { ScooterWatchApp(demo, first, opened, reply) }
     }
@@ -374,6 +376,7 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
     var canNotify by remember { mutableStateOf(TextNotifications.canShow(context)) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canNotify = TextNotifications.canShow(context)
+        Bridging.update(context)
         if (granted) model.loadChats()
     }
     val allowNotifications: () -> Unit = {

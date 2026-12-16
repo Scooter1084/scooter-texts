@@ -49,7 +49,8 @@ class PhoneLink(private val context: Context) {
         const val PATH_CONTACTS = "/scooter/contacts"
         const val PATH_STATE = "/scooter/state"
         const val PATH_READ = "/scooter/read"
-        const val PATH_TEXT = "/scooter/text"
+        // the phone's copy of a text carries Bridging.FALLBACK_TAG when this app couldn't show it
+    const val PATH_TEXT = "/scooter/text"
         const val PATH_WAS_READ = "/scooter/was_read"
         const val KEY_UNREAD = "unread"
     }

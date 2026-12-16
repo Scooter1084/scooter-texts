@@ -42,6 +42,10 @@ object WatchLink {
     private const val KEY_SHOWS_TEXTS = "watch_app_shows_texts"
     private const val KEY_WATCH_LOCKED = "watch_locked"
     private const val WAIT_SECONDS = 10L
+    /** How long the watch app gets to show a text before the phone's own copy goes to the watch instead. */
+    private const val SHOW_WAIT_SECONDS = 20L
+    /** The watch app lets the phone's copy through only with this tag (Bridging.FALLBACK_TAG there). */
+    const val FALLBACK_TAG = "scooter_fallback"
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -83,7 +87,7 @@ object WatchLink {
                     val bytes = text.toJson().toByteArray(Charsets.UTF_8)
                     nearby.forEach { node ->
                         try {
-                            val answer = Tasks.await(Wearable.getMessageClient(app).sendRequest(node.id, PATH_TEXT, bytes), WAIT_SECONDS, TimeUnit.SECONDS)
+                            val answer = Tasks.await(Wearable.getMessageClient(app).sendRequest(node.id, PATH_TEXT, bytes), SHOW_WAIT_SECONDS, TimeUnit.SECONDS)
                             val json = JSONObject(String(answer, Charsets.UTF_8))
                             val showed = json.optBoolean("shown")
                             heardFromWatch(app, showed, json.optBoolean("watchLocked"))
