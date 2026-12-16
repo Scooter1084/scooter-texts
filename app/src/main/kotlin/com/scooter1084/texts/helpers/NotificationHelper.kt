@@ -2,6 +2,7 @@ package com.scooter1084.texts.helpers
 
 import android.annotation.SuppressLint
 import android.widget.RemoteViews
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager.IMPORTANCE_HIGH
@@ -17,6 +18,7 @@ import android.text.style.StyleSpan
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.os.PowerManager
 import android.provider.BaseColumns
 import android.provider.Telephony
 import android.view.View
@@ -39,6 +41,8 @@ import com.scooter1084.texts.receivers.DeleteSmsReceiver
 import com.scooter1084.texts.receivers.DirectReplyReceiver
 import com.scooter1084.texts.receivers.MarkAsReadReceiver
 import com.scooter1084.texts.activities.RemindPickerActivity
+import com.scooter1084.texts.watch.WatchLink
+import com.scooter1084.texts.watch.WatchText
 
 class NotificationHelper(private val context: Context) {
 
@@ -283,6 +287,11 @@ class NotificationHelper(private val context: Context) {
         )
         // with the app lock on, texts stay off the watch (it can't ask for the lock)
         if (context.config.isAppPasswordProtectionOn) builder.setLocalOnly(true)
+        // New texts also go to the Scooter Texts watch app, which shows them in its own notification with Reply
+        // (Send, then Undo, on the watch). Once it has said it does, this copy stays off the watch so a text
+        // doesn't buzz there twice. If it can't show one, this copy goes to the watch after all (sendToWatchApp).
+        val keptOffWatch = WatchLink.watchAppShowsTexts(context)
+        if (keptOffWatch) builder.setLocalOnly(true)
 
         if (isNoReplySms) {
             builder.addAction(
@@ -293,6 +302,36 @@ class NotificationHelper(private val context: Context) {
         }
 
         setLockScreenCopy(builder, notificationChannelId, lockShows, shownSender ?: address, whatCame, newMessage)
+
+        try {
+            val isLocked = flags.isLocked(threadId)
+            val appLock = context.config.isAppPasswordProtectionOn
+            // a picture text with no words says what came: the picture's kind, or "Attachment"
+            val media = if (isMms && body.isBlank() && !hideText) bigPicture ?: NotificationPictures.find(context, messageId) else null
+            val mediaWord = when {
+                !isMms -> null
+                media == null -> context.getString(R.string.watch_attachment)
+                bigIsVideo || NotificationPictures.isVideo(context, messageId) -> context.getString(R.string.watch_video)
+                else -> context.getString(R.string.watch_photo)
+            }
+            val watchText = WatchText(
+                threadId = threadId,
+                title = groupName ?: sender ?: address,
+                sender = shownSender ?: address,
+                words = WatchText.shownWords(body, hideText, !appLock || WatchLink.watchLocked(context), newMessage, mediaWord),
+                group = groupName != null,
+                locked = isLocked,
+                hidden = isHidden,
+                canReply = WatchText.canReplyOnWatch(isNoReplySms, isLocked, isHidden),
+                silent = alertOnlyOnce || Bedtime.silences(context, threadId) || phoneInUse(),
+                appLock = appLock,
+                time = System.currentTimeMillis(),
+            )
+            sendToWatchApp(builder, notificationId, keptOffWatch, watchText)
+        } catch (e: Throwable) {
+            // the watch app just doesn't hear about this one; the phone's own notification is unchanged
+            ReceiveProblems.note(context, "notification-watch", e)
+        }
 
         UnreadWidget.update(context)
         // a quiet re-post still waiting for this chat's last text must not cover up this one
@@ -454,6 +493,37 @@ class NotificationHelper(private val context: Context) {
      * left it unable to be swiped away on Android 15.
      */
     internal fun bannerGroup(notificationId: Int) = QUIET_GROUP_PREFIX + notificationId
+
+    /**
+     * Hands a new text to the Scooter Texts watch app. If the watch app can't show it (it isn't on the watch or
+     * nearby, or its notifications are off) and the phone's own notification was kept off the watch, that one
+     * goes to the watch after all (without sounding again on the phone).
+     */
+    private fun sendToWatchApp(builder: NotificationCompat.Builder, notificationId: Int, keptOffWatch: Boolean, text: WatchText) {
+        WatchLink.sendNewText(context, text) {
+            if (!keptOffWatch || context.config.isAppPasswordProtectionOn) return@sendNewText
+            builder.setLocalOnly(false)
+            builder.setOnlyAlertOnce(true)
+            ensureBackgroundThread {
+                try {
+                    if (notificationManager.activeNotifications.any { it.id == notificationId && it.tag == null }) {
+                        notificationManager.notify(notificationId, builder.build())
+                    }
+                } catch (_: Throwable) {
+                    // it stays on the phone only
+                }
+            }
+        }
+    }
+
+    /** The phone's screen is on and unlocked: a new text then doesn't buzz the watch (like the watch's own default). */
+    private fun phoneInUse(): Boolean = try {
+        val power = context.getSystemService(PowerManager::class.java)
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        power?.isInteractive == true && keyguard?.isKeyguardLocked == false
+    } catch (_: Throwable) {
+        false
+    }
 
     internal fun endBannerSoon(notificationId: Int, builder: NotificationCompat.Builder, threadId: Long? = null) {
         val token = Any()

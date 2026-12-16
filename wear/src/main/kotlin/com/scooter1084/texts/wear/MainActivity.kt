@@ -1,11 +1,15 @@
 package com.scooter1084.texts.wear
 
+import android.Manifest
 import android.app.Activity
 import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
@@ -29,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +71,7 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private val Orange = Color(0xFFFF7B1C)
 private val OrangeDark = Color(0xFFB8520A)
@@ -84,13 +90,61 @@ private object Screens {
 }
 
 class MainActivity : ComponentActivity() {
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // the phone hears straight away that new texts can come here (then its own copy stays off the watch)
+        if (granted) ViewModelProvider(this)[WatchModel::class.java].loadChats()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A test build can be opened with made-up chats, to look at the screens without a phone.
         val isTestBuild = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val demo = isTestBuild && intent?.getBooleanExtra("demo", false) == true
         val first = intent?.getStringExtra("screen")?.takeIf { demo && it in Screens.all } ?: Screens.CHATS
-        setContent { ScooterWatchApp(demo, first) }
+        // opened from a new text's notification: that chat (and its reply screen, for Reply)
+        val opened = intent?.getLongExtra(TextNotifications.EXTRA_THREAD, 0L)?.takeIf { it > 0 }?.let { id ->
+            Chat(
+                id = id,
+                title = intent.getStringExtra(TextNotifications.EXTRA_TITLE).orEmpty(),
+                snippet = "",
+                date = 0L,
+                unread = true,
+                locked = intent.getBooleanExtra(TextNotifications.EXTRA_LOCKED, false),
+                canReply = intent.getBooleanExtra(TextNotifications.EXTRA_CAN_REPLY, true),
+            )
+        }
+        val reply = intent?.getBooleanExtra(TextNotifications.EXTRA_REPLY, false) == true
+        if (savedInstanceState == null) {
+            if (demo && intent?.getStringExtra("screen") == DEMO_NOTIFY) showDemoTexts()
+            if (!demo) askForNotifications()
+        }
+        setContent { ScooterWatchApp(demo, first, opened, reply) }
+    }
+
+    /** New texts show in this app's own notifications, which the watch has to allow once. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Made-up new texts, to check the notifications in a test build. */
+    private fun showDemoTexts() {
+        val now = System.currentTimeMillis()
+        TextNotifications.show(
+            this,
+            JSONObject().put("thread", 1).put("title", "Mom").put("sender", "Mom").put("words", "Dinner on Sunday?")
+                .put("canReply", true).put("time", now),
+        )
+        TextNotifications.show(
+            this,
+            JSONObject().put("thread", 3).put("title", "Alex").put("sender", "Alex").put("words", "New message")
+                .put("locked", true).put("canReply", false).put("time", now),
+        )
+    }
+
+    private companion object {
+        const val DEMO_NOTIFY = "notify"
     }
 
     override fun onStop() {
@@ -117,11 +171,25 @@ private fun ScooterTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ScooterWatchApp(demo: Boolean, first: String) {
+private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: Boolean) {
     val model: WatchModel = viewModel()
     if (!model.started) model.start(demo)
     val nav = rememberSwipeDismissableNavController()
     val activity = LocalContext.current as? Activity
+
+    // Opened from a new text's notification: its chat, with the chat list behind it. Reply goes on to the reply
+    // screen (Speak, Type or a quick reply), and from there to Send and Undo like any reply. Only once.
+    var openedHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (opened == null || openedHandled) return@LaunchedEffect
+        openedHandled = true
+        model.openThread(opened)
+        nav.navigate(Screens.THREAD)
+        if (reply && opened.canReply && !opened.locked) {
+            model.startReply()
+            nav.navigate(Screens.REPLY)
+        }
+    }
 
     // If the watch closed the app in the background, a screen can come back without its chat or
     // person. Go back to the chat list rather than show something half empty.
@@ -273,6 +341,27 @@ private fun timeAgo(seconds: Long): String = DateUtils.getRelativeTimeSpanString
 private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> Unit) {
     LaunchedEffect(Unit) { model.loadChats() }
     val gettingChats = stringResource(R.string.loading)
+    val context = LocalContext.current
+    var canNotify by remember { mutableStateOf(TextNotifications.canShow(context)) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        canNotify = TextNotifications.canShow(context)
+        if (granted) model.loadChats()
+    }
+    val allowNotifications: () -> Unit = {
+        val asked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (asked) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                )
+            } catch (_: ActivityNotFoundException) {
+                // this watch has no such screen
+            }
+        }
+    }
     WatchList {
         item { ListHeader { Text(stringResource(R.string.app_name), color = Orange) } }
         item { BigChip(stringResource(R.string.new_text), primary = true, onClick = onNew) }
@@ -301,6 +390,11 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
                     Text("${timeAgo(chat.date)} · ${chat.snippet}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
             )
+        }
+        // new texts come in this app's own notifications: a way back in if they were turned off
+        if (!canNotify) {
+            item { Note(stringResource(R.string.allow_notifications_note)) }
+            item { BigChip(stringResource(R.string.allow_notifications), primary = true, onClick = allowNotifications) }
         }
     }
 }

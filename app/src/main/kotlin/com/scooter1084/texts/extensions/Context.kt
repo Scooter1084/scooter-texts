@@ -1640,6 +1640,7 @@ fun Context.markMessagesRead(threadId: Long, messages: Collection<Message>) {
     messages.forEach { messagesDB.markRead(it.id) }
     conversationsDB.markRead(threadId)
     WatchLink.unreadChanged(this)
+    WatchLink.chatRead(this, threadId)
 }
 
 fun Context.markThreadMessagesRead(threadId: Long) {
@@ -1666,6 +1667,7 @@ fun Context.markThreadMessagesRead(threadId: Long) {
     messagesDB.markThreadRead(threadId)
     conversationsDB.markRead(threadId)
     WatchLink.unreadChanged(this)
+    WatchLink.chatRead(this, threadId)
 }
 
 /**
@@ -1755,6 +1757,7 @@ fun Context.markThreadMessagesReadUpTo(threadId: Long, untilMillis: Long): Boole
     if (!newer) {
         messagesDB.markThreadRead(threadId)
         conversationsDB.markRead(threadId)
+        WatchLink.chatRead(this, threadId)
     }
     WatchLink.unreadChanged(this)
     return newer

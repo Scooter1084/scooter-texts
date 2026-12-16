@@ -1,11 +1,18 @@
 package com.scooter1084.texts.wear
 
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
+import org.json.JSONObject
 
-/** Hears from the phone when the number of unread chats changes. */
+/**
+ * Hears from the phone: when the number of unread chats changes, when a new text comes (shown here in the
+ * watch app's own notification), and when a chat was read on the phone (its notification goes).
+ */
 class StateListenerService : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
         for (event in events) {
@@ -13,6 +20,27 @@ class StateListenerService : WearableListenerService() {
                 val unread = DataMapItem.fromDataItem(event.dataItem).dataMap.getInt(PhoneLink.KEY_UNREAD)
                 WatchState.setUnread(this, unread)
             }
+        }
+    }
+
+    override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
+        if (path != PhoneLink.PATH_TEXT) return null
+        val shown = try {
+            TextNotifications.show(this, JSONObject(String(request, Charsets.UTF_8)))
+        } catch (_: Exception) {
+            false
+        }
+        val answer = JSONObject().put("shown", shown).put("watchLocked", TextNotifications.watchLocked(this))
+        return Tasks.forResult(answer.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    override fun onMessageReceived(event: MessageEvent) {
+        if (event.path != PhoneLink.PATH_WAS_READ) return
+        try {
+            val json = JSONObject(String(event.data, Charsets.UTF_8))
+            TextNotifications.cancel(this, json.optLong("thread"), json.optLong("upTo"))
+        } catch (_: Exception) {
+            // nothing to do
         }
     }
 }

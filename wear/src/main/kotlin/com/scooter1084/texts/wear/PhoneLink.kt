@@ -26,10 +26,18 @@ class PhoneLink(private val context: Context) {
         return JSONObject(String(answer, Charsets.UTF_8))
     }
 
-    /** Tells the phone whether this watch has a screen lock, so the phone's app lock can be respected. */
+    /**
+     * Tells the phone whether this watch has a screen lock, so the phone's app lock can be respected, and whether
+     * this app can show new texts itself (then the phone keeps its own notification off the watch).
+     */
     private fun wrap(body: String): String {
         val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
-        return JSONObject().put("scooterWrapped", 1).put("watchLocked", locked).put("body", body).toString()
+        return JSONObject()
+            .put("scooterWrapped", 1)
+            .put("watchLocked", locked)
+            .put("canNotify", TextNotifications.canShow(context))
+            .put("body", body)
+            .toString()
     }
 
     companion object {
@@ -40,6 +48,9 @@ class PhoneLink(private val context: Context) {
         const val PATH_SEND = "/scooter/send"
         const val PATH_CONTACTS = "/scooter/contacts"
         const val PATH_STATE = "/scooter/state"
+        const val PATH_READ = "/scooter/read"
+        const val PATH_TEXT = "/scooter/text"
+        const val PATH_WAS_READ = "/scooter/was_read"
         const val KEY_UNREAD = "unread"
     }
 }

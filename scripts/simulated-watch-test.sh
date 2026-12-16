@@ -183,6 +183,77 @@ if wait_for "Say a name" 30 && screen_has "Alex"; then pass "New text lists peop
 snap "new-text"
 still_running "new text"
 
+# ---------------------------------------------------------------- new texts in the watch app's own notifications
+# Opens the watch app the way a new text's notification does (with that chat's details).
+open_from_notification() {
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell am force-stop "$PKG"
+    sleep 1
+    adb shell am start -n "$PKG/$ACTIVITY" --ez demo true "$@" > /dev/null 2>&1
+    sleep 5
+}
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+open_from_notification --es screen notify
+adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+NOTES=$(python3 - "$OUT/notifications.txt" "$PKG" <<'EOF'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+pkg = sys.argv[2]
+for block in re.split(r"NotificationRecord\(", text)[1:]:
+    if ("pkg=%s " % pkg) not in block[:600]:
+        continue
+    reply = '"Reply"' in block
+    read = '"Mark as read"' in block
+    if "Mom" in block:
+        print("mom-words" if "Dinner on Sunday?" in block else "mom-no-words")
+        print("mom-reply" if reply else "mom-no-reply")
+        print("mom-read" if read else "mom-no-read")
+    if "Alex" in block:
+        print("alex-reply" if reply else "alex-no-reply")
+        print("alex-hides" if "New message" in block else "alex-shows")
+EOF
+)
+echo "$NOTES" > "$OUT/notification-checks.txt"
+if echo "$NOTES" | grep -q "mom-words"; then pass "a new text shows in the watch app's own notification, with its words"; else fail "the watch app's notification for a new text did not show (see notifications.txt)"; fi
+if echo "$NOTES" | grep -q "mom-reply" && echo "$NOTES" | grep -q "mom-read"; then
+    pass "the new text's notification has Reply and Mark as read"
+else
+    fail "the new text's notification is missing Reply or Mark as read"
+fi
+if echo "$NOTES" | grep -q "alex-no-reply" && echo "$NOTES" | grep -q "alex-hides"; then
+    pass "a locked chat's notification has no Reply and none of its words"
+else
+    fail "a locked chat's notification offers Reply or shows its words"
+fi
+
+SENT_BEFORE=$(sent_count)
+open_from_notification --el thread 1 --es title Mom --ez canReply true --ez reply true
+if wait_for "Speak" 30 && screen_has "To Mom"; then
+    pass "Reply on a new text's notification opens the watch app's reply screen for that chat"
+else
+    fail "Reply on the notification did not open the reply screen for that chat"
+fi
+snap "notification-reply"
+sleep 3
+if [ "$(sent_count)" = "$SENT_BEFORE" ]; then pass "opening Reply from the notification sends nothing by itself"; else fail "something was sent without tapping Send"; fi
+
+open_from_notification --el thread 1 --es title Mom --ez canReply true
+if wait_for "Dinner on Sunday?" 30 && screen_has "Reply"; then
+    pass "tapping a new text's notification opens its chat in the watch app"
+else
+    fail "tapping the notification did not open its chat"
+fi
+snap "notification-open"
+
+open_from_notification --el thread 3 --es title Alex --ez locked true --ez canReply false --ez reply true
+if wait_for "This chat is locked" 30 && ! screen_has "Speak"; then
+    pass "a locked chat opened from a notification stays locked, with no reply screen"
+else
+    fail "a locked chat opened from a notification did not stay locked"
+fi
+snap "notification-locked"
+still_running "notifications"
+
 # ---------------------------------------------------------------- wrap up
 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt" && grep -A3 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "$PKG"; then

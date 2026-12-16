@@ -44,4 +44,10 @@
         <item quantity="other">%d chats with new texts</item>
     </plurals>
     <string name="open">Open</string>
+    <string name="channel_new_texts">New texts</string>
+    <string name="mark_as_read">Mark as read</string>
+    <string name="me">Me</string>
+    <string name="new_text_lock_needed">New text. Add a watch screen lock to read it here.</string>
+    <string name="allow_notifications">Show new texts here</string>
+    <string name="allow_notifications_note">Tap to let Scooter Texts show your new texts on this watch</string>
 </resources>

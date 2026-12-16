@@ -19,6 +19,7 @@ import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.updateLastConversationMessage
@@ -55,10 +56,20 @@ class WatchBridgeService : WearableListenerService() {
         }
     }
 
-    /** Newer watch apps wrap each request with whether the watch has a screen lock; older ones send the bare request. */
+    /**
+     * Newer watch apps wrap each request with whether the watch has a screen lock (and, newer still, whether the
+     * watch app can show new texts itself); older ones send the bare request.
+     */
     private fun unwrap(raw: String): Pair<Boolean, String> = try {
         val json = JSONObject(raw)
-        if (json.has(KEY_WRAPPED)) json.optBoolean("watchLocked") to json.optString("body") else false to raw
+        if (json.has(KEY_WRAPPED)) {
+            val watchLocked = json.optBoolean("watchLocked")
+            val canShowTexts = if (json.has("canNotify")) json.optBoolean("canNotify") else null
+            WatchLink.heardFromWatch(this, canShowTexts, watchLocked)
+            watchLocked to json.optString("body")
+        } else {
+            false to raw
+        }
     } catch (_: Exception) {
         false to raw
     }
@@ -72,6 +83,7 @@ class WatchBridgeService : WearableListenerService() {
         WatchLink.PATH_THREAD -> thread(body.toLongOrNull() ?: 0L)
         WatchLink.PATH_SEND -> send(JSONObject(body))
         WatchLink.PATH_CONTACTS -> contacts(body)
+        WatchLink.PATH_READ -> markRead(body.toLongOrNull() ?: 0L)
         else -> failed("unknown request")
     }
 
@@ -134,6 +146,17 @@ class WatchBridgeService : WearableListenerService() {
         refreshMessages()
         refreshConversations()
         return ok().put("locked", false).put("messages", messages)
+    }
+
+    /** Mark as read on the watch's notification: the same as Mark as read on the phone's. */
+    private fun markRead(threadId: Long): JSONObject {
+        if (threadId <= 0) return failed("no chat")
+        notificationManager.cancel(threadId.hashCode())
+        notificationHelper.forgetChat(threadId)
+        markThreadMessagesRead(threadId)
+        refreshMessages()
+        refreshConversations()
+        return ok()
     }
 
     /** Photos and other attachments stay on the phone; the watch only says what is there. */

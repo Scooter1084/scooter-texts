@@ -9,6 +9,9 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <!-- Shows new texts in the watch app's own notifications. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
     <queries>
         <intent>
@@ -42,7 +45,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Hears from the phone when the number of unread chats changes. -->
+        <!-- Hears from the phone: the number of unread chats, new texts, and chats read on the phone. -->
         <service
             android:name=".StateListenerService"
             android:exported="true">
@@ -53,7 +56,26 @@
                     android:pathPrefix="/scooter/state"
                     android:scheme="wear" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/text"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/was_read"
+                    android:scheme="wear" />
+            </intent-filter>
         </service>
+
+        <!-- Mark as read on a new text's notification (asks the phone). -->
+        <receiver
+            android:name=".MarkReadReceiver"
+            android:exported="false" />
 
         <!-- The "unread texts" tile. -->
         <service

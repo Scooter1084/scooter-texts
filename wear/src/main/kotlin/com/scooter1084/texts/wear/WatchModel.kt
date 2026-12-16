@@ -149,6 +149,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     fun openThread(chat: Chat) {
         openChat = chat
         threadLocked = chat.locked
+        // its new-text notification has done its job
+        TextNotifications.cancelNow(getApplication(), chat.id)
         if (demo) return
         messages = emptyList()
         if (chat.locked) {
