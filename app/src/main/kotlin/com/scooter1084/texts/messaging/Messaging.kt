@@ -10,9 +10,12 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.getConversations
 import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.messagingUtils
 import com.scooter1084.texts.extensions.shortcutHelper
+import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.messaging.SmsException.Companion.EMPTY_DESTINATION_ADDRESS
 import com.scooter1084.texts.messaging.SmsException.Companion.ERROR_PERSISTING_MESSAGE
 import com.scooter1084.texts.messaging.SmsException.Companion.ERROR_SENDING_MESSAGE
@@ -147,9 +150,20 @@ fun Context.sendMessageForOutcome(
             if (throwOnError) throw e
         }
     }
+    val handedOff = outcome == SendOutcome.HANDED_OFF
     ensureBackgroundThread {
         val threadId = getThreadId(addresses.toSet())
         shortcutHelper.reportSendMessageUsage(threadId)
+        // the chat's row in the chat list shows the text just sent straight away, as a new text's row does (see
+        // SmsReceiver.updateChatList): the list otherwise waited for its next full read of every chat on the phone
+        if (handedOff && threadId > 0L) {
+            try {
+                getConversations(threadId).firstOrNull()?.let { insertOrUpdateConversation(it) }
+            } catch (_: Exception) {
+                // the list's full read brings it up to date instead
+            }
+            refreshConversations()
+        }
     }
     return outcome
 }

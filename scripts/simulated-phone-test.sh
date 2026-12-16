@@ -698,6 +698,45 @@ if wait_for "$PKG:id/thread_type_message" 20; then
 else
     fail "could not open the chat to test Chat look"
 fi
+
+# Back to normal size: a chat whose words were made bigger (here in Chat look; a pinch keeps its size the same way)
+# offers "Normal text size" in its menu, which puts it back to the size every chat starts with
+if wait_for "$PKG:id/thread_type_message" 10 && chat_menu "Chat look" && wait_for "Color of my bubbles" 15; then
+    for i in 1 2 3 4 5 6 7 8; do
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'text="Big"'; then break; fi
+        adb shell input swipe 540 1800 540 1100 300
+        sleep 1
+    done
+    if tap 'text="Big"' && wait_for 'content-desc="Big, chosen"' 10; then
+        adb shell input keyevent KEYCODE_BACK
+        if wait_for "$PKG:id/thread_type_message" 15 && chat_menu "Normal text size"; then
+            sleep 2
+            adb shell run-as "$PKG" cat shared_prefs/chat_looks.xml > "$OUT/chat-looks-after-normal.xml" 2>/dev/null || true
+            if grep -q 'name="thread_[^"]*">[^<]*textScale' "$OUT/chat-looks-after-normal.xml"; then
+                fail "Normal text size left this chat's bigger words saved (see chat-looks-after-normal.xml)"
+            else
+                pass "a chat with bigger words offers Normal text size in its menu, and it puts the words back"
+            fi
+            dump_ui "$OUT/current.xml" || true
+            tap 'content-desc="More options"' || true
+            if wait_for 'text="Chat look"' 8; then
+                if screen_has 'text="Normal text size"'; then
+                    fail "Normal text size still shows in the menu after using it"
+                else
+                    pass "Normal text size leaves the menu once the chat is back to normal"
+                fi
+            fi
+            adb shell input keyevent KEYCODE_BACK
+        else
+            fail "the menu of a chat with bigger words has no Normal text size"
+        fi
+    else
+        fail "could not make this chat's words bigger in Chat look"
+    fi
+else
+    fail "could not open Chat look to make this chat's words bigger"
+fi
 check_no_freeze_or_crash "after Chat look"
 fi
 
@@ -786,6 +825,39 @@ if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_fo
     fi
 else
     fail "could not open the chat for the leave-during-Undo check"
+fi
+
+# A sent text shows in the chat list as soon as it goes, without leaving the app and coming back: its chat's row is
+# brought up to date then, not only at the list's next full read of every chat
+if go_to_chat_list && wait_for "$FRIEND" 20 && tap "text=\"$FRIEND\"" && wait_for "$PKG:id/thread_type_message" 20; then
+    type_in_box "Shows in the list" || true
+    tap "$PKG:id/thread_send_message" || true
+    sent_at=$(date +%s)
+    shown_after=""
+    # the first Back may only close the keyboard; go_to_chat_list backs out until the chat list shows
+    if go_to_chat_list; then
+        for i in $(seq 1 25); do
+            if dump_ui "$OUT/current.xml" && screen_has "$PKG:id/conversations_list" \
+                && grep -q -E 'text="[^"]*Shows in the list' "$OUT/current.xml"; then
+                shown_after=$(( $(date +%s) - sent_at ))
+                break
+            fi
+            sleep 1
+        done
+    fi
+    adb shell content query --uri content://sms --projection body:type > "$OUT/sms-list-row.txt" 2>&1 || true
+    # the row must be the sent text, not the words left in the box as a draft
+    if ! grep -F "body=Shows in the list" "$OUT/sms-list-row.txt" | grep -q "type=2"; then
+        snap "sent-text-not-sent"
+        fail "the text for the chat-list check was never sent (see sms-list-row.txt)"
+    elif [ -n "$shown_after" ]; then
+        pass "a sent text shows in the chat list once it goes, without leaving the app (${shown_after} s after Send, with the 5 s Undo wait)"
+    else
+        snap "sent-text-not-in-list"
+        fail "a sent text did not show in the chat list within 25 s of Send (see the sent-text-not-in-list screen and sms-list-row.txt)"
+    fi
+else
+    fail "could not open the chat for the sent-text-in-the-list check"
 fi
 
 # Back during the Undo countdown, then the app closed (as when it's swiped away): the text is not sent at

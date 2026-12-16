@@ -163,6 +163,30 @@ class ThreadAdapter(
         (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
     }
 
+    /**
+     * While the chat is pinched: the words in the bubbles on screen change size at once, without the whole chat being
+     * drawn again (that made the zoom jumpy). Bubbles drawn after this use the size too. [updateLook] afterwards
+     * brings the rest (dates, notes) to it.
+     */
+    fun previewTextSize(sizePx: Float) {
+        if (sizePx == fontSize) return
+        fontSize = sizePx
+        for (i in 0 until recyclerView.childCount) {
+            val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i)) as? ThreadViewHolder ?: continue
+            when (val binding = holder.binding) {
+                is ItemMessageBinding -> binding.threadMessageBody.apply {
+                    val emoji = TextFinds.emojiOnlyCount(text?.toString().orEmpty())
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, if (emoji in 1..JUMBO_EMOJI_MOST) jumboSize() else sizePx)
+                }
+
+                is ItemThreadDateTimeBinding -> binding.threadDateTime.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                is ItemThreadWaitingBinding -> binding.threadWaitingBody.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                is ItemThreadSendingBinding -> binding.threadSending.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                else -> {}
+            }
+        }
+    }
+
     /** [useChatPhoto] is for one-to-one chats: the chat's own picture replaces the sender's contact photo. */
     @SuppressLint("NotifyDataSetChanged")
     fun updateLook(newLook: ResolvedChatLook, useChatPhoto: Boolean) {

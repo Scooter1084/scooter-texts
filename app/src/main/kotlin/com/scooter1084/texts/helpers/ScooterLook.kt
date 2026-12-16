@@ -22,7 +22,7 @@ import java.io.File
  * on bumping it (any change to the notes shows the card), but new notes should still use the next number
  * so Settings › What's new groups them as "Latest update".
  */
-const val WHATS_NEW_VERSION = 10
+const val WHATS_NEW_VERSION = 11
 
 private const val SCOOTER_FONT = "scooter_nunito.ttf"
 private const val WHATS_NEW_LOAD_TIMEOUT_MS = 4000L

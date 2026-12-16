@@ -66,6 +66,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.LinearLayout.LayoutParams
 import android.widget.RelativeLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.content.res.AppCompatResources
@@ -812,6 +813,8 @@ open class ThreadActivity : SimpleActivity() {
                 participants.size == 1 && !isSpecialNumber() && !isRecycleBin
             findItem(R.id.manage_people).isVisible = !isSpecialNumber() && !isRecycleBin
             findItem(R.id.mark_as_unread).isVisible = threadItems.isNotEmpty() && !isRecycleBin
+            // only when this chat's words were made bigger or smaller (a pinch or Chat look)
+            findItem(R.id.normal_text_size).isVisible = !isRecycleBin && ownTextScale() != null
             // set every time: the lines below hide the More… sheet's items from the menu itself
             findItem(R.id.save_pdf).isVisible = threadItems.isNotEmpty()
 
@@ -879,6 +882,7 @@ open class ThreadActivity : SimpleActivity() {
             R.id.unarchive -> unarchiveConversation()
             R.id.rename_conversation -> renameConversation()
             R.id.chat_look -> launchChatLook(threadId)
+            R.id.normal_text_size -> resetTextSize()
             R.id.lock_chat -> lockChat()
             R.id.unlock_chat -> removeChatLock()
             R.id.hide_chat -> hideChat()
@@ -1283,9 +1287,25 @@ open class ThreadActivity : SimpleActivity() {
 
     private var pinchReady = false
 
+    /** The size shown in the middle of the chat while it is pinched ("130%"). */
+    private var pinchSizePill: TextView? = null
+
+    /** "Back to normal size", shown for a few seconds at the top of the chat after a pinch. */
+    private var normalSizePill: TextView? = null
+    private val hideNormalSizePill = Runnable { normalSizePill?.beGone() }
+
+    /** The words' size every chat starts with: Chat look's size for all chats. */
+    private fun normalTextScale(): Int = chatLooks.defaultLook.textScale ?: ChatLook.DEFAULT_TEXT_SCALE
+
+    /** This chat's own words size, when it has one that isn't the normal size. */
+    private fun ownTextScale(): Int? =
+        if (threadId <= 0L) null else chatLooks.lookFor(threadId).textScale?.takeIf { it != normalTextScale() }
+
     /**
      * Pinching the chat with two fingers makes its words bigger or smaller, as you go. The size is kept for this
-     * chat: it is the same as Chat look › Text size.
+     * chat: it is the same as Chat look › Text size. While pinching, only the words on screen change size (the
+     * whole chat redrawn at every step made it jumpy) and the text between the fingers stays where it is; the rest
+     * catches up once when the fingers come off. It stops for a moment at the normal size, so that is easy to hit.
      */
     private fun setupPinchToZoom() {
         if (pinchReady) return
@@ -1295,6 +1315,7 @@ open class ThreadActivity : SimpleActivity() {
             private var startScale = ChatLook.DEFAULT_TEXT_SCALE
             private var startSpan = 1f
             private var shownScale = ChatLook.DEFAULT_TEXT_SCALE
+            private var normal = ChatLook.DEFAULT_TEXT_SCALE
 
             private fun currentScale(): Int {
                 val looks = chatLooks
@@ -1305,36 +1326,42 @@ open class ThreadActivity : SimpleActivity() {
             override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
                 startScale = currentScale()
                 shownScale = startScale
+                normal = normalTextScale()
                 startSpan = detector.currentSpan.coerceAtLeast(1f)
+                binding.root.removeCallbacks(hideNormalSizePill)
+                normalSizePill?.beGone()
+                showPinchSize(startScale)
                 return true
             }
 
             override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
-                val wanted = startScale * detector.currentSpan / startSpan
-                val stepped = ((wanted / PINCH_STEP).roundToInt() * PINCH_STEP)
+                val wanted = (startScale * detector.currentSpan / startSpan).roundToInt()
                     .coerceIn(ChatLook.MIN_TEXT_SCALE, ChatLook.MAX_TEXT_SCALE)
-                if (stepped != shownScale) {
-                    shownScale = stepped
-                    val look = chatLooks.resolve(threadId)
-                    (list.adapter as? ThreadAdapter)?.updateLook(
-                        look.copy(textSizePx = getTextSize() * stepped / PERCENT),
-                        useChatPhoto = participants.size == 1
-                    )
+                // close to the normal size, it stays at the normal size
+                val picked = if (kotlin.math.abs(wanted - normal) <= PINCH_SNAP) normal else wanted
+                if (picked != shownScale) {
+                    if (picked == normal) list.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    shownScale = picked
+                    resizeWordsKeepingSpot(getTextSize() * picked / PERCENT, detector.focusY)
+                    showPinchSize(picked)
                 }
                 return true
             }
 
             override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
+                pinchSizePill?.beGone()
                 val picked = shownScale
-                if (picked == startScale || threadId <= 0L) return
+                // dates and the other small parts catch up with the words, once, now the fingers are off
+                (list.adapter as? ThreadAdapter)?.updateLook(
+                    chatLooks.resolve(threadId).copy(textSizePx = getTextSize() * picked / PERCENT),
+                    useChatPhoto = participants.size == 1
+                )
+                if (threadId <= 0L) return
+                if (picked != normal) showNormalSizePill()
+                if (picked == startScale) return
                 val thread = threadId
-                toast(getString(R.string.pinch_text_size_kept, picked))
-                ensureBackgroundThread {
-                    try {
-                        chatLooks.setLookFor(thread, chatLooks.lookFor(thread).copy(textScale = picked))
-                    } catch (_: Exception) {
-                    }
-                }
+                // the normal size is kept as "no size of its own", so the chat follows Chat look's size for all chats
+                saveTextScale(thread, picked.takeIf { it != normal })
             }
         }
         val detector = android.view.ScaleGestureDetector(this, listener)
@@ -1351,6 +1378,99 @@ open class ThreadActivity : SimpleActivity() {
 
             override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
         })
+    }
+
+    /**
+     * Changes the size of the words in the bubbles on screen straight away, keeping the text under the fingers
+     * ([focusY]) where it was: the row there is found first, then put back under the fingers once the list has
+     * been laid out again with the new size.
+     */
+    private fun resizeWordsKeepingSpot(sizePx: Float, focusY: Float) {
+        val list = binding.threadMessagesList
+        val adapter = list.adapter as? ThreadAdapter ?: return
+        val manager = list.layoutManager as? LinearLayoutManager
+        val under = list.findChildViewUnder(list.width / 2f, focusY)
+        val position = under?.let { list.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+        // how far down that row the fingers are, as a part of its height
+        val within = if (under != null && under.height > 0) ((focusY - under.top) / under.height).coerceIn(0f, 1f) else 0f
+        adapter.previewTextSize(sizePx)
+        if (manager == null || position == RecyclerView.NO_POSITION) return
+        list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(this)
+                val row = manager.findViewByPosition(position) ?: return true
+                val moved = (row.top + within * row.height - focusY).roundToInt()
+                if (moved != 0) list.scrollBy(0, moved)
+                return true
+            }
+        })
+    }
+
+    /** Shows the size in the middle of the chat while it is pinched. */
+    private fun showPinchSize(scale: Int) {
+        val pill = pinchSizePill ?: makeChatPill(centered = true).also { pinchSizePill = it }
+        pill.text = getString(R.string.pinch_size_now, scale)
+        pill.beVisible()
+    }
+
+    /** "Back to normal size" at the top of the chat, for a few seconds. */
+    private fun showNormalSizePill() {
+        val pill = normalSizePill ?: makeChatPill(centered = false).also {
+            it.text = getString(R.string.back_to_normal_size)
+            it.setOnClickListener { resetTextSize() }
+            normalSizePill = it
+        }
+        pill.beVisible()
+        binding.root.removeCallbacks(hideNormalSizePill)
+        binding.root.postDelayed(hideNormalSizePill, NORMAL_SIZE_PILL_MILLIS)
+    }
+
+    /** A filled pill over the chat: in its middle ([centered]), or near its top. */
+    private fun makeChatPill(centered: Boolean): TextView {
+        val density = resources.displayMetrics.density
+        val pill = com.scooter1084.texts.helpers.PillUi(this).pill("", selected = true, readAsChosen = false).apply {
+            elevation = PILL_ELEVATION_DP * density
+            visibility = View.GONE
+        }
+        val params = ConstraintLayout.LayoutParams(ConstraintLayout.LayoutParams.WRAP_CONTENT, ConstraintLayout.LayoutParams.WRAP_CONTENT).apply {
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            topToTop = R.id.thread_messages_fastscroller
+            if (centered) {
+                bottomToBottom = R.id.thread_messages_fastscroller
+            } else {
+                topMargin = (PILL_TOP_MARGIN_DP * density).toInt()
+            }
+        }
+        binding.threadHolder.addView(pill, params)
+        return pill
+    }
+
+    /** Back to normal size: this chat's words go back to the size every chat starts with. */
+    private fun resetTextSize() {
+        binding.root.removeCallbacks(hideNormalSizePill)
+        normalSizePill?.beGone()
+        val thread = threadId
+        if (thread <= 0L) return
+        saveTextScale(thread, null)
+    }
+
+    /**
+     * Keeps [scale] as this chat's own words size (null: none of its own), then draws the chat with it. One at a
+     * time, in order, so a quick Back to normal size right after a pinch is never undone by the pinch's save.
+     */
+    private fun saveTextScale(thread: Long, scale: Int?) {
+        LOOK_WRITES.execute {
+            try {
+                chatLooks.setLookFor(thread, chatLooks.lookFor(thread).copy(textScale = scale))
+            } catch (_: Exception) {
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || thread != threadId) return@runOnUiThread
+                applyChatLook()
+                refreshMenuItems()
+            }
+        }
     }
 
     private var timeRevealReady = false
@@ -3951,6 +4071,9 @@ open class ThreadActivity : SimpleActivity() {
         private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         // marking drawn texts read, and marking a chat unread: one at a time, in the order asked
         private val MARK_READ_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+        /** A chat's words size is saved one at a time, in the order asked (see saveTextScale). */
+        private val LOOK_WRITES = java.util.concurrent.Executors.newSingleThreadExecutor()
         /** The More… sheet's groups, in order. Items that don't apply to a chat are left out. */
         private val MORE_GROUPS = listOf(
             R.string.chat_more_person to listOf(
@@ -3985,7 +4108,11 @@ open class ThreadActivity : SimpleActivity() {
         private const val REMINDER_MORNING_HOUR = 8
         private const val STAR = "★"
         private const val PERCENT = 100
-        private const val PINCH_STEP = 5
+        /** How close to the normal size a pinch has to come to stop there. */
+        private const val PINCH_SNAP = 4
+        private const val NORMAL_SIZE_PILL_MILLIS = 6_000L
+        private const val PILL_ELEVATION_DP = 8
+        private const val PILL_TOP_MARGIN_DP = 12
         private const val TIME_REVEAL_DP = 80
         private const val TIME_GAP_DP = 8
         private const val TIME_HIDE_MILLIS = 180L

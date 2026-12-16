@@ -606,7 +606,9 @@
     <string name="remove_background_color">Remove background color</string>
     <string name="photo_darkness">Photo darkness</string>
     <string name="chat_text_size">Text size</string>
-    <string name="pinch_text_size_kept">Words at %1$d%% in this chat</string>
+    <string name="pinch_size_now">%1$d%%</string>
+    <string name="back_to_normal_size">Back to normal size</string>
+    <string name="normal_text_size">Normal text size</string>
     <string name="chat_font">Font: %s</string>
     <string name="chat_font_app">App font</string>
     <string name="chat_font_plain">Plain</string>

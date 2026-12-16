@@ -32,6 +32,12 @@
         android:title="@string/chat_look"
         app:showAsAction="never" />
     <item
+        android:id="@+id/normal_text_size"
+        android:showAsAction="never"
+        android:title="@string/normal_text_size"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/mute_chat"
         android:showAsAction="never"
         android:title="@string/mute_chat"
