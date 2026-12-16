@@ -44,20 +44,21 @@ jobs:
             echo "::warning::No permanent signing key found; using a throwaway key"
           fi
 
-      - name: Build the phone app and the watch app
+      - name: Build the phone app and the watch apps
         env:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        # Both are built in one go so they are signed the same way, which the phone-to-watch link needs.
+        # All are built in one go so they are signed the same way, which the phone-to-watch link needs (and Scooter
+        # Alerts only takes texts from the watch app signed with its own key).
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
         # The fast build (the same app without its test extras) is the one to install on the phone.
-        run: bash scripts/gradle-with-retry.sh assembleFossDebug assembleFossFast :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: bash scripts/gradle-with-retry.sh assembleFossDebug assembleFossFast :wear:assembleDebug :wear-alerts:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
-      - name: Check that neither app asks for internet access
+      - name: Check that no app asks for internet access
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-          for apk in app/build/outputs/apk/foss/debug/*.apk app/build/outputs/apk/foss/fast/*.apk wear/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/foss/debug/*.apk app/build/outputs/apk/foss/fast/*.apk wear/build/outputs/apk/debug/*.apk wear-alerts/build/outputs/apk/debug/*.apk; do
             echo "== $apk"
             "$AAPT" dump permissions "$apk"
             if "$AAPT" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
@@ -66,18 +67,20 @@ jobs:
             fi
           done
 
-      - name: Check that both apps are signed with the same key
+      - name: Check that all the apps are signed with the same key
         run: |
           SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           print() { "$SIGNER" verify --print-certs "$1" | grep "certificate SHA-256"; }
           PHONE=$(print app/build/outputs/apk/foss/debug/*.apk)
           FAST=$(print app/build/outputs/apk/foss/fast/*.apk)
           WATCH=$(print wear/build/outputs/apk/debug/*.apk)
-          echo "phone: $PHONE"
-          echo "fast:  $FAST"
-          echo "watch: $WATCH"
-          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$FAST" != "$WATCH" ]; then
-            echo "::error::The phone apps and the watch app are not signed with the same key"
+          ALERTS=$(print wear-alerts/build/outputs/apk/debug/*.apk)
+          echo "phone:  $PHONE"
+          echo "fast:   $FAST"
+          echo "watch:  $WATCH"
+          echo "alerts: $ALERTS"
+          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$FAST" != "$WATCH" ] || [ "$ALERTS" != "$WATCH" ]; then
+            echo "::error::The phone apps and the watch apps are not signed with the same key"
             exit 1
           fi
 
@@ -102,5 +105,13 @@ jobs:
         with:
           name: scooter-texts-watch-debug
           path: wear/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Scooter Alerts (the watch app that shows the new-text cards)
+        uses: actions/upload-artifact@v5
+        with:
+          name: scooter-alerts-watch-debug
+          path: wear-alerts/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

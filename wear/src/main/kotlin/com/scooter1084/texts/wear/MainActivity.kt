@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,7 +71,10 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private val Orange = Color(0xFFFF7B1C)
@@ -130,9 +134,22 @@ class MainActivity : ComponentActivity() {
         setContent { ScooterWatchApp(demo, first, opened, reply) }
     }
 
-    /** New texts show in this app's own notifications, which the watch has to allow once. */
+    /**
+     * New texts show in Scooter Alerts' cards (or, without it, this app's own notifications), which the watch has to
+     * allow once. Scooter Alerts has no icon, so its question is asked from here.
+     */
     private fun askForNotifications() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ScooterAlerts.isInstalled(this)) {
+            if (!ScooterAlerts.isAllowed(this)) {
+                try {
+                    startActivity(ScooterAlerts.allowScreen(this, quiet = true))
+                } catch (_: ActivityNotFoundException) {
+                    // an older Scooter Alerts: the chat list's "Show new texts here" still works
+                }
+            }
+            return
+        }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -373,13 +390,32 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
     LaunchedEffect(Unit) { model.loadChats() }
     val gettingChats = stringResource(R.string.loading)
     val context = LocalContext.current
-    var canNotify by remember { mutableStateOf(TextNotifications.canShow(context)) }
+    val scope = rememberCoroutineScope()
+    // starts as yes, so "Show new texts here" doesn't flash up while the watch is asked (it asks Scooter Alerts)
+    var canNotify by remember { mutableStateOf(true) }
+    val checkNotify: () -> Unit = {
+        scope.launch { canNotify = withContext(Dispatchers.IO) { TextNotifications.canShow(context, fresh = true) } }
+    }
+    LaunchedEffect(Unit) { checkNotify() }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        canNotify = TextNotifications.canShow(context)
+        checkNotify()
         Bridging.update(context)
         if (granted) model.loadChats()
     }
-    val allowNotifications: () -> Unit = {
+    // Scooter Alerts' own question (or its settings, if the watch already said no)
+    val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        checkNotify()
+        Bridging.update(context)
+    }
+    val allowNotifications: () -> Unit = allow@{
+        if (ScooterAlerts.isInstalled(context)) {
+            try {
+                askAlerts.launch(ScooterAlerts.allowScreen(context, quiet = false))
+                return@allow
+            } catch (_: ActivityNotFoundException) {
+                // an older Scooter Alerts: this app's own notifications instead
+            }
+        }
         val asked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (asked) {

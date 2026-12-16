@@ -16,9 +16,9 @@ import androidx.core.app.Person
 import org.json.JSONObject
 
 /**
- * New texts, shown by the watch app itself (the phone hands each one over). Reply opens this app's reply
- * screen for that chat, so a reply still goes through Send and Undo. Swiping one away only hides it here:
- * the text stays unread on the phone.
+ * New texts on the watch (the phone hands each one over). Scooter Alerts shows the card when it's on the watch (see
+ * [ScooterAlerts]); otherwise this app shows it. Reply opens this app's reply screen for that chat, so a reply still
+ * goes through Send and Undo. Swiping one away only hides it here: the text stays unread on the phone.
  */
 object TextNotifications {
     private const val CHANNEL = "new_texts"
@@ -36,8 +36,12 @@ object TextNotifications {
     private const val REQUEST_REPLY = 2
     private const val REQUEST_READ = 3
 
-    /** True when this watch lets the app show notifications. */
-    fun canShow(context: Context): Boolean {
+    /** True when new texts can show on this watch: in Scooter Alerts, or in this app's own notifications. */
+    fun canShow(context: Context, fresh: Boolean = false): Boolean =
+        ScooterAlerts.canShow(context, fresh) || canShowHere(context)
+
+    /** True when this watch lets this app show its own notifications. */
+    fun canShowHere(context: Context): Boolean {
         val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         return allowed && NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -47,7 +51,6 @@ object TextNotifications {
 
     /** Shows a new text from the phone. False when it couldn't be shown (so the phone sends its own instead). */
     fun show(context: Context, text: JSONObject): Boolean {
-        if (!canShow(context)) return false
         val thread = text.optLong("thread")
         if (thread <= 0) return false
         val app = context.applicationContext
@@ -66,18 +69,36 @@ object TextNotifications {
         } else {
             text.optJSONArray("buzz")?.let { list -> LongArray(list.length()) { list.optLong(it) } } ?: LongArray(0)
         }
+        val group = text.optBoolean("group")
+        val silent = text.optBoolean("silent")
+        val id = thread.hashCode()
+
+        // a hidden chat isn't in the watch app's chat list: tapping its notification just opens the app
+        val open = if (hidden) openApp(app) else openChat(app, thread, title, locked, canReply, reply = false)
+        val replyIntent = if (canReply) openChat(app, thread, title, locked, canReply, reply = true) else null
+        val readIntent = if (lockNeeded) {
+            null
+        } else {
+            val read = Intent(app, MarkReadReceiver::class.java).putExtra(EXTRA_THREAD, thread)
+            PendingIntent.getBroadcast(app, REQUEST_READ + id * 4, read, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+
+        // Scooter Alerts shows it when it can: then the text shows once, even with Scooter Texts off in Galaxy Wearable
+        if (ScooterAlerts.show(app, id, title, sender, words, group, time, silent, buzz, open, replyIntent, readIntent)) {
+            NotificationManagerCompat.from(app).cancel(id)
+            return true
+        }
+        if (!canShowHere(app)) return false
         val channel = channelFor(app, buzz)
 
         val me = Person.Builder().setName(app.getString(R.string.me)).build()
         val style = NotificationCompat.MessagingStyle(me)
-        if (text.optBoolean("group")) {
+        if (group) {
             style.setConversationTitle(title)
             style.setGroupConversation(true)
         }
         style.addMessage(words, time, Person.Builder().setName(sender).build())
 
-        // a hidden chat isn't in the watch app's chat list: tapping its notification just opens the app
-        val open = if (hidden) openApp(app) else openChat(app, thread, title, locked, canReply, reply = false)
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_scooter_chat)
             .setContentTitle(title)
@@ -89,44 +110,34 @@ object TextNotifications {
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .setSilent(text.optBoolean("silent"))
+            .setSilent(silent)
             .addExtras(Bundle().apply { putLong(EXTRA_PHONE_TIME, time) })
-        if (canReply) {
-            builder.addAction(
-                NotificationCompat.Action.Builder(
-                    R.drawable.ic_scooter_chat,
-                    app.getString(R.string.reply),
-                    openChat(app, thread, title, locked, canReply, reply = true),
-                ).build()
-            )
+        if (replyIntent != null) {
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_scooter_chat, app.getString(R.string.reply), replyIntent).build())
         }
-        if (!lockNeeded) {
-            val read = Intent(app, MarkReadReceiver::class.java).putExtra(EXTRA_THREAD, thread)
-            builder.addAction(
-                NotificationCompat.Action.Builder(
-                    R.drawable.ic_scooter_chat,
-                    app.getString(R.string.mark_as_read),
-                    PendingIntent.getBroadcast(app, REQUEST_READ + thread.hashCode() * 4, read, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-                ).build()
-            )
+        if (readIntent != null) {
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_scooter_chat, app.getString(R.string.mark_as_read), readIntent).build())
         }
         return try {
-            NotificationManagerCompat.from(app).notify(thread.hashCode(), builder.build())
+            NotificationManagerCompat.from(app).notify(id, builder.build())
             true
         } catch (_: SecurityException) {
             false
         }
     }
 
-    /** The chat was read on the phone: its notification goes, unless a newer text came after [upTo]. */
+    /** The chat was read on the phone: its notification goes, unless a newer text came after [upTo]. Not on the main thread. */
     fun cancel(context: Context, thread: Long, upTo: Long) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val id = thread.hashCode()
+        ScooterAlerts.cancel(context, id, upTo)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val showing = manager.activeNotifications.firstOrNull { it.id == id } ?: return
         if (showing.notification.extras.getLong(EXTRA_PHONE_TIME, 0L) <= upTo) manager.cancel(id)
     }
 
+    /** Not on the main thread (it asks Scooter Alerts too). */
     fun cancelNow(context: Context, thread: Long) {
+        ScooterAlerts.cancelNow(context, thread.hashCode())
         NotificationManagerCompat.from(context).cancel(thread.hashCode())
     }
 

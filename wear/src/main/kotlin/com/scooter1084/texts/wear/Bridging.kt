@@ -2,6 +2,7 @@ package com.scooter1084.texts.wear
 
 import android.content.Context
 import android.util.Log
+import java.util.concurrent.Executors
 import androidx.wear.phone.interactions.notifications.BridgingConfig
 import androidx.wear.phone.interactions.notifications.BridgingManager
 
@@ -14,9 +15,16 @@ object Bridging {
     /** The phone's copy carries this when this app couldn't show a text, so it comes to the watch after all. */
     const val FALLBACK_TAG = "scooter_fallback"
     private const val TAG = "ScooterWatch"
+    private val worker = Executors.newSingleThreadExecutor()
 
+    /** Done in the background: it asks Scooter Alerts whether it can show texts. */
     fun update(context: Context) {
-        val showsTexts = TextNotifications.canShow(context)
+        val app = context.applicationContext
+        worker.execute { applyNow(app) }
+    }
+
+    private fun applyNow(context: Context) {
+        val showsTexts = TextNotifications.canShow(context, fresh = true)
         try {
             val config = if (showsTexts) {
                 BridgingConfig.Builder(context, false).addExcludedTag(FALLBACK_TAG).build()

@@ -45,12 +45,12 @@ jobs:
             echo "::warning::No permanent signing key found; using a throwaway key"
           fi
 
-      - name: Build the watch app
+      - name: Build the watch apps
         env:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        run: bash scripts/gradle-with-retry.sh :wear:assembleDebug --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: bash scripts/gradle-with-retry.sh :wear:assembleDebug :wear-alerts:assembleDebug --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Let the simulated watch use hardware acceleration
         run: |
@@ -67,7 +67,7 @@ jobs:
           profile: wearos_large_round
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash scripts/simulated-watch-test.sh "$(ls wear/build/outputs/apk/debug/*.apk | head -1)"
+          script: bash scripts/simulated-watch-test.sh "$(ls wear/build/outputs/apk/debug/*.apk | head -1)" "$(ls wear-alerts/build/outputs/apk/debug/*.apk | head -1)"
 
       - name: Save screenshots and the watch's log
         if: always()

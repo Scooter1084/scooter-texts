@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Checks the Scooter Texts watch app on a simulated Wear OS watch.
 # The simulated watch has no phone, so the app is opened with made-up chats ("demo").
-# Usage: simulated-watch-test.sh <path to the watch APK>
+# Usage: simulated-watch-test.sh <path to the watch APK> <path to the Scooter Alerts APK>
 set -u
 
 APK="$1"
+ALERTS_APK="$2"
 PKG="com.scooter1084.texts.debug"
+# Scooter Alerts: the watch app with no icon of its own that shows the new-text cards
+ALERTS="com.scooter1084.texts.alerts.debug"
 ACTIVITY="com.scooter1084.texts.wear.MainActivity"
 OUT="watch-test-output"
 mkdir -p "$OUT"
@@ -83,6 +86,12 @@ still_running() {
 
 log "Installing the watch app"
 if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then pass "installed on the watch"; else fail "could not install (see install.txt)"; fi
+if adb install -r "$ALERTS_APK" > "$OUT/install-alerts.txt" 2>&1; then pass "Scooter Alerts installed on the watch"; else fail "could not install Scooter Alerts (see install-alerts.txt)"; fi
+if adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null | grep -q "$ALERTS"; then
+    fail "Scooter Alerts has an icon in the watch's app list (it should have none)"
+else
+    pass "Scooter Alerts has no icon in the watch's app list"
+fi
 adb logcat -c || true
 # keep the simulated watch's screen on, and give it a moment to finish starting up
 adb shell svc power stayon true || true
@@ -193,9 +202,11 @@ open_from_notification() {
     sleep 5
 }
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
-open_from_notification --es screen notify
-adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
-NOTES=$(python3 - "$OUT/notifications.txt" "$PKG" <<'EOF'
+adb shell pm grant "$ALERTS" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+# What the watch's notifications show for one app: which cards, their words and their buttons.
+cards_from() {
+    adb shell dumpsys notification --noredact > "$OUT/notifications.txt" 2>/dev/null || true
+    python3 - "$OUT/notifications.txt" "$1" <<'EOF'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 pkg = sys.argv[2]
@@ -212,9 +223,14 @@ for block in re.split(r"NotificationRecord\(", text)[1:]:
         print("alex-reply" if reply else "alex-no-reply")
         print("alex-hides" if "New message" in block else "alex-shows")
 EOF
-)
-echo "$NOTES" > "$OUT/notification-checks.txt"
-if echo "$NOTES" | grep -q "mom-words"; then pass "a new text shows in the watch app's own notification, with its words"; else fail "the watch app's notification for a new text did not show (see notifications.txt)"; fi
+}
+open_from_notification --es screen notify
+NOTES=$(cards_from "$ALERTS")
+OWN=$(cards_from "$PKG")
+cp "$OUT/notifications.txt" "$OUT/notifications-cards.txt" 2>/dev/null || true
+printf 'Scooter Alerts:\n%s\nwatch app:\n%s\n' "$NOTES" "$OWN" > "$OUT/notification-checks.txt"
+if echo "$NOTES" | grep -q "mom-words"; then pass "a new text shows in a Scooter Alerts card, with its words"; else fail "Scooter Alerts' card for a new text did not show (see notifications-cards.txt)"; fi
+if [ -z "$OWN" ]; then pass "with Scooter Alerts on the watch, the watch app shows no card of its own (one card per text)"; else fail "the watch app showed its own card as well as Scooter Alerts'"; fi
 if echo "$NOTES" | grep -q "mom-reply" && echo "$NOTES" | grep -q "mom-read"; then
     pass "the new text's notification has Reply and Mark as read"
 else
@@ -244,6 +260,13 @@ else
     fail "tapping the notification did not open its chat"
 fi
 snap "notification-open"
+sleep 2
+AFTER=$(cards_from "$ALERTS")
+if ! echo "$AFTER" | grep -q "mom-" && echo "$AFTER" | grep -q "alex-"; then
+    pass "opening a chat on the watch clears just that chat's Scooter Alerts card"
+else
+    fail "opening a chat on the watch did not clear its Scooter Alerts card, or cleared another one"
+fi
 
 open_from_notification --el thread 3 --es title Alex --ez locked true --ez canReply false --ez reply true
 if wait_for "This chat is locked" 30 && ! screen_has "Speak"; then
@@ -253,6 +276,19 @@ else
 fi
 snap "notification-locked"
 still_running "notifications"
+
+# Without the watch's OK for Scooter Alerts, the watch app shows the card itself, so no text is missed.
+adb shell pm revoke "$ALERTS" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+sleep 2
+open_from_notification --es screen notify
+OWN=$(cards_from "$PKG")
+if echo "$OWN" | grep -q "mom-words" && echo "$OWN" | grep -q "mom-reply"; then
+    pass "when Scooter Alerts can't show cards, the watch app shows the text itself, with Reply"
+else
+    fail "when Scooter Alerts can't show cards, the watch app did not show the text itself"
+fi
+adb shell pm grant "$ALERTS" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+still_running "the watch app's own card"
 
 # ---------------------------------------------------------------- Speak: Scooter's own listening screen
 open_screen listen

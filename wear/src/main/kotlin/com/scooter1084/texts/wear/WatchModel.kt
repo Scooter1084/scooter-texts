@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -149,8 +150,9 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     fun openThread(chat: Chat) {
         openChat = chat
         threadLocked = chat.locked
-        // its new-text notification has done its job
-        TextNotifications.cancelNow(getApplication(), chat.id)
+        // its new-text card has done its job
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { TextNotifications.cancelNow(app, chat.id) }
         if (demo) return
         messages = emptyList()
         if (chat.locked) {

@@ -14,4 +14,4 @@ dependencyResolutionManagement {
         mavenLocal()
     }
 }
-include(":app", ":commons", ":wear")
+include(":app", ":commons", ":wear", ":wear-alerts")

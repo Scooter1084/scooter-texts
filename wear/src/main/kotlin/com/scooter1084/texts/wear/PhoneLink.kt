@@ -3,7 +3,9 @@ package com.scooter1084.texts.wear
 import android.app.KeyguardManager
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -17,10 +19,11 @@ class PhoneLink(private val context: Context) {
     suspend fun ask(path: String, body: String = ""): JSONObject {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
+        val wrapped = withContext(Dispatchers.IO) { wrap(body) }
         // a phone that drops out mid-answer must not leave the watch waiting forever
         val answer = withTimeoutOrNull(ANSWER_MILLIS) {
             Wearable.getMessageClient(context)
-                .sendRequest(phone.id, path, wrap(body).toByteArray(Charsets.UTF_8))
+                .sendRequest(phone.id, path, wrapped.toByteArray(Charsets.UTF_8))
                 .await()
         } ?: throw NoPhoneException()
         return JSONObject(String(answer, Charsets.UTF_8))
@@ -50,7 +53,7 @@ class PhoneLink(private val context: Context) {
         const val PATH_STATE = "/scooter/state"
         const val PATH_READ = "/scooter/read"
         // the phone's copy of a text carries Bridging.FALLBACK_TAG when this app couldn't show it
-    const val PATH_TEXT = "/scooter/text"
+        const val PATH_TEXT = "/scooter/text"
         const val PATH_WAS_READ = "/scooter/was_read"
         const val KEY_UNREAD = "unread"
     }

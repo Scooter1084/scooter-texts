@@ -19,6 +19,9 @@
     <queries>
         <!-- Wear OS's own app, which keeps the phone's copy of a text off the watch while this app shows it. -->
         <package android:name="com.google.android.wearable.app" />
+        <!-- Scooter Alerts, which shows the new-text cards (see ScooterAlerts.kt). -->
+        <package android:name="com.scooter1084.texts.alerts" />
+        <package android:name="com.scooter1084.texts.alerts.debug" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
