@@ -251,14 +251,15 @@ class SettingsActivity : SimpleActivity() {
                     launchCustomizeNotificationsIntent()
                 }
                 ui.caption(card, getString(R.string.default_buzz))
-                val buzzNames = PersonSounds.BUZZ_NAMES.map { getString(it) }
+                val buzzes = PersonSounds.choices(this)
                 // tapping a buzz plays it, so you can feel it, and picks it
-                ui.choices(card, buzzNames, PersonSounds.BUZZES.indexOf(config.defaultBuzz).coerceAtLeast(0)) {
-                    PersonSounds.tryOut(this, PersonSounds.BUZZES[it])
-                    config.defaultBuzz = PersonSounds.BUZZES[it]
+                ui.choices(card, buzzes.map { it.second }, buzzes.indexOfFirst { it.first == config.defaultBuzz }) {
+                    PersonSounds.tryOut(this, buzzes[it].first)
+                    config.defaultBuzz = buzzes[it].first
                     PersonSounds.forgetOldDefaults(applicationContext)
                     build()
                 }
+                ui.button(card, getString(R.string.make_buzz_open)) { startActivity(BuzzMakerActivity.forAllTexts(this)) }
                 ui.note(card, getString(R.string.own_buzz_hint))
                 ui.caption(card, getString(R.string.lock_screen_show))
                 val lockChoices = listOf(LOCK_SCREEN_SENDER_MESSAGE, LOCK_SCREEN_SENDER, LOCK_SCREEN_NOTHING)

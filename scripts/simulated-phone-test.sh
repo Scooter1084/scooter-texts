@@ -181,7 +181,7 @@ settings_page_of() {
         "Swipes on the chat list"|"Favorites row"|"Left (left hand)") echo "Chat list\"" ;;
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
-        "Triple"|"Normal"|"Who only"|"Who and what"|"Bedtime quiet") echo "Notifications\"" ;;
+        "Triple"|"Normal"|"Who only"|"Who and what"|"Bedtime quiet"|"＋ Make your own buzz"|"My buzz 1") echo "Notifications\"" ;;
         "Off"|"5 seconds") echo "Sending\"" ;;
         *) echo "" ;;
     esac
@@ -1677,6 +1677,40 @@ else
     snap "buzz-for-texts"
     fail "the buzz picked for all texts is not shown as picked"
 fi
+
+# Settings > Notifications > Make your own buzz: two holds on the pad, saved with a name, become the buzz for all texts
+hold_pad() {
+    local pos
+    pos=$(center_of "$OUT/current.xml" 'text="Press and hold here"') || return 1
+    # shellcheck disable=SC2086
+    adb shell input swipe $pos $pos "$1"
+}
+if open_setting "＋ Make your own buzz" && wait_for 'text="Press and hold here"' 10; then
+    pass "Make your own buzz opens from Settings"
+    hold_pad 500; sleep 1; hold_pad 250; sleep 1
+    if wait_for "2 buzzes" 5; then pass "holding the pad twice makes a buzz of 2"; else snap "buzz-maker"; fail "holding the pad did not make a buzz"; fi
+    snap "buzz-maker"
+    if tap 'text="Save"' && wait_for "Name your buzz" 5 && tap 'resource-id="android:id/button1"'; then
+        sleep 2
+        if app_prefs my_buzzes | grep -q "My buzz 1"; then pass "a made buzz is saved with its name"; else fail "the made buzz was not saved"; fi
+        if open_setting "My buzz 1" && wait_for 'My buzz 1, chosen"' 8; then
+            pass "a saved buzz is picked for all texts and shows in the buzz list"
+        else
+            snap "made-buzz-picked"
+            fail "the saved buzz is not picked for all texts"
+        fi
+        dump_ui "$OUT/current.xml" || true
+        tap 'text="Normal"' || true
+        sleep 1
+    else
+        snap "buzz-save"
+        fail "could not save the made buzz"
+    fi
+else
+    snap "buzz-maker-open"
+    fail "Make your own buzz did not open"
+fi
+go_to_chat_list || true
 
 # Settings > Notifications: "Who only" pops up without the text, while the pull-down shows the whole text at once
 if open_setting "Who only" && wait_for 'Who only, chosen"' 8; then

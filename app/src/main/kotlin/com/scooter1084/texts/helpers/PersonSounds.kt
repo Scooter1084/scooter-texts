@@ -81,7 +81,7 @@ class PersonSounds(private val context: Context) {
                 Uri.EMPTY -> setSound(null, null)
                 else -> setSound(sound, attributes)
             }
-            val pattern = PATTERNS[buzzFor(threadId)]
+            val pattern = patternFor(context, buzzFor(threadId))
             if (pattern == null) {
                 enableVibration(false)
             } else {
@@ -97,6 +97,17 @@ class PersonSounds(private val context: Context) {
         const val DEFAULT_PREFIX = "texts_buzz_"
 
         fun patternFor(buzz: Int): LongArray? = PATTERNS[buzz] ?: if (buzz == BUZZ_NONE) null else longArrayOf()
+
+        /** A buzz's pattern, made ones too: empty means the phone's own pattern, null means no buzz. */
+        fun patternFor(context: Context, buzz: Int): LongArray? =
+            if (MyBuzzes.isMine(buzz)) MyBuzzes(context).find(buzz)?.pattern ?: longArrayOf() else patternFor(buzz)
+
+        /** Every buzz to pick from, with its name: the built-in ones, the ones you made, then No buzz. */
+        fun choices(context: Context): List<Pair<Int, String>> {
+            val builtIn = BUZZES.zip(BUZZ_NAMES.map { context.getString(it) })
+            val mine = MyBuzzes(context).all().map { it.id to it.name }
+            return builtIn.filter { it.first != BUZZ_NONE } + mine + builtIn.filter { it.first == BUZZ_NONE }
+        }
 
         /**
          * The channel for chats without their own sound. A buzz other than Normal needs its own channel,
@@ -143,7 +154,7 @@ class PersonSounds(private val context: Context) {
 
         /** Plays a buzz once, so it can be felt before it is picked. */
         fun tryOut(context: Context, buzz: Int) {
-            val pattern = patternFor(buzz) ?: return
+            val pattern = patternFor(context, buzz) ?: return
             val timings = if (pattern.isEmpty()) NORMAL_FEEL else pattern
             val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator

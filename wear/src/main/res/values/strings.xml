@@ -45,9 +45,18 @@
     </plurals>
     <string name="open">Open</string>
     <string name="channel_new_texts">New texts</string>
+    <string name="channel_new_texts_own_buzz">New texts with their own buzz</string>
     <string name="mark_as_read">Mark as read</string>
     <string name="me">Me</string>
     <string name="new_text_lock_needed">New text. Add a watch screen lock to read it here.</string>
     <string name="allow_notifications">Show new texts here</string>
+    <string name="say_your_text">Say your text</string>
+    <string name="listening">Listening…</string>
+    <string name="getting_ready">Getting ready…</string>
+    <string name="keep_going">Keep going…</string>
+    <string name="one_moment">One moment…</string>
+    <string name="didnt_catch">I didn\'t catch that.</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
     <string name="allow_notifications_note">Tap to let Scooter Texts show your new texts on this watch</string>
 </resources>

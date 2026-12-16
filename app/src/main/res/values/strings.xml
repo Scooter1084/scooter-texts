@@ -246,9 +246,9 @@
     <string name="read_it_voice_pick">Voice</string>
     <string name="read_it_phone_voice">Phone\'s voice</string>
     <string name="read_it_speed">Speed</string>
-    <string name="read_it_slower">Slower</string>
+    <string name="read_it_slower">Relaxed</string>
     <string name="read_it_normal">Normal</string>
-    <string name="read_it_faster">Faster</string>
+    <string name="read_it_faster">Quick</string>
     <string name="read_it_try">Try it</string>
     <string name="read_it_sample">Hi! This is how I sound when I read your texts.</string>
     <string name="read_it_voice_note">These voices are built into the app and run on your phone, with no internet. A text is only ever read when you tap Read it.</string>
@@ -846,6 +846,29 @@
     <string name="buzz_triple">Triple</string>
     <string name="buzz_sos">SOS</string>
     <string name="buzz_wave">Wave</string>
+    <string name="make_buzz_open">＋ Make your own buzz</string>
+    <string name="make_buzz_title">Make your own buzz</string>
+    <string name="make_buzz_note">Press and hold the orange pad to buzz, and let go to stop. Short taps, long holds and pauses all count. Then tap Try it to feel it.</string>
+    <string name="make_buzz_for_all">Saving picks it for all texts, on your phone and watch.</string>
+    <string name="make_buzz_for_chat">Saving picks it for %s, on your phone and watch.</string>
+    <string name="make_buzz_pad">Press and hold here</string>
+    <string name="make_buzz_empty">Nothing yet. Press the pad to start.</string>
+    <plurals name="make_buzz_status">
+        <item quantity="one">%1$d buzz, %2$s long</item>
+        <item quantity="other">%1$d buzzes, %2$s long</item>
+    </plurals>
+    <string name="make_buzz_play">▶ Try it</string>
+    <string name="make_buzz_again">Start over</string>
+    <string name="make_buzz_save">Save</string>
+    <string name="make_buzz_full">That\'s as long as a buzz can be. Tap Try it or Save.</string>
+    <string name="make_buzz_tap_first">Press the pad first to make a buzz</string>
+    <string name="make_buzz_too_many">You can keep up to %d buzzes. Delete one first.</string>
+    <string name="make_buzz_default_name">My buzz %d</string>
+    <string name="make_buzz_name_title">Name your buzz</string>
+    <string name="make_buzz_yours">Your buzzes</string>
+    <string name="make_buzz_delete">Delete</string>
+    <string name="make_buzz_delete_title">Delete “%s”?</string>
+    <string name="make_buzz_delete_detail">Chats already using it keep it until you pick another buzz for them.</string>
 
     <!-- Clean up -->
     <string name="clean_up_title">Clean up texts</string>

@@ -254,6 +254,20 @@ fi
 snap "notification-locked"
 still_running "notifications"
 
+# ---------------------------------------------------------------- Speak: Scooter's own listening screen
+open_screen listen
+if wait_for "Say your text" 30 && screen_has "Done" && screen_has "✕"; then
+    pass "Speak opens Scooter's own listening screen, with Done and ✕"
+else
+    fail "Scooter's own listening screen did not show"
+fi
+snap "listen"
+SENT_BEFORE=$(sent_count)
+tap_text "Done" || true
+sleep 3
+if [ "$(sent_count)" = "$SENT_BEFORE" ]; then pass "Done with nothing said sends nothing"; else fail "something was sent from the listening screen"; fi
+still_running "listening screen"
+
 # ---------------------------------------------------------------- wrap up
 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt" && grep -A3 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "$PKG"; then

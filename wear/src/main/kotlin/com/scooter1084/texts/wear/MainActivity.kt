@@ -116,6 +116,13 @@ class MainActivity : ComponentActivity() {
         val reply = intent?.getBooleanExtra(TextNotifications.EXTRA_REPLY, false) == true
         if (savedInstanceState == null) {
             if (demo && intent?.getStringExtra("screen") == DEMO_NOTIFY) showDemoTexts()
+            if (demo && intent?.getStringExtra("screen") == DEMO_LISTEN) {
+                startActivity(
+                    Intent(this, ListenActivity::class.java)
+                        .putExtra("demo", true)
+                        .putExtra(ListenActivity.EXTRA_PROMPT, getString(R.string.say_your_text))
+                )
+            }
             if (!demo) askForNotifications()
         }
         setContent { ScooterWatchApp(demo, first, opened, reply) }
@@ -145,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val DEMO_NOTIFY = "notify"
+        const val DEMO_LISTEN = "listen"
     }
 
     override fun onStop() {
@@ -287,18 +295,39 @@ private fun Note(text: String) {
     )
 }
 
+/** A big button: its words in the middle and bold, black on the orange one and orange on the dark ones. */
 @Composable
 private fun BigChip(label: String, primary: Boolean = false, second: String? = null, onClick: () -> Unit) {
+    val wordsColor = if (primary) Color.Black else Orange
     val secondLabel: (@Composable RowScope.() -> Unit)? = if (second.isNullOrEmpty()) {
         null
     } else {
-        { Text(second, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        {
+            Text(
+                text = second,
+                color = wordsColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
     Chip(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = if (primary) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = {
+            Text(
+                text = label,
+                color = wordsColor,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
         secondaryLabel = secondLabel,
     )
 }
@@ -476,7 +505,8 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
 
 /** Opens the watch's voice typing or keyboard and hands back what was said or typed. */
 @Composable
-private fun rememberTextInput(onText: (String) -> Unit, onMissing: () -> Unit): Pair<() -> Unit, () -> Unit> {
+private fun rememberTextInput(prompt: String, onText: (String) -> Unit, onMissing: () -> Unit): Pair<() -> Unit, () -> Unit> {
+    val context = LocalContext.current
     val speakLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!said.isNullOrBlank()) onText(said.trim())
@@ -487,10 +517,8 @@ private fun rememberTextInput(onText: (String) -> Unit, onMissing: () -> Unit): 
     }
     val speak: () -> Unit = {
         try {
-            speakLauncher.launch(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            )
+            // Scooter's own listening screen (like Household's); it falls back to Google's pop-up by itself
+            speakLauncher.launch(Intent(context, ListenActivity::class.java).putExtra(ListenActivity.EXTRA_PROMPT, prompt))
         } catch (_: ActivityNotFoundException) {
             onMissing()
         }
@@ -511,7 +539,7 @@ private fun rememberTextInput(onText: (String) -> Unit, onMissing: () -> Unit): 
 @Composable
 private fun ReplyScreen(model: WatchModel, onText: (String) -> Unit) {
     var missing by remember { mutableStateOf(false) }
-    val (speak, type) = rememberTextInput(onText) { missing = true }
+    val (speak, type) = rememberTextInput(stringResource(R.string.say_your_text), onText) { missing = true }
     WatchList {
         item { ListHeader { Text(stringResource(R.string.to_person, model.targetName), color = Orange, maxLines = 1) } }
         item { BigChip(stringResource(R.string.speak), primary = true, onClick = speak) }
@@ -597,7 +625,7 @@ private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () ->
 @Composable
 private fun NewTextScreen(model: WatchModel, onPick: (Person) -> Unit) {
     var missing by remember { mutableStateOf(false) }
-    val (speak, type) = rememberTextInput({ model.loadPeople(it) }) { missing = true }
+    val (speak, type) = rememberTextInput(stringResource(R.string.say_a_name), { model.loadPeople(it) }) { missing = true }
     val query = model.peopleQuery
     val digits = query.filter { it.isDigit() || it == '+' }
     val finding = stringResource(R.string.finding_people)

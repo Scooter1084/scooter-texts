@@ -326,6 +326,10 @@ class NotificationHelper(private val context: Context) {
                 silent = alertOnlyOnce || Bedtime.silences(context, threadId) || phoneInUse(),
                 appLock = appLock,
                 time = System.currentTimeMillis(),
+                // the watch buzzes the same way as the phone: this chat's own buzz, or the one for all texts
+                buzz = PersonSounds(context).let { sounds ->
+                    PersonSounds.patternFor(context, if (sounds.hasOwn(threadId)) sounds.buzzFor(threadId) else context.config.defaultBuzz)
+                },
             )
             sendToWatchApp(builder, notificationId, keptOffWatch, watchText)
         } catch (e: Throwable) {
@@ -678,7 +682,7 @@ class NotificationHelper(private val context: Context) {
             // the normal buzz for every chat, picked in Settings
             val isTexts = id == NOTIFICATION_CHANNEL_ID || id.startsWith(PersonSounds.DEFAULT_PREFIX)
             val pattern = if (isTexts) {
-                PersonSounds.patternFor(context.config.defaultBuzz)
+                PersonSounds.patternFor(context, context.config.defaultBuzz)
             } else {
                 longArrayOf()
             }

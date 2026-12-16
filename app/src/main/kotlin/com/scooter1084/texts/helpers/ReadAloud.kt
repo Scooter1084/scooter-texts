@@ -101,6 +101,8 @@ class ReadAloud(context: Context) {
         currentId = id
         val locale = Locale.getDefault()
         if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) tts.language = locale
+        // the speed picked in Read it voice counts for the phone's own voice too
+        tts.setSpeechRate(choice.phoneSpeedValue)
         val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
         if (result != TextToSpeech.SUCCESS) finished(id, false)
     }

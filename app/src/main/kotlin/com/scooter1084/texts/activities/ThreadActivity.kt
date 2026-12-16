@@ -2808,6 +2808,9 @@ open class ThreadActivity : SimpleActivity() {
             actions += getString(label) to action
         }
         add(R.string.read_it) { readOut(message) }
+        // the built-in voice takes a moment to load the first time: start now, so Read it begins sooner
+        com.scooter1084.texts.helpers.ReadItVoice(applicationContext).voice.takeIf { it != com.scooter1084.texts.helpers.ReadItVoice.PHONE }
+            ?.let { com.scooter1084.texts.helpers.BuiltInVoice.warmUp(applicationContext, it) }
         if (!message.isScheduled) {
             add(R.string.react) { pickReaction(message) }
             val starred = starStore.isStarred(message)

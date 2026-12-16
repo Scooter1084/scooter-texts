@@ -12,6 +12,9 @@
     <!-- Shows new texts in the watch app's own notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Scooter's own listening screen hears what you say (on the watch itself when it can). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
     <queries>
         <intent>
@@ -19,6 +22,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -44,6 +50,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Scooter's own listening screen for Speak (like Scooter Household's). -->
+        <activity
+            android:name=".ListenActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault" />
 
         <!-- Hears from the phone: the number of unread chats, new texts, and chats read on the phone. -->
         <service

@@ -1,5 +1,6 @@
 package com.scooter1084.texts.watch
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -24,6 +25,8 @@ data class WatchText(
     val appLock: Boolean,
     /** When the phone showed it (milliseconds). */
     val time: Long,
+    /** How the watch buzzes, the same as the phone: empty for the watch's own buzz, null for no buzz. */
+    val buzz: LongArray? = longArrayOf(),
 ) {
     fun toJson(): String = JSONObject()
         .put("thread", threadId)
@@ -37,6 +40,8 @@ data class WatchText(
         .put("silent", silent)
         .put("appLock", appLock)
         .put("time", time)
+        .put("buzzOff", buzz == null)
+        .put("buzz", JSONArray(buzz?.toList() ?: emptyList<Long>()))
         .toString()
 
     companion object {

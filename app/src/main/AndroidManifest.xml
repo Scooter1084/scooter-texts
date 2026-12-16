@@ -234,6 +234,13 @@
             android:label="@string/photo_edit" />
 
         <activity
+            android:name=".activities.BuzzMakerActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/make_buzz_title"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.SendSeparatelyActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"

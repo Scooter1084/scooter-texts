@@ -22,6 +22,10 @@ import org.json.JSONObject
  */
 object TextNotifications {
     private const val CHANNEL = "new_texts"
+    private const val CHANNEL_NO_BUZZ = "new_texts_no_buzz"
+    private const val BUZZ_PREFIX = "new_texts_buzz_"
+    /** At most this many buzz channels are kept; older ones are made again when needed. */
+    private const val MOST_BUZZ_CHANNELS = 12
     const val EXTRA_THREAD = "thread"
     const val EXTRA_TITLE = "title"
     const val EXTRA_LOCKED = "locked"
@@ -56,7 +60,13 @@ object TextNotifications {
         val hidden = text.optBoolean("hidden")
         val canReply = text.optBoolean("canReply") && !locked && !hidden && !lockNeeded
         val time = text.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
-        ensureChannel(app)
+        // the same buzz as on the phone: this chat's own, or the one picked for all texts
+        val buzz = if (text.optBoolean("buzzOff")) {
+            null
+        } else {
+            text.optJSONArray("buzz")?.let { list -> LongArray(list.length()) { list.optLong(it) } } ?: LongArray(0)
+        }
+        val channel = channelFor(app, buzz)
 
         val me = Person.Builder().setName(app.getString(R.string.me)).build()
         val style = NotificationCompat.MessagingStyle(me)
@@ -68,7 +78,7 @@ object TextNotifications {
 
         // a hidden chat isn't in the watch app's chat list: tapping its notification just opens the app
         val open = if (hidden) openApp(app) else openChat(app, thread, title, locked, canReply, reply = false)
-        val builder = NotificationCompat.Builder(app, CHANNEL)
+        val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_scooter_chat)
             .setContentTitle(title)
             .setContentText(words)
@@ -120,12 +130,36 @@ object TextNotifications {
         NotificationManagerCompat.from(context).cancel(thread.hashCode())
     }
 
-    private fun ensureChannel(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL) != null) return
-        val channel = NotificationChannel(CHANNEL, context.getString(R.string.channel_new_texts), NotificationManager.IMPORTANCE_HIGH)
-        channel.enableVibration(true)
+    /**
+     * The channel for a buzz. Android never lets an app change a channel's buzz, so each buzz gets its own: the
+     * watch's own buzz (empty), no buzz (null), or a pattern from the phone.
+     */
+    private fun channelFor(context: Context, buzz: LongArray?): String {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL
+        val id = when {
+            buzz == null -> CHANNEL_NO_BUZZ
+            buzz.isEmpty() -> CHANNEL
+            else -> BUZZ_PREFIX + buzz.joinToString("_")
+        }
+        if (manager.getNotificationChannel(id) != null) return id
+        if (id.startsWith(BUZZ_PREFIX)) {
+            // keep only a handful of buzz channels around
+            manager.notificationChannels.filter { it.id.startsWith(BUZZ_PREFIX) }
+                .dropLast(MOST_BUZZ_CHANNELS - 1)
+                .forEach { manager.deleteNotificationChannel(it.id) }
+        }
+        val name = context.getString(if (id == CHANNEL) R.string.channel_new_texts else R.string.channel_new_texts_own_buzz)
+        val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
+        when {
+            buzz == null -> channel.enableVibration(false)
+            buzz.isEmpty() -> channel.enableVibration(true)
+            else -> {
+                channel.enableVibration(true)
+                channel.vibrationPattern = buzz
+            }
+        }
         manager.createNotificationChannel(channel)
+        return id
     }
 
     private fun openApp(context: Context): PendingIntent {

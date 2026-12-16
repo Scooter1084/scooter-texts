@@ -90,14 +90,18 @@ class ChatPersonSheets(
                 }
             }
             ui.caption(box, activity.getString(R.string.chat_sound_buzz))
-            val names = PersonSounds.BUZZ_NAMES.map { activity.getString(it) }
-            val current = if (hasOwn) PersonSounds.BUZZES.indexOf(sounds.buzzFor(thread)) else 0
-            ui.choices(box, names, current) { index ->
-                PersonSounds.tryOut(activity, PersonSounds.BUZZES[index])
+            val buzzes = PersonSounds.choices(activity)
+            val current = if (hasOwn) buzzes.indexOfFirst { it.first == sounds.buzzFor(thread) } else 0
+            ui.choices(box, buzzes.map { it.second }, current) { index ->
+                PersonSounds.tryOut(activity, buzzes[index].first)
                 close()
-                sounds.setBuzz(thread, PersonSounds.BUZZES[index], chatTitle())
-                activity.toast(activity.getString(R.string.buzz_set, names[index]))
+                sounds.setBuzz(thread, buzzes[index].first, chatTitle())
+                activity.toast(activity.getString(R.string.buzz_set, buzzes[index].second))
                 onChanged()
+            }
+            ui.button(box, activity.getString(R.string.make_buzz_open)) {
+                close()
+                activity.startActivity(BuzzMakerActivity.forChat(activity, thread, chatTitle()))
             }
             if (hasOwn) {
                 ui.row(box, activity.getString(R.string.chat_sound_back_to_normal), arrow = false) {

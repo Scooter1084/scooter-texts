@@ -87,6 +87,25 @@ object BuiltInVoice {
         }
     }
 
+    /**
+     * Gets voice number [voice] ready in the background (a text's choices are showing, so Read it may be next), so
+     * reading starts sooner. Loading happens once; after that it stays ready.
+     */
+    fun warmUp(context: Context, voice: Int) {
+        if (broken || voice < 0) return
+        val natural = isNatural(voice)
+        if (natural && naturalBroken) return
+        if (engine != null && engineIsNatural == natural) return
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                load(app, natural)
+            } catch (_: Throwable) {
+                // Read it finds out for itself, and the phone's own voice reads instead
+            }
+        }
+    }
+
     /** Stops reading right away. */
     fun stop() {
         turn.incrementAndGet()
