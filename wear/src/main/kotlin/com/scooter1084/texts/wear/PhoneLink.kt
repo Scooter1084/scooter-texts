@@ -57,5 +57,10 @@ class PhoneLink(private val context: Context) {
         const val PATH_TEXT = "/scooter/text"
         const val PATH_WAS_READ = "/scooter/was_read"
         const val KEY_UNREAD = "unread"
+        // a chat's draft, the chat list menu, a call from the phone, and a text that didn't go
+        const val PATH_DRAFT = "/scooter/draft"
+        const val PATH_CHAT_DO = "/scooter/chat_do"
+        const val PATH_CALL = "/scooter/call"
+        const val PATH_NOT_SENT = "/scooter/not_sent"
     }
 }

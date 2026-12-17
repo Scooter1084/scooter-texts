@@ -1,6 +1,37 @@
 package com.scooter1084.texts.wear
 
 import android.Manifest
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.isSpecified
+import androidx.wear.compose.foundation.lazy.itemsIndexed
 import android.app.Activity
 import android.app.RemoteInput
 import android.content.ActivityNotFoundException
@@ -105,6 +136,8 @@ private object Screens {
     const val CONFIRM = "confirm"
     const val NEW = "new"
     const val PICTURE = "picture"
+    const val CHAT_MENU = "chat_menu"
+    const val CALL = "call"
     val all = setOf(CHATS, THREAD, REPLY, CONFIRM, NEW)
 }
 
@@ -196,6 +229,7 @@ class MainActivity : ComponentActivity() {
             JSONObject().put("thread", 3).put("title", "Alex").put("sender", "Alex").put("words", "New message")
                 .put("locked", true).put("canReply", false).put("time", now),
         )
+        TextNotifications.showNotSent(this, JSONObject().put("thread", 2).put("title", "Sam").put("time", now))
     }
 
     private companion object {
@@ -203,6 +237,12 @@ class MainActivity : ComponentActivity() {
         const val DEMO_LISTEN = "listen"
         const val DEMO_FACE = 96
         const val DEMO_READ_IT = "readit"
+    }
+
+    override fun onPause() {
+        // talking in a chat lets go of the microphone at once
+        ViewModelProvider(this)[WatchModel::class.java].appPaused()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -235,18 +275,15 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
     val nav = rememberSwipeDismissableNavController()
     val activity = LocalContext.current as? Activity
 
-    // Opened from a new text's notification: its chat, with the chat list behind it. Reply goes on to the reply
-    // screen (Speak, Type or a quick reply), and from there to Send and Undo like any reply. Only once.
+    // Opened from a new text's notification: its chat, with the chat list behind it. Reply shows the chat's draft
+    // at the bottom, so what they said stays in view while you answer (Send still counts down with Undo). Only once.
     var openedHandled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (opened == null || openedHandled) return@LaunchedEffect
         openedHandled = true
         model.openThread(opened)
+        if (reply && opened.canReply && !opened.locked) model.showDraft()
         nav.navigate(Screens.THREAD)
-        if (reply && opened.canReply && !opened.locked) {
-            model.startReply()
-            nav.navigate(Screens.REPLY)
-        }
     }
 
     // If the watch closed the app in the background, a screen can come back without its chat or
@@ -273,6 +310,22 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
                         model.loadPeople("")
                         nav.navigate(Screens.NEW)
                     },
+                    onHold = {
+                        model.menuChat = it
+                        model.forgetChatDoProblem()
+                        nav.navigate(Screens.CHAT_MENU)
+                    },
+                )
+            }
+            composable(Screens.CHAT_MENU) {
+                backToChatsIf(model.menuChat == null)
+                ChatMenuScreen(
+                    model = model,
+                    onDone = { nav.popBackStack() },
+                    onCall = {
+                        model.callChat = it
+                        nav.navigate(Screens.CALL) { popUpTo(Screens.CHATS) }
+                    },
                 )
             }
             composable(Screens.THREAD) {
@@ -283,10 +336,15 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
                         model.shownPicture = it
                         nav.navigate(Screens.PICTURE)
                     },
-                ) {
-                    model.startReply()
-                    nav.navigate(Screens.REPLY)
-                }
+                    onCall = {
+                        model.callChat = it
+                        nav.navigate(Screens.CALL)
+                    },
+                )
+            }
+            composable(Screens.CALL) {
+                backToChatsIf(model.callChat == null)
+                CallScreen(model) { nav.popBackStack() }
             }
             composable(Screens.PICTURE) {
                 backToChatsIf(model.openChat == null)
@@ -326,10 +384,16 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
 
 /** A scrolling watch screen with the time on top and a scroll bar on the side. */
 @Composable
-internal fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> Unit) {
+internal fun WatchList(
+    scrollTo: Int = -1,
+    scrollKey: Any? = scrollTo,
+    modifier: Modifier = Modifier,
+    content: ScalingLazyListScope.() -> Unit,
+) {
     val state = rememberScalingLazyListState()
-    if (scrollTo >= 0) {
-        LaunchedEffect(scrollTo) { state.scrollToItem(scrollTo) }
+    // scrolls when [scrollKey] changes (by default, when [scrollTo] does)
+    LaunchedEffect(scrollKey) {
+        if (scrollTo >= 0) state.scrollToItem(scrollTo)
     }
     Scaffold(
         timeText = { TimeText() },
@@ -337,7 +401,7 @@ internal fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> U
         positionIndicator = { PositionIndicator(scalingLazyListState = state) },
     ) {
         ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize(),
             state = state,
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,
@@ -427,7 +491,7 @@ private fun timeAgo(seconds: Long): String = DateUtils.getRelativeTimeSpanString
 // ------------------------------------------------------------------ chats
 
 @Composable
-private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> Unit) {
+private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> Unit, onHold: (Chat) -> Unit) {
     LaunchedEffect(Unit) { model.loadChats() }
     val gettingChats = stringResource(R.string.loading)
     val context = LocalContext.current
@@ -481,35 +545,7 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
         }
         if (!showedStatus && model.chats.isEmpty()) item { Note(stringResource(R.string.no_chats)) }
         items(model.chats, key = { it.id }) { chat ->
-            val ownColor = chat.color
-            val ownPicture = remember(chat.picture) { chat.picture?.asImageBitmap() }
-            Chip(
-                onClick = { onOpen(chat) },
-                modifier = Modifier.fillMaxWidth(),
-                // a chat with its own picture on the phone shows it here too (shaded so the words read well);
-                // one with its own color glows in that color, fading out to the right
-                colors = when {
-                    ownPicture != null -> ChipDefaults.imageBackgroundChipColors(backgroundImagePainter = BitmapPainter(ownPicture))
-                    ownColor != null -> ChipDefaults.gradientBackgroundChipColors(
-                        startBackgroundColor = Color(ownColor).copy(alpha = OWN_COLOR_ALPHA).compositeOver(MaterialTheme.colors.surface),
-                        endBackgroundColor = MaterialTheme.colors.surface,
-                    )
-                    else -> ChipDefaults.secondaryChipColors()
-                },
-                label = {
-                    Text(
-                        // a dot in front makes unread chats easy to spot at a glance; then the chat's emoji, if any
-                        text = (if (chat.unread) "● " else "") + (if (chat.emoji.isNotBlank()) "${chat.emoji} " else "") + chat.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
-                        color = if (chat.unread && ownColor == null && ownPicture == null) Orange else Color.White,
-                    )
-                },
-                secondaryLabel = {
-                    Text("${timeAgo(chat.date)} · ${chat.snippet}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-            )
+            ChatRow(chat, model.draftFor(chat), onOpen = { onOpen(chat) }, onHold = { onHold(chat) })
         }
         // new texts come in this app's own notifications: a way back in if they were turned off
         if (!canNotify) {
@@ -524,64 +560,220 @@ private const val OWN_COLOR_ALPHA = 0.5f
 
 // ------------------------------------------------------------------ one chat
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onReply: () -> Unit) {
+private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (Chat) -> Unit) {
     val chat = model.openChat
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     // one sound at a time: a voice note or Read it
     val sound = remember { SoundPlayer(context) }
     val reader = remember { Reader(context, scope, sound, model.isDemo) }
+    // talking right in the chat: the words go on the end of the draft
+    val listener = remember { InChatListener(context).also { if (model.isDemo) it.pretend() } }
     DisposableEffect(Unit) {
+        // the microphone is let go as soon as the watch app is left
+        model.onAppPaused = { listener.release() }
         onDispose {
+            model.onAppPaused = null
+            listener.release()
             reader.shutdown()
             sound.stop()
+            model.leaveChat()
         }
     }
     var picked by remember { mutableStateOf<Long?>(null) }
+    var reactingTo by remember { mutableStateOf<Long?>(null) }
+    var showSizes by remember { mutableStateOf(false) }
+    var showPhrases by remember { mutableStateOf(false) }
+    var clearAsked by remember { mutableStateOf(false) }
+    var noListening by remember { mutableStateOf(false) }
     val messages = model.messages
+    val stage = model.sendStage
+    val scale = model.wordScale
+    val canWrite = chat != null && chat.canReply && !model.threadLocked
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val draftBox = remember { FocusRequester() }
 
-    // header, tip, texts, reply button: the chat opens with the newest text in the middle (a picture or voice note
-    // above it doesn't push it off the screen)
-    WatchList(scrollTo = if (messages.isEmpty()) -1 else messages.size + 1) {
+    // the full-screen listening screen, when the watch can't listen inside the chat
+    val listenScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) model.addToDraft(said.trim())
+    }
+    val sayPrompt = stringResource(R.string.say_your_text)
+    val listenFullScreen: () -> Unit = {
+        try {
+            listenScreen.launch(Intent(context, ListenActivity::class.java).putExtra(ListenActivity.EXTRA_PROMPT, sayPrompt))
+        } catch (_: ActivityNotFoundException) {
+            noListening = true
+        }
+    }
+    val startTalking: () -> Unit = {
+        if (!listener.start { model.addToDraft(it) }) listenFullScreen()
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // no microphone for Scooter Texts: the listening screen falls back to Google's own pop-up
+        if (granted) startTalking() else listenFullScreen()
+    }
+    val talk: () -> Unit = {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        noListening = false
+        if (model.isDemo || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startTalking()
+        } else {
+            askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    val type: () -> Unit = {
+        listener.pause()
+        try {
+            draftBox.requestFocus()
+            keyboard?.show()
+        } catch (_: IllegalStateException) {
+            // the draft box isn't on screen yet
+        }
+    }
+
+    // a sent text or reaction: a buzz, "Sent" for a moment, then the chat again with it in
+    LaunchedEffect(stage, model.sendingFromChat, model.reactionFor) {
+        if (stage == SendStage.SENT && (model.sendingFromChat || model.reactionFor != null)) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            delay(SENT_SHOWN_MILLIS)
+            model.finishChatSend()
+        }
+    }
+    LaunchedEffect(clearAsked) {
+        if (clearAsked) {
+            delay(CLEAR_ASK_MILLIS)
+            clearAsked = false
+        }
+    }
+
+    // header, tools, tip, texts, then the draft: the chat opens at the "New" line (else the newest text) in the
+    // middle, or at the draft for Reply
+    val firstUnread = messages.indexOfFirst { it.unread }
+    val draftItem = FIRST_TEXT_ITEM + messages.size
+    val scrollTo = when {
+        messages.isEmpty() -> -1
+        model.scrollToDraft && canWrite -> draftItem
+        firstUnread >= 0 -> FIRST_TEXT_ITEM + firstUnread
+        else -> FIRST_TEXT_ITEM + messages.size - 1
+    }
+    WatchList(
+        scrollTo = scrollTo,
+        scrollKey = Triple(chat?.id, messages.size, model.draftScrolls),
+        modifier = Modifier.pinchToZoom { zoom -> model.setWordSize(model.wordScale * zoom) },
+    ) {
         item { ListHeader { Text(chat?.title.orEmpty(), color = Orange, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
         if (model.threadLocked) {
             item { Note(stringResource(R.string.locked_on_watch)) }
             return@WatchList
         }
+        // 📞 Call and Aa (word size)
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                    if (chat != null && chat.number.isNotBlank()) {
+                        CompactChip(onClick = { onCall(chat) }, label = { Text(stringResource(R.string.call_short)) })
+                    }
+                    CompactChip(onClick = { showSizes = !showSizes }, label = { Text(stringResource(R.string.word_size)) })
+                }
+                if (showSizes) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        CompactChip(onClick = { model.setWordSize(scale - WordSize.STEP) }, label = { Text(stringResource(R.string.smaller)) })
+                        CompactChip(onClick = { model.setWordSize(scale + WordSize.STEP) }, label = { Text(stringResource(R.string.bigger)) })
+                    }
+                    if (scale != WordSize.USUAL) {
+                        CompactChip(
+                            onClick = { model.setWordSize(WordSize.USUAL) },
+                            label = { Text(stringResource(R.string.usual_size)) },
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (loadStatus(model.threadLoad, "") { model.reloadThread() }) return@WatchList
-        if (messages.isEmpty()) item { Note(stringResource(R.string.no_texts)) } else item { Note(stringResource(R.string.tap_to_hear)) }
+        item {
+            Note(
+                stringResource(
+                    when {
+                        messages.isEmpty() -> R.string.no_texts
+                        canWrite -> R.string.tap_or_hold
+                        else -> R.string.tap_to_hear
+                    }
+                )
+            )
+        }
 
-        items(messages, key = { it.id }) { message ->
+        itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
             Column(modifier = Modifier.fillMaxWidth()) {
+                if (index == firstUnread) NewLine()
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = if (message.mine) Alignment.CenterEnd else Alignment.CenterStart,
                 ) {
+                    val canReact = canWrite && message.body.isNotBlank()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth(0.9f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (message.mine) Orange else Surface)
-                            .clickable { picked = if (picked == message.id) null else message.id }
+                            .then(if (message.failed) Modifier.border(2.dp, NotSentRed, RoundedCornerShape(18.dp)) else Modifier)
+                            .combinedClickable(
+                                onClick = {
+                                    picked = if (picked == message.id) null else message.id
+                                    reactingTo = null
+                                },
+                                onLongClick = if (canReact) {
+                                    {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        reactingTo = if (reactingTo == message.id) null else message.id
+                                        picked = null
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                     ) {
                         val ink = if (message.mine) Color.Black else Color.White
                         if (message.sender.isNotEmpty()) {
-                            Text(message.sender, color = Orange, style = MaterialTheme.typography.caption2)
+                            Text(message.sender, color = if (message.mine) Color.Black else Orange, style = MaterialTheme.typography.caption2.scaled(scale))
                         }
                         val isPicture = message.media == MEDIA_PHOTO || message.media == MEDIA_VIDEO
                         if (isPicture && chat != null) ChatPicture(model, chat.id, message, ink) { onPicture(message.id) }
-                        if (message.body.isNotEmpty()) Text(message.body, color = ink)
+                        if (message.body.isNotEmpty()) Text(message.body, color = ink, style = MaterialTheme.typography.body1.scaled(scale))
                         if (message.extra.isNotEmpty() && !isPicture && message.media != MEDIA_VOICE) {
                             Text(
                                 text = stringResource(R.string.on_phone, message.extra),
                                 color = ink,
-                                style = MaterialTheme.typography.caption1,
+                                style = MaterialTheme.typography.caption1.scaled(scale),
                             )
                         }
                         Text(timeAgo(message.date), color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.caption3)
                     }
+                }
+                // the reactions to it, under it on its side
+                if (message.badge.isNotBlank()) {
+                    Text(
+                        text = message.badge,
+                        textAlign = if (message.mine) TextAlign.End else TextAlign.Start,
+                        style = MaterialTheme.typography.body1.scaled(scale),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    )
+                }
+                // one of yours that didn't go: its words go back in the draft, to send again (with Undo, like any text)
+                if (message.failed) {
+                    CompactChip(
+                        onClick = { if (canWrite) model.tryAgain(message) },
+                        colors = ChipDefaults.chipColors(backgroundColor = NotSentRed, contentColor = Color.White),
+                        label = { Text(stringResource(if (canWrite && message.body.isNotBlank()) R.string.not_sent_try_again else R.string.not_sent_short)) },
+                        modifier = Modifier.align(Alignment.End),
+                    )
                 }
                 if (message.media == MEDIA_VOICE && chat != null) VoiceNote(model, chat.id, message, sound)
                 // "Read it" only shows after a text is tapped, and only reads when it is tapped too (in the voice
@@ -603,18 +795,221 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onReply: 
                     )
                     if (reader.noVoice) Note(stringResource(R.string.no_voice))
                 }
+                // touch and hold a text: pick a reaction. It counts down with Undo, like any text.
+                val reaction = model.reactionFor
+                if (reaction != null && reaction.first == message.id) {
+                    SendingStatus(stage, model.secondsLeft, reaction.second, onUndo = { model.undoSend() }, onOk = { model.finishChatSend() })
+                } else if (reactingTo == message.id && stage == SendStage.REVIEW) {
+                    ReactionPills(model.reactions) { emoji ->
+                        reactingTo = null
+                        model.sendReaction(message, emoji)
+                    }
+                }
             }
         }
 
+        if (chat?.canReply == false) {
+            item { Note(stringResource(R.string.cannot_reply)) }
+            return@WatchList
+        }
+        if (!canWrite) return@WatchList
+
+        // the draft: talk, type, or both; it waits here (and on the phone) until it's sent or cleared
         item {
-            if (chat?.canReply == false) {
-                Note(stringResource(R.string.cannot_reply))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val draftWords = stringResource(R.string.your_text)
+                BasicTextField(
+                    value = model.chatDraft,
+                    onValueChange = { model.setChatDraft(it) },
+                    enabled = stage == SendStage.REVIEW || model.reactionFor != null,
+                    textStyle = MaterialTheme.typography.body1.scaled(scale).copy(color = Color.White),
+                    cursorBrush = SolidColor(Orange),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(draftBox)
+                        .semantics { contentDescription = draftWords },
+                    decorationBox = { box ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Surface)
+                                .border(1.5.dp, Orange, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                        ) {
+                            if (model.chatDraft.isEmpty()) {
+                                Text(draftWords, color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.body1.scaled(scale))
+                            }
+                            box()
+                        }
+                    },
+                )
+                // what's being said, before it goes into the draft
+                if (listener.listening) {
+                    Text(
+                        text = "🎤 " + listener.heard.ifEmpty { stringResource(R.string.listening) },
+                        color = Orange,
+                        style = MaterialTheme.typography.caption1.scaled(scale),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+                }
+                if (listener.stoppedByItself) Note(stringResource(R.string.listening_stopped))
+                if (noListening) Note(stringResource(R.string.no_input))
+            }
+        }
+        item {
+            if (model.sendingFromChat) {
+                SendingStatus(stage, model.secondsLeft, null, onUndo = { model.undoSend() }, onOk = { model.finishChatSend() })
             } else {
-                BigChip(stringResource(R.string.reply), primary = true, onClick = onReply)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                        if (listener.listening) {
+                            CompactChip(
+                                onClick = { listener.pause() },
+                                colors = ChipDefaults.primaryChipColors(),
+                                label = { Text(stringResource(R.string.pause), color = Color.Black) },
+                            )
+                        } else {
+                            CompactChip(
+                                onClick = talk,
+                                colors = ChipDefaults.primaryChipColors(),
+                                label = { Text(stringResource(R.string.talk), color = Color.Black) },
+                            )
+                        }
+                        CompactChip(onClick = type, label = { Text(stringResource(R.string.type_short)) })
+                    }
+                    if (model.chatDraft.isNotBlank() || listener.heard.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        BigChip(stringResource(R.string.send), primary = true) {
+                            // what's still being said goes into the draft first; then exactly that is sent
+                            listener.pause()
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            model.sendFromChat()
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                if (model.phrases.isNotEmpty()) {
+                    CompactChip(onClick = { showPhrases = !showPhrases }, label = { Text(stringResource(R.string.quick_replies_short)) })
+                }
+                if (model.chatDraft.isNotBlank() && !model.sendingFromChat) {
+                    CompactChip(
+                        onClick = {
+                            if (clearAsked) {
+                                clearAsked = false
+                                listener.release()
+                                model.setChatDraft("")
+                            } else {
+                                clearAsked = true
+                            }
+                        },
+                        label = { Text(stringResource(if (clearAsked) R.string.clear_sure else R.string.clear)) },
+                    )
+                }
+            }
+        }
+        // a quick reply goes into the draft (never sent by itself)
+        if (showPhrases) {
+            items(model.phrases) { phrase ->
+                BigChip(phrase) {
+                    showPhrases = false
+                    model.addToDraft(phrase)
+                }
             }
         }
     }
 }
+
+/** The orange "New" line above the first text that wasn't read before the chat opened. */
+@Composable
+private fun NewLine() {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Box(modifier = Modifier.weight(1f).height(1.5.dp).background(Orange))
+        Text(stringResource(R.string.new_line), color = Orange, style = MaterialTheme.typography.caption1, modifier = Modifier.padding(horizontal = 6.dp))
+        Box(modifier = Modifier.weight(1f).height(1.5.dp).background(Orange))
+    }
+}
+
+/** The reactions to pick from, in rows of three. */
+@Composable
+private fun ReactionPills(emojis: List<String>, onPick: (String) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        emojis.chunked(REACTIONS_PER_ROW).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { emoji -> CompactChip(onClick = { onPick(emoji) }, label = { Text(emoji) }) }
+            }
+        }
+    }
+}
+
+/** A text or reaction from the chat on its way: the Undo countdown, then Sending, Sent, or why it may not have gone. */
+@Composable
+private fun SendingStatus(stage: SendStage, left: Int, emoji: String?, onUndo: () -> Unit, onOk: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        when (stage) {
+            SendStage.COUNTDOWN -> {
+                Note(if (emoji == null) stringResource(R.string.sending_in, left) else stringResource(R.string.sending_reaction_in, emoji, left))
+                BigChip(stringResource(R.string.undo), primary = true, onClick = onUndo)
+            }
+            SendStage.SENDING -> {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                Note(stringResource(R.string.sending))
+            }
+            SendStage.SENT -> Text(
+                text = stringResource(R.string.sent),
+                color = Orange,
+                style = MaterialTheme.typography.title3,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SendStage.APP_LOCK -> {
+                Note(stringResource(R.string.not_sent_app_lock))
+                BigChip(stringResource(R.string.ok), primary = true, onClick = onOk)
+            }
+            SendStage.NOT_SURE -> {
+                Note(stringResource(R.string.not_sure_sent))
+                BigChip(stringResource(R.string.ok), primary = true, onClick = onOk)
+            }
+            SendStage.REVIEW -> Unit
+        }
+    }
+}
+
+/** Bigger or smaller words with two fingers, without getting in the way of scrolling with one. */
+private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } >= 2) {
+                val zoom = event.calculateZoom()
+                if (zoom != 1f) onZoom(zoom)
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/** A text style with its letters (and line height) made bigger or smaller. */
+private fun TextStyle.scaled(scale: Float): TextStyle = if (scale == 1f) {
+    this
+} else {
+    copy(
+        fontSize = if (fontSize.isSpecified) fontSize * scale else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight,
+    )
+}
+
+private const val FIRST_TEXT_ITEM = 3
+private const val REACTIONS_PER_ROW = 3
+private const val CLEAR_ASK_MILLIS = 5000L
+private val NotSentRed = Color(0xFFD93025)
 
 /** What a text's picture is doing: on its way from the phone, not to be had, or here. */
 private sealed interface Pic {
@@ -860,3 +1255,179 @@ private fun NewTextScreen(model: WatchModel, onPick: (Person) -> Unit) {
         items(model.people) { person -> BigChip(person.name, second = person.number) { onPick(person) } }
     }
 }
+
+/** One chat in the list: tap to open it, touch and hold for its menu. Its own color or picture from the phone shows here too. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(chat: Chat, draft: String, onOpen: () -> Unit, onHold: () -> Unit) {
+    val ownColor = chat.color
+    val ownPicture = remember(chat.picture) { chat.picture?.asImageBitmap() }
+    val surface = MaterialTheme.colors.surface
+    val haptics = LocalHapticFeedback.current
+    val menuLabel = stringResource(R.string.chat_menu)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ChatRowHeight)
+            .clip(RoundedCornerShape(ChatRowHeight / 2))
+            .background(
+                // a chat with its own color glows in that color, fading out to the right
+                if (ownColor != null && ownPicture == null) {
+                    Brush.horizontalGradient(listOf(Color(ownColor).copy(alpha = OWN_COLOR_ALPHA).compositeOver(surface), surface))
+                } else {
+                    SolidColor(surface)
+                }
+            )
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClickLabel = menuLabel,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onHold()
+                },
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // a chat with its own picture shows it behind the words, shaded so they read well
+        if (ownPicture != null) {
+            Image(bitmap = ownPicture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = PICTURE_SHADE_START), Color.Black.copy(alpha = PICTURE_SHADE_END))))
+            )
+        }
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Text(
+                // a dot in front makes unread chats easy to spot; then 📌 for a pinned chat, its emoji, and 🔕 for a quiet one
+                text = (if (chat.unread) "● " else "") + (if (chat.pinned) "📌 " else "") +
+                    (if (chat.emoji.isNotBlank()) "${chat.emoji} " else "") + chat.title + (if (chat.quiet) " 🔕" else ""),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
+                color = if (chat.unread && ownColor == null && ownPicture == null) Orange else Color.White,
+                style = MaterialTheme.typography.button,
+            )
+            Text(
+                text = if (draft.isNotBlank()) stringResource(R.string.draft_line, draft) else "${timeAgo(chat.date)} · ${chat.snippet}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White.copy(alpha = SECOND_LINE_ALPHA),
+                style = MaterialTheme.typography.caption2,
+            )
+        }
+    }
+}
+
+private val ChatRowHeight = 52.dp
+private const val PICTURE_SHADE_START = 0.75f
+private const val PICTURE_SHADE_END = 0.45f
+private const val SECOND_LINE_ALPHA = 0.75f
+
+// ------------------------------------------------------------------ the chat list's touch-and-hold menu
+
+/** Big pills for one chat: read or unread, pin, quiet for a while, call. Nothing here sends or deletes anything. */
+@Composable
+private fun ChatMenuScreen(model: WatchModel, onDone: () -> Unit, onCall: (Chat) -> Unit) {
+    val chat = model.menuChat ?: return
+    var quietOpen by remember { mutableStateOf(false) }
+    WatchList {
+        item { ListHeader { Text(chat.title, color = Orange, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+        if (model.chatDoLoad == Load.LOADING) {
+            item { CircularProgressIndicator(modifier = Modifier.size(28.dp)) }
+            return@WatchList
+        }
+        when (model.chatDoLoad) {
+            Load.NO_PHONE -> item { Note(stringResource(R.string.no_phone)) }
+            Load.APP_LOCK -> item { Note(stringResource(R.string.app_lock_on)) }
+            Load.FAILED -> item { Note(stringResource(R.string.failed)) }
+            else -> Unit
+        }
+        val doIt: (String, String) -> Unit = { what, forHow -> model.chatDo(chat, what, forHow, onDone) }
+        item {
+            BigChip(stringResource(if (chat.unread) R.string.menu_mark_read else R.string.menu_mark_unread)) {
+                doIt(if (chat.unread) "read" else "unread", "")
+            }
+        }
+        item { BigChip(stringResource(if (chat.pinned) R.string.menu_unpin else R.string.menu_pin)) { doIt(if (chat.pinned) "unpin" else "pin", "") } }
+        if (chat.quiet) {
+            item { BigChip(stringResource(R.string.menu_unquiet)) { doIt("unquiet", "") } }
+        } else {
+            item { BigChip(stringResource(R.string.menu_quiet)) { quietOpen = !quietOpen } }
+            // the same choices as the phone's "Quiet for a while"
+            if (quietOpen) QUIET_CHOICES.forEach { (key, words) -> item { BigChip(stringResource(words)) { doIt("quiet", key) } } }
+        }
+        if (chat.number.isNotBlank() && !chat.locked) item { BigChip(stringResource(R.string.call_short)) { onCall(chat) } }
+        item { Note(stringResource(R.string.menu_note)) }
+    }
+}
+
+private val QUIET_CHOICES = listOf(
+    "hour" to R.string.quiet_hour,
+    "8hours" to R.string.quiet_8_hours,
+    "tomorrow" to R.string.quiet_tomorrow,
+    "always" to R.string.quiet_always,
+)
+
+// ------------------------------------------------------------------ calling
+
+/** "Call Mom?" first. Then the watch calls through the phone (or, if the watch can't, the phone calls). */
+@Composable
+private fun CallScreen(model: WatchModel, onDone: () -> Unit) {
+    val chat = model.callChat ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var trying by remember { mutableStateOf(false) }
+    var couldNot by remember { mutableStateOf(false) }
+    val fromPhone: () -> Unit = {
+        trying = true
+        scope.launch {
+            val started = model.callFromPhone(chat)
+            trying = false
+            if (started) onDone() else couldNot = true
+        }
+    }
+    val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && callHere(context, chat.number)) onDone() else fromPhone()
+    }
+    WatchList {
+        item {
+            ListHeader {
+                Text(stringResource(R.string.call_who, chat.title), color = Orange, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trying) {
+            item { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+            item { Note(stringResource(R.string.calling)) }
+            return@WatchList
+        }
+        if (couldNot) item { Note(stringResource(R.string.call_on_phone)) }
+        item {
+            BigChip(stringResource(R.string.call_short), primary = true) {
+                when {
+                    // a test build's made-up chats never call anyone
+                    model.isDemo -> {
+                        Log.i(DEMO_TAG, "demo call")
+                        onDone()
+                    }
+                    context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED ->
+                        if (callHere(context, chat.number)) onDone() else fromPhone()
+                    else -> askCalls.launch(Manifest.permission.CALL_PHONE)
+                }
+            }
+        }
+        item { BigChip(stringResource(R.string.cancel), onClick = onDone) }
+    }
+}
+
+/** Calls with the watch's own phone app (which calls through the phone). False when the watch can't. */
+private fun callHere(context: Context, number: String): Boolean = try {
+    context.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+}
+
+private const val DEMO_TAG = "ScooterWatch"

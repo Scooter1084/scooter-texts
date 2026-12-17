@@ -84,6 +84,73 @@ still_running() {
     fi
 }
 
+reactions_sent() { adb logcat -d -s ScooterWatch:I 2>/dev/null | grep -c "demo reaction sent"; }
+calls_made() { adb logcat -d -s ScooterWatch:I 2>/dev/null | grep -c "demo call"; }
+# The middle of the first thing on screen whose text has this in it.
+center_of_text() {
+    python3 - "$OUT/current.xml" "$1" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    m = re.search(r' text="([^"]*)"', node)
+    if m and sys.argv[2] in m.group(1):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if b:
+            a, c, d, e = map(int, b.groups())
+            print((a + d) // 2, (c + e) // 2)
+            sys.exit(0)
+sys.exit(1)
+EOF
+}
+tap_with() {
+    local pos
+    pos=$(center_of_text "$1") || return 1
+    # shellcheck disable=SC2086
+    adb shell input tap $pos
+}
+# Touch and hold the first thing on screen whose text has this in it.
+hold_with() {
+    local pos
+    pos=$(center_of_text "$1") || return 1
+    # shellcheck disable=SC2086
+    adb shell input swipe $pos $pos 1000
+}
+# What the chat's draft box holds (empty when it holds nothing).
+draft_text() {
+    python3 - "$OUT/current.xml" <<'EOF'
+import re, sys, html
+xml = open(sys.argv[1], encoding="utf-8").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    if 'class="android.widget.EditText"' in node:
+        m = re.search(r' text="([^"]*)"', node)
+        words = html.unescape(m.group(1)) if m else ""
+        # an empty box may read out its hint
+        print("" if words == "Your text" else words)
+        sys.exit(0)
+print("(no draft box)")
+EOF
+}
+# Scrolls the chat down (newer) a bit at a time until something shows.
+scroll_down_to() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        wait_for "$1" 1 && return 0
+        adb shell input swipe 225 300 225 190 600
+        sleep 1
+    done
+    wait_for "$1" 2
+}
+# Scrolls the chat up (older) a bit at a time until something shows.
+scroll_up_to() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        wait_for "$1" 1 && return 0
+        adb shell input swipe 225 190 225 300 600
+        sleep 1
+    done
+    wait_for "$1" 2
+}
+
 log "Installing the watch app"
 if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then pass "installed on the watch"; else fail "could not install (see install.txt)"; fi
 if adb install -r "$ALERTS_APK" > "$OUT/install-alerts.txt" 2>&1; then pass "Scooter Alerts installed on the watch"; else fail "could not install Scooter Alerts (see install-alerts.txt)"; fi
@@ -120,7 +187,7 @@ adb shell input swipe 225 150 225 330 400
 sleep 2
 dump_ui || true
 # unread chats start with a dot
-if tap_text "● Mom" && wait_for "Dinner on Sunday?" 15 && wait_for "Reply" 5; then
+if tap_text "● Mom" && wait_for "Dinner on Sunday?" 15 && scroll_down_to "Talk"; then
     pass "tapping a chat opens it"
 else
     fail "tapping a chat did not open it"
@@ -177,6 +244,164 @@ EOF
     fi
 fi
 still_running "chat"
+
+# ---------------------------------------------------------------- the chat's draft, reactions, Not sent, word size, Call
+open_screen thread
+SENT_BEFORE=$(sent_count)
+if wait_for 'text="New"' 20 && screen_has "Dinner on Sunday?"; then
+    pass "the chat opens at an orange New line, above the first text not read"
+else
+    fail "the chat did not open at a New line"
+fi
+snap "new-line"
+
+# touch and hold a text: reactions, each with the Undo countdown
+if hold_with "Dinner on Sunday?" && wait_for 'text="❤️"' 5 && screen_has 'text="👍"'; then
+    pass "holding a text offers reactions"
+else
+    fail "holding a text did not offer reactions"
+fi
+snap "reactions"
+if tap_with "❤️" && wait_for "Sending ❤️ in" 5 && screen_has "Undo"; then
+    pass "a reaction counts down with Undo first"
+    tap_with "Undo" || true
+    sleep 8
+    if [ "$(reactions_sent)" = "0" ]; then pass "Undo stops a reaction: nothing was sent"; else fail "a reaction went out after Undo"; fi
+else
+    fail "picking a reaction did not start a countdown with Undo"
+fi
+dump_ui || true
+if hold_with "Dinner on Sunday?" && wait_for 'text="❤️"' 5 && tap_with "❤️"; then
+    sleep 10
+    if [ "$(reactions_sent)" = "1" ] && wait_for 'text="❤️"' 5; then
+        pass "a reaction goes after its countdown, once, and shows under the text"
+    else
+        fail "after the countdown the reaction was sent $(reactions_sent) times, or it doesn't show"
+    fi
+else
+    fail "could not pick a reaction the second time"
+fi
+snap "reaction-sent"
+
+# a text that didn't go: Try again puts it back in the draft (nothing is sent)
+if scroll_up_to "Not sent" && screen_has "Running 10 min late"; then
+    pass "a text that didn't go shows Not sent"
+    tap_with "Not sent" || true
+    sleep 3
+    dump_ui || true
+    if [ "$(draft_text)" = "Running 10 min late" ]; then
+        pass "Try again puts the text that didn't go back in the draft"
+    else
+        fail "Try again did not put the text in the draft (it holds: $(draft_text))"
+    fi
+else
+    fail "the text that didn't go shows no Not sent"
+fi
+snap "try-again"
+# Clear needs a second tap
+if scroll_down_to "Clear" && tap_with "Clear" && wait_for "Tap again to clear" 3 && tap_with "Tap again to clear"; then
+    sleep 2
+    dump_ui || true
+    if [ -z "$(draft_text)" ]; then pass "Clear asks for a second tap, then empties the draft"; else fail "Clear did not empty the draft (it holds: $(draft_text))"; fi
+else
+    fail "the draft has no Clear, or it didn't ask for a second tap"
+fi
+
+# talk right in the chat: the words show as they're heard, and Pause puts them in the draft
+if scroll_down_to "Talk" && tap_with "Talk" && wait_for "Pause" 5 && screen_has "See you soon"; then
+    pass "Talk listens right in the chat, showing the words as they're heard"
+    tap_with "Pause" || true
+    sleep 2
+    dump_ui || true
+    if [ "$(draft_text)" = "See you soon" ]; then pass "Pause puts what was heard in the draft"; else fail "Pause did not put the words in the draft (it holds: $(draft_text))"; fi
+else
+    fail "Talk did not listen in the chat"
+fi
+snap "talked"
+if [ "$(sent_count)" = "$SENT_BEFORE" ]; then pass "talking, Try again and Clear send nothing"; else fail "something was sent without Send"; fi
+
+# Send from the chat: the countdown with Undo, then once
+if scroll_down_to "Send" && tap_with "Send" && wait_for "Undo" 5; then
+    pass "Send in the chat counts down with Undo"
+    tap_with "Undo" || true
+    sleep 8
+    dump_ui || true
+    if [ "$(sent_count)" = "$SENT_BEFORE" ] && [ "$(draft_text)" = "See you soon" ]; then
+        pass "Undo stops it, and the words stay in the draft"
+    else
+        fail "Undo in the chat did not stop the text, or the draft lost its words"
+    fi
+else
+    fail "Send in the chat did not start a countdown with Undo"
+fi
+dump_ui || true
+if scroll_down_to "Send" && tap_with "Send"; then
+    sleep 10
+    dump_ui || true
+    if [ "$(sent_count)" = "$((SENT_BEFORE + 1))" ] && [ -z "$(draft_text)" ]; then
+        pass "after the countdown the draft goes, once, and the box empties"
+    else
+        fail "after the countdown the text was sent $(( $(sent_count) - SENT_BEFORE )) times, or the box kept it"
+    fi
+else
+    fail "could not tap Send in the chat again"
+fi
+snap "sent-from-chat"
+still_running "the chat's draft"
+
+# Aa: bigger words, kept for next time, and back to the usual size
+open_screen thread
+if scroll_up_to "Aa Size" && tap_with "Aa Size" && wait_for "Bigger" 5 && tap_with "Bigger"; then
+    sleep 2
+    if adb shell run-as "$PKG" cat shared_prefs/word_size.xml 2>/dev/null | grep -q 'value="1.15"'; then
+        pass "Aa makes the chat's words bigger, and keeps the size"
+    else
+        fail "Aa did not keep a bigger size"
+    fi
+    snap "bigger-words"
+    dump_ui || true
+    if tap_with "Usual size"; then
+        sleep 2
+        if adb shell run-as "$PKG" cat shared_prefs/word_size.xml 2>/dev/null | grep -q 'value="1.0"'; then pass "Usual size puts the words back"; else fail "Usual size did not put the words back"; fi
+    else
+        fail "no Usual size after making the words bigger"
+    fi
+else
+    fail "the chat has no Aa to make the words bigger"
+fi
+
+# Call asks first; Cancel calls nobody
+dump_ui || true
+if tap_with "Call" && wait_for "Call Mom?" 5 && screen_has "Cancel"; then
+    pass "Call in a chat asks \"Call Mom?\" first"
+    tap_with "Cancel" || true
+    sleep 2
+    if [ "$(calls_made)" = "0" ] && wait_for "Dinner on Sunday?" 10; then pass "Cancel calls nobody and goes back to the chat"; else fail "Cancel did not go back to the chat, or a call was made"; fi
+else
+    fail "Call in a chat did not ask first"
+fi
+snap "call-asked"
+still_running "word size and call"
+
+# the chat list: touch and hold a chat for its menu
+open_screen chats
+if wait_for "Mom" 20 && hold_with "Mom" && wait_for "Pin to the top" 5 && screen_has "Quiet for a while" && screen_has "Mark as read"; then
+    pass "holding a chat in the list shows Mark as read, Pin and Quiet for a while"
+else
+    fail "holding a chat in the list did not show its menu"
+fi
+snap "chat-menu"
+if screen_has "📞 Call"; then pass "the chat menu has Call"; else fail "the chat menu has no Call"; fi
+if tap_with "Pin to the top" && wait_for "📌 Mom" 5; then pass "Pin puts the chat at the top with 📌"; else fail "Pin did not mark the chat"; fi
+dump_ui || true
+if hold_with "Mom" && wait_for "Quiet for a while" 5 && tap_with "Quiet for a while" && wait_for "For 1 hour" 3 && tap_with "For 1 hour" && wait_for "Mom 🔕" 5; then
+    pass "Quiet for a while marks the chat with 🔕"
+else
+    fail "Quiet for a while did not mark the chat"
+fi
+snap "chat-menu-done"
+if [ "$(sent_count)" = "$((SENT_BEFORE + 1))" ] && [ "$(reactions_sent)" = "1" ]; then pass "the chat list menu sends nothing"; else fail "something was sent from the chat list menu"; fi
+still_running "chat list menu"
 
 # ---------------------------------------------------------------- reply choices
 open_screen reply
@@ -263,6 +488,8 @@ for block in re.split(r"NotificationRecord\(", text)[1:]:
             print("mom-newest-only")
         print("mom-orange" if "color=0xffff7b1c" in block else "mom-no-color")
         print("mom-photo" if "android.largeIcon=Icon" in block else "mom-no-photo")
+    if "Not sent" in block and "Sam" in block:
+        print("sam-not-sent")
     if "Alex" in block:
         print("alex-reply" if reply else "alex-no-reply")
         print("alex-hides" if "New message" in block else "alex-shows")
@@ -288,6 +515,7 @@ else
     fail "the card shows just the newest text, not every text not read yet"
 fi
 if echo "$NOTES" | grep -q "mom-orange"; then pass "the card is Scooter orange"; else fail "the card is not Scooter orange"; fi
+if echo "$NOTES" | grep -q "sam-not-sent"; then pass "a text that didn't go gets a Not sent card on the watch"; else fail "no Not sent card for a text that didn't go"; fi
 if echo "$NOTES" | grep -q "mom-photo"; then pass "the card has the person's picture"; else fail "the card has no picture of the person"; fi
 # the picture that came with a text is fetched after the card is up, kept for the card, and lent to Scooter Alerts
 sleep 3
@@ -329,17 +557,17 @@ fi
 
 SENT_BEFORE=$(sent_count)
 open_from_notification --el thread 1 --es title Mom --ez canReply true --ez reply true
-if wait_for "Speak" 30 && screen_has "To Mom"; then
-    pass "Reply on a new text's notification opens the watch app's reply screen for that chat"
+if wait_for "Talk" 30 && screen_has "Mom" && [ "$(draft_text)" != "(no draft box)" ]; then
+    pass "Reply on a new text's notification opens its chat at the draft, so their texts stay in view"
 else
-    fail "Reply on the notification did not open the reply screen for that chat"
+    fail "Reply on the notification did not open its chat at the draft"
 fi
 snap "notification-reply"
 sleep 3
 if [ "$(sent_count)" = "$SENT_BEFORE" ]; then pass "opening Reply from the notification sends nothing by itself"; else fail "something was sent without tapping Send"; fi
 
 open_from_notification --el thread 1 --es title Mom --ez canReply true
-if wait_for "Dinner on Sunday?" 30 && screen_has "Reply"; then
+if wait_for "Dinner on Sunday?" 30 && scroll_down_to "Talk"; then
     pass "tapping a new text's notification opens its chat in the watch app"
 else
     fail "tapping the notification did not open its chat"
@@ -354,7 +582,7 @@ else
 fi
 
 open_from_notification --el thread 3 --es title Alex --ez locked true --ez canReply false --ez reply true
-if wait_for "This chat is locked" 30 && ! screen_has "Speak"; then
+if wait_for "This chat is locked" 30 && ! screen_has "Speak" && ! screen_has "Talk"; then
     pass "a locked chat opened from a notification stays locked, with no reply screen"
 else
     fail "a locked chat opened from a notification did not stay locked"

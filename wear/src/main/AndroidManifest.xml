@@ -12,6 +12,12 @@
     <!-- Shows new texts in the watch app's own notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Call in a chat (after "Call …?"): the watch's phone app calls through the phone. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
     <!-- Scooter's own listening screen hears what you say (on the watch itself when it can). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

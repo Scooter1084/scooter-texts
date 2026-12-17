@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,6 +41,13 @@ data class Chat(
     val emoji: String = "",
     /** A small copy of the chat's row picture, shown behind its name. */
     val picture: Bitmap? = null,
+    val pinned: Boolean = false,
+    /** Quiet for a while on the phone (no notifications). */
+    val quiet: Boolean = false,
+    /** The person's number, for Call (one-person chats only; never a locked chat's). */
+    val number: String = "",
+    /** The phone's draft for this chat (never a locked chat's). */
+    val draft: String = "",
 )
 
 /** A chat row's picture sent from the phone (Base64 JPEG), or null. */
@@ -58,12 +66,20 @@ data class Msg(
     val extra: String,
     val sender: String,
     val media: String = "",
+    /** Not read before the chat was opened: the "New" line goes above the first. */
+    val unread: Boolean = false,
+    /** One of the user's texts that didn't go. */
+    val failed: Boolean = false,
+    /** For Try again: the failed text's own number on the phone (plain texts only). */
+    val resend: Long = 0L,
+    /** The reactions to this text (❤️ 👍…). */
+    val badge: String = "",
 )
 
 data class Person(val name: String, val number: String)
 
 /** Everything the watch screens show. The texts themselves stay on the phone and are fetched when needed. */
-class WatchModel(app: Application) : AndroidViewModel(app) {
+class WatchModel(private val app: Application) : AndroidViewModel(app) {
     private val link = PhoneLink(app)
     private var demo = false
 
@@ -176,19 +192,34 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         color = if (it.has("color")) it.optInt("color") else null,
                         emoji = it.optString("emoji"),
                         picture = rowPicture(it.optString("picture")),
+                        pinned = it.optBoolean("pinned"),
+                        quiet = it.optBoolean("quiet"),
+                        number = it.optString("number"),
+                        draft = it.optString("draft"),
                     )
+                }
+                json.optJSONArray("reactions")?.let { list ->
+                    val got = (0 until list.length()).map { list.optString(it) }.filter { it.isNotBlank() }
+                    if (got.isNotEmpty()) reactions = got
                 }
                 val list = json.optJSONArray("phrases")
                 phrases = if (list == null) emptyList() else (0 until list.length()).map { list.getString(it) }
                 undoSeconds = json.optInt("undo", DEFAULT_UNDO_SECONDS)
                 WatchState.setUnread(getApplication(), chats.count { it.unread })
             }
+            // drafts typed here while the phone was out of reach go over now
+            if (chatsLoad == Load.READY) pushWaitingDrafts()
         }
     }
 
     fun openThread(chat: Chat) {
         openChat = chat
         threadLocked = chat.locked
+        // the draft waiting in this chat (typed here, or on the phone)
+        chatDraft = if (chat.locked) "" else ChatDrafts.get(getApplication(), chat.id)?.text ?: chat.draft
+        resendId = 0L
+        scrollToDraft = false
+        reactionFor = null
         // its new-text card has done its job
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) { TextNotifications.cancelNow(app, chat.id) }
@@ -227,8 +258,13 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         extra = it.optString("extra"),
                         sender = it.optString("sender"),
                         media = it.optString("media"),
+                        unread = it.optBoolean("unread"),
+                        failed = it.optBoolean("failed"),
+                        resend = it.optLong("resend"),
+                        badge = it.optString("badge"),
                     )
                 }
+                if (json.has("draftTime") && !threadLocked) mergeDraft(chat.id, json.optString("draft"), json.optLong("draftTime"))
             }
         }
     }
@@ -306,6 +342,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         if (sendStage != SendStage.REVIEW) return
         val text = draft.trim()
         if (text.isEmpty() || !hasTarget) return
+        sendingFromChat = false
+        reactionFor = null
         val request = JSONObject()
             .put("thread", targetThread)
             .put("address", targetAddress)
@@ -329,6 +367,290 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         countdown?.cancel()
         countdown = null
         sendStage = SendStage.REVIEW
+        sendingFromChat = false
+        reactionFor = null
+    }
+
+    // ------------------------------------------------------------ the open chat's draft and sending from it
+
+    /** The open chat's draft: talked, typed, or both. It waits in the chat until it's sent or cleared. */
+    var chatDraft by mutableStateOf("")
+        private set
+
+    /** The draft is a text that didn't go, tried again: it's sent in that text's place. */
+    private var resendId = 0L
+
+    /** Show the draft (Reply on a card, or Try again). */
+    var scrollToDraft by mutableStateOf(false)
+        private set
+
+    /** Bumped each time the chat should scroll to the draft. */
+    var draftScrolls by mutableIntStateOf(0)
+        private set
+
+    /** The countdown on screen is for the chat's draft (not a new text's review screen). */
+    var sendingFromChat by mutableStateOf(false)
+        private set
+
+    /** The text a reaction counting down is for, and its emoji. */
+    var reactionFor by mutableStateOf<Pair<Long, String>?>(null)
+        private set
+
+    /** The reactions to pick from: the phone's quick set. */
+    var reactions by mutableStateOf(listOf("❤️", "👍", "👎", "😂", "‼️", "❓"))
+        private set
+
+    /** How big the words in a chat are (pinch, or Aa). 1 is the usual. */
+    var wordScale by mutableFloatStateOf(WordSize.get(app))
+        private set
+
+    /** The listening in the chat lets go of the microphone when the watch app is left. */
+    var onAppPaused: (() -> Unit)? = null
+
+    private var draftPush: Job? = null
+
+    fun appPaused() {
+        onAppPaused?.invoke()
+    }
+
+    /** Reply on a new text's card: its chat, showing the draft. */
+    fun showDraft() {
+        scrollToDraft = true
+        draftScrolls++
+    }
+
+    fun setChatDraft(text: String) {
+        val chat = openChat ?: return
+        if (chat.locked || threadLocked) return
+        chatDraft = text
+        if (text.isBlank()) resendId = 0L
+        ChatDrafts.put(app, chat.id, WatchDraft(text, System.currentTimeMillis(), synced = false))
+        // the phone gets it a moment after typing or talking stops
+        draftPush?.cancel()
+        if (!demo) {
+            draftPush = viewModelScope.launch {
+                delay(DRAFT_PUSH_MILLIS)
+                pushDraft(chat.id)
+            }
+        }
+    }
+
+    /** Words talked in the chat (or a quick reply) go on the end of the draft. */
+    fun addToDraft(words: String) {
+        val now = chatDraft.trimEnd()
+        setChatDraft(if (now.isEmpty()) words else "$now $words")
+    }
+
+    /** Try again on a text that didn't go: its words go into the draft (after anything being written), to send again. */
+    fun tryAgain(message: Msg) {
+        val now = chatDraft.trim()
+        val failed = message.body.trim()
+        val combined = when {
+            now.isEmpty() -> failed
+            failed.isEmpty() || now == failed || now.endsWith(" $failed") -> now
+            else -> "$now $failed"
+        }
+        if (combined != chatDraft) setChatDraft(combined)
+        // sent in its own place only when the draft is just that text
+        resendId = if (combined == failed && message.resend > 0) message.resend else 0L
+        showDraft()
+    }
+
+    /** Leaving the chat: the draft goes to the phone now. */
+    fun leaveChat() {
+        val chat = openChat ?: return
+        draftPush?.cancel()
+        draftPush = null
+        if (!demo) viewModelScope.launch { pushDraft(chat.id) }
+    }
+
+    /** Send from the chat: the Undo countdown, then the phone sends exactly the draft that was there at the tap. */
+    fun sendFromChat() {
+        val chat = openChat ?: return
+        if (sendStage != SendStage.REVIEW || chat.locked || threadLocked || !chat.canReply) return
+        val text = chatDraft.trim()
+        if (text.isEmpty()) return
+        val request = JSONObject()
+            .put("thread", chat.id)
+            .put("address", "")
+            .put("text", text)
+            .put("clearDraft", true)
+            .put("request", UUID.randomUUID().toString())
+        if (resendId > 0) request.put("resend", resendId)
+        sendingFromChat = true
+        reactionFor = null
+        countDownThenSend(request) {
+            // the draft is gone on both (the phone clears its copy as it sends)
+            if (openChat?.id == chat.id && chatDraft.trim() == text) {
+                chatDraft = ""
+                resendId = 0L
+            }
+            val left = ChatDrafts.get(app, chat.id)
+            if (left == null || left.text.trim() == text) {
+                ChatDrafts.put(app, chat.id, WatchDraft("", System.currentTimeMillis(), synced = true))
+            }
+            if (demo) messages = messages + Msg(System.currentTimeMillis(), text, mine = true, date = System.currentTimeMillis() / MILLIS, extra = "", sender = "")
+        }
+    }
+
+    /** A reaction to a text, with the same Undo countdown as any text. */
+    fun sendReaction(message: Msg, emoji: String) {
+        val chat = openChat ?: return
+        if (sendStage != SendStage.REVIEW || chat.locked || threadLocked || !chat.canReply || message.body.isBlank()) return
+        val request = JSONObject()
+            .put("thread", chat.id)
+            .put("address", "")
+            .put("reaction", emoji)
+            .put("about", message.body)
+            .put("request", UUID.randomUUID().toString())
+        sendingFromChat = false
+        reactionFor = message.id to emoji
+        countDownThenSend(request) {
+            if (demo) messages = messages.map { if (it.id == message.id) it.copy(badge = emoji) else it }
+        }
+    }
+
+    /** The chat's send or reaction is done (or it couldn't tell): ready for the next, with the chat fetched again. */
+    fun finishChatSend() {
+        if (sendStage == SendStage.COUNTDOWN || sendStage == SendStage.SENDING) return
+        sendStage = SendStage.REVIEW
+        sendingFromChat = false
+        reactionFor = null
+        reloadThread()
+    }
+
+    private fun countDownThenSend(request: JSONObject, onSent: () -> Unit) {
+        sendStage = SendStage.COUNTDOWN
+        secondsLeft = undoSeconds
+        countdown = viewModelScope.launch {
+            while (secondsLeft > 0) {
+                delay(MILLIS)
+                secondsLeft--
+            }
+            sendStage = SendStage.SENDING
+            val result = withContext(NonCancellable) { deliver(request) }
+            if (result == SendStage.SENT) onSent()
+            sendStage = result
+        }
+    }
+
+    /** The phone's draft for a chat, and when it changed: the newest of it and the watch's wins. */
+    private fun mergeDraft(thread: Long, words: String, at: Long) {
+        val local = ChatDrafts.get(app, thread)
+        when {
+            // typed here after the phone's: the phone gets it
+            local != null && !local.synced && local.at >= at -> viewModelScope.launch { pushDraft(thread) }
+            local != null && local.synced && local.at == at && local.text == words -> Unit
+            else -> {
+                ChatDrafts.put(app, thread, WatchDraft(words, at, synced = true))
+                if (openChat?.id == thread && chatDraft != words) {
+                    chatDraft = words
+                    resendId = 0L
+                }
+            }
+        }
+    }
+
+    /** Hands a chat's draft to the phone. If the phone's was typed later, that one comes back and wins. */
+    private suspend fun pushDraft(thread: Long) {
+        if (demo) return
+        val local = ChatDrafts.get(app, thread) ?: return
+        if (local.synced) return
+        try {
+            val answer = link.ask(PhoneLink.PATH_DRAFT, JSONObject().put("thread", thread).put("text", local.text).put("time", local.at).toString())
+            if (!answer.optBoolean("ok")) return
+            val words = answer.optString("draft")
+            val at = answer.optLong("draftTime")
+            // typed again meanwhile: that newer draft goes next time
+            if (ChatDrafts.get(app, thread)?.at != local.at) return
+            ChatDrafts.put(app, thread, WatchDraft(words, at, synced = true))
+            if (openChat?.id == thread && chatDraft != words) chatDraft = words
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // the phone is out of reach: it goes once the chat list loads again
+        }
+    }
+
+    private fun pushWaitingDrafts() {
+        if (demo) return
+        val waiting = ChatDrafts.waiting(app).keys
+        if (waiting.isEmpty()) return
+        viewModelScope.launch { waiting.forEach { pushDraft(it) } }
+    }
+
+    /** The draft to show under a chat in the list: one typed here and not on the phone yet, else the phone's. */
+    fun draftFor(chat: Chat): String {
+        if (chat.locked) return ""
+        val local = ChatDrafts.get(app, chat.id)
+        return if (local != null && !local.synced) local.text else chat.draft
+    }
+
+    /** Pinch or Aa: bigger or smaller words in a chat, kept for next time. */
+    fun setWordSize(scale: Float) {
+        wordScale = scale.coerceIn(WordSize.SMALLEST, WordSize.BIGGEST)
+        WordSize.set(app, wordScale)
+    }
+
+    // ------------------------------------------------------------ the chat list's touch-and-hold menu
+
+    /** The chat whose menu is showing. */
+    var menuChat by mutableStateOf<Chat?>(null)
+    var chatDoLoad by mutableStateOf(Load.READY)
+        private set
+
+    /** The chat to call (after "Call …?"). */
+    var callChat by mutableStateOf<Chat?>(null)
+
+    /** Mark read or unread, pin or unpin, quiet ([forHow]: hour, 8hours, tomorrow, always) or not. Nothing sends or deletes. */
+    fun chatDo(chat: Chat, what: String, forHow: String = "", done: () -> Unit) {
+        if (demo) {
+            Log.i(TAG, "demo chat menu: $what")
+            chats = chats.map {
+                if (it.id != chat.id) {
+                    it
+                } else {
+                    when (what) {
+                        "read" -> it.copy(unread = false)
+                        "unread" -> it.copy(unread = true)
+                        "pin" -> it.copy(pinned = true)
+                        "unpin" -> it.copy(pinned = false)
+                        "quiet" -> it.copy(quiet = true)
+                        "unquiet" -> it.copy(quiet = false)
+                        else -> it
+                    }
+                }
+            }
+            done()
+            return
+        }
+        chatDoLoad = Load.LOADING
+        viewModelScope.launch {
+            load({ chatDoLoad = it }) {
+                val answer = link.ask(PhoneLink.PATH_CHAT_DO, JSONObject().put("thread", chat.id).put("do", what).put("for", forHow).toString())
+                if (!answer.optBoolean("ok")) error(answer.optString("error"))
+            }
+            if (chatDoLoad == Load.READY) {
+                loadChats()
+                done()
+            }
+        }
+    }
+
+    fun forgetChatDoProblem() {
+        chatDoLoad = Load.READY
+    }
+
+    /** Asks the phone to call the chat's person (the watch couldn't). True when the phone started the call. */
+    suspend fun callFromPhone(chat: Chat): Boolean {
+        if (demo) return true
+        return try {
+            link.ask(PhoneLink.PATH_CALL, chat.id.toString()).optBoolean("ok")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Ready for the next text, once this one is done. */
@@ -341,7 +663,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     private suspend fun deliver(request: JSONObject): SendStage {
         if (demo) {
             delay(DEMO_SEND_MILLIS)
-            Log.i(TAG, "demo text sent")
+            Log.i(TAG, if (request.has("reaction")) "demo reaction sent" else "demo text sent")
             return SendStage.SENT
         }
         return try {
@@ -360,8 +682,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     private fun loadDemo() {
         val now = System.currentTimeMillis() / MILLIS
         chats = listOf(
-            Chat(1, "Mom", "Dinner on Sunday?", now - 120, unread = true, locked = false, canReply = true),
-            Chat(2, "Sam", "On my way", now - 3600, unread = false, locked = false, canReply = true),
+            Chat(1, "Mom", "Dinner on Sunday?", now - 120, unread = true, locked = false, canReply = true, number = "5550101"),
+            Chat(2, "Sam", "On my way", now - 3600, unread = false, locked = false, canReply = true, number = "5550102"),
             Chat(3, "Alex", "Locked chat", now - 7200, unread = false, locked = true, canReply = true),
             Chat(4, "AMAZON", "Your order has shipped", now - 86400, unread = false, locked = false, canReply = false),
         )
@@ -371,9 +693,10 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         messages = listOf(
             Msg(1, "Are you free this weekend?", false, now - 900, "", ""),
             Msg(2, "I think so. Why?", true, now - 800, "", ""),
+            Msg(6, "Running 10 min late", true, now - 700, "", "", failed = true),
             Msg(3, "", false, now - 300, "Photo", "", "photo"),
             Msg(5, "", false, now - 200, "Voice note", "", "voice"),
-            Msg(4, "Dinner on Sunday?", false, now - 120, "", ""),
+            Msg(4, "Dinner on Sunday?", false, now - 120, "", "", unread = true),
         )
         threadLoad = Load.READY
         people = listOf(Person("Alex", "5550100"), Person("Mom", "5550101"), Person("Sam", "5550102"))
@@ -389,5 +712,6 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         private const val DEMO_SEND_MILLIS = 600L
         private const val MILLIS = 1000L
         private const val KEEP_PICTURES = 6
+        private const val DRAFT_PUSH_MILLIS = 1500L
     }
 }

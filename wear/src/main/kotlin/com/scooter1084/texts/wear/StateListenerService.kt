@@ -37,6 +37,15 @@ class StateListenerService : WearableListenerService() {
     }
 
     override fun onMessageReceived(event: MessageEvent) {
+        // one of the user's texts didn't go: a card for it
+        if (event.path == PhoneLink.PATH_NOT_SENT) {
+            try {
+                TextNotifications.showNotSent(this, JSONObject(String(event.data, Charsets.UTF_8)))
+            } catch (_: Exception) {
+                // nothing to show
+            }
+            return
+        }
         if (event.path != PhoneLink.PATH_WAS_READ) return
         try {
             val json = JSONObject(String(event.data, Charsets.UTF_8))

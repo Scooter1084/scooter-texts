@@ -1245,6 +1245,7 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 fun Context.deleteConversation(threadId: Long) {
     chatLooks.forgetThread(threadId)
     com.scooter1084.texts.helpers.RowLooks(applicationContext).forgetThread(threadId)
+    com.scooter1084.texts.watch.WatchDrafts.forget(this, threadId)
     stars.forgetThread(threadId)
     chatFlags.forgetThread(threadId)
     NotificationLooks(applicationContext).forgetThread(threadId)
@@ -1966,6 +1967,13 @@ fun Context.getAllDrafts(): HashMap<Long, String> {
 }
 
 fun Context.saveSmsDraft(body: String, threadId: Long) {
+    // the same words again (the chat was only opened and closed): nothing changed, so the watch's newer draft still wins
+    val before = try {
+        draftsDB.getDraftById(threadId)
+    } catch (_: Exception) {
+        null
+    }
+    if (before != null && before.body == body) return
     val draft = Draft(
         threadId = threadId,
         body = body,
@@ -1974,6 +1982,7 @@ fun Context.saveSmsDraft(body: String, threadId: Long) {
 
     try {
         draftsDB.insertOrUpdate(draft)
+        com.scooter1084.texts.watch.WatchDrafts.changed(this, threadId, draft.date)
     } catch (e: Exception) {
         e.printStackTrace()
         showErrorToast(e)
@@ -1982,7 +1991,10 @@ fun Context.saveSmsDraft(body: String, threadId: Long) {
 
 fun Context.deleteSmsDraft(threadId: Long) {
     try {
+        // only a draft that was there counts as a change (sent or cleared), for the watch's copy of it
+        val had = draftsDB.getDraftById(threadId) != null
         draftsDB.delete(threadId)
+        if (had) com.scooter1084.texts.watch.WatchDrafts.changed(this, threadId)
     } catch (e: Exception) {
         e.printStackTrace()
         showErrorToast(e)

@@ -57,6 +57,8 @@ object TextNotifications {
     private const val REQUEST_READ = 3
     private const val REQUEST_SPEAK = 4
     private const val REQUESTS = 8
+    /** Mixed into a chat's card number for its "Not sent" card, so the two don't replace each other. */
+    private const val NOT_SENT_MARK = 0x4E530000
     /** Scooter orange, for the card's names and its color. */
     const val ORANGE = 0xFFFF7B1C.toInt()
     /** A card's pictures are kept this long. */
@@ -369,6 +371,53 @@ object TextNotifications {
     fun cancelNow(context: Context, thread: Long) {
         ScooterAlerts.cancelNow(context, thread.hashCode())
         NotificationManagerCompat.from(context).cancel(thread.hashCode())
+        // its "Not sent" card too: the chat is open, where Try again is
+        ScooterAlerts.cancelNow(context, notSentId(thread))
+        NotificationManagerCompat.from(context).cancel(notSentId(thread))
+    }
+
+    private fun notSentId(thread: Long) = thread.hashCode() xor NOT_SENT_MARK
+
+    /**
+     * One of the user's texts didn't go (the phone said so): a card that opens its chat, where Try again puts the words
+     * back in the draft. In Scooter Alerts when it can, else here. False when it couldn't be shown.
+     */
+    fun showNotSent(context: Context, json: JSONObject): Boolean {
+        val app = context.applicationContext
+        val thread = json.optLong("thread")
+        if (thread <= 0) return false
+        val name = json.optString("title").ifBlank { app.getString(R.string.app_name) }
+        val locked = json.optBoolean("locked")
+        val time = json.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
+        val title = app.getString(R.string.not_sent_title)
+        val words = app.getString(R.string.not_sent_card, name)
+        val id = notSentId(thread)
+        val open = openChat(app, thread, name, locked, canReply = !locked, reply = false)
+        val lines = listOf(Line(0L, name, words, time, mine = false, media = "", picture = false))
+        val shown = ScooterAlerts.show(
+            app, id, title, name, words, false, time, false, LongArray(0),
+            open, null, null, null, lines, emptyMap(), null, false,
+        )
+        if (shown) return true
+        if (!canShowHere(app)) return false
+        val builder = NotificationCompat.Builder(app, channelFor(app, LongArray(0)))
+            .setSmallIcon(R.drawable.ic_scooter_chat)
+            .setColor(ORANGE)
+            .setContentTitle(orange(title))
+            .setContentText(words)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(words))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setWhen(time)
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+        return try {
+            NotificationManagerCompat.from(app).notify(id, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     /**

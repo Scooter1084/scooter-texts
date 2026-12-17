@@ -662,6 +662,8 @@ class NotificationHelper(private val context: Context) {
 
     @SuppressLint("NewApi")
     fun showSendingFailedNotification(recipientName: String, threadId: Long) {
+        // the watch app shows its own card for it (the phone's stays off the watch while it shows texts)
+        WatchLink.textNotSent(context, threadId, recipientName)
         // an old per-chat channel only while it is still there (a notification sent to a missing one is dropped)
         val customChannel = threadId.toString().takeIf {
             context.config.customNotifications.contains(it) && notificationManager.getNotificationChannel(it) != null

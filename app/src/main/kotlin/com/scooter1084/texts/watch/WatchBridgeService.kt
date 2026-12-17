@@ -1,5 +1,12 @@
 package com.scooter1084.texts.watch
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.WearableListenerService
@@ -12,7 +19,10 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.extensions.deleteSmsDraft
 import com.scooter1084.texts.extensions.getAddresses
+import com.scooter1084.texts.extensions.getAllDrafts
+import com.scooter1084.texts.extensions.markThreadMessagesUnread
 import com.scooter1084.texts.extensions.getMessages
 import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadId
@@ -26,7 +36,10 @@ import com.scooter1084.texts.extensions.updateLastConversationMessage
 import com.scooter1084.texts.helpers.RowLooks
 import com.scooter1084.texts.helpers.BuiltInVoice
 import com.scooter1084.texts.helpers.CardTexts
+import com.scooter1084.texts.helpers.ChatFlags
 import com.scooter1084.texts.helpers.ChatSends
+import com.scooter1084.texts.helpers.QuietChats
+import com.scooter1084.texts.helpers.Reactions
 import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.ReadItVoice
 import com.scooter1084.texts.helpers.refreshConversations
@@ -93,6 +106,9 @@ class WatchBridgeService : WearableListenerService() {
         WatchLink.PATH_READ -> markRead(body.toLongOrNull() ?: 0L)
         WatchLink.PATH_MEDIA -> media(JSONObject(body))
         WatchLink.PATH_SAY -> say(JSONObject(body))
+        WatchLink.PATH_DRAFT -> draft(JSONObject(body))
+        WatchLink.PATH_CHAT_DO -> chatDo(JSONObject(body))
+        WatchLink.PATH_CALL -> call(body.toLongOrNull() ?: 0L)
         else -> failed("unknown request")
     }
 
@@ -114,12 +130,22 @@ class WatchBridgeService : WearableListenerService() {
         val rowLookStore = RowLooks(this)
         val rowLooks = rowLookStore.all()
         var pictureText = 0
+        val drafts = getAllDrafts()
         list.forEach {
             val isLocked = it.threadId in locked
             val look = rowLooks[it.threadId]
+            val canReply = !isShortCodeWithLetters(it.phoneNumber)
             chats.put(
                 JSONObject()
                     .apply {
+                        // never a locked chat's draft; the number only for one person (Call on the watch)
+                        if (!isLocked) {
+                            drafts[it.threadId]?.takeIf { words -> words.isNotBlank() && words != DRAFT_FILES_ONLY }
+                                ?.let { words -> put("draft", words.take(MAX_SNIPPET)) }
+                            if (!it.isGroupConversation && canReply && it.phoneNumber.isNotBlank()) put("number", it.phoneNumber)
+                        }
+                        if (pinned.contains(it.threadId.toString())) put("pinned", true)
+                        if (flags.isMuted(it.threadId)) put("quiet", true)
                         look?.color?.let { color -> put("color", color) }
                         look?.emoji?.let { emoji -> put("emoji", emoji) }
                         // a tiny copy of the chat's row picture: never for a locked chat, and only a few per answer
@@ -136,13 +162,14 @@ class WatchBridgeService : WearableListenerService() {
                     .put("date", it.date.toLong())
                     .put("unread", !it.read)
                     .put("locked", isLocked)
-                    .put("canReply", !isShortCodeWithLetters(it.phoneNumber))
+                    .put("canReply", canReply)
             )
         }
         return ok()
             .put("chats", chats)
             .put("phrases", JSONArray(WatchSettings(this).phrases))
             .put("undo", config.undoSendSeconds)
+            .put("reactions", JSONArray(Reactions.quickSet(config.quickReactions)))
     }
 
     /** The last texts of one chat. Opening a chat on the watch marks it read, like on the phone. */
@@ -152,26 +179,36 @@ class WatchBridgeService : WearableListenerService() {
         if (chatFlags.isSpam(threadId)) return failed("not available")
 
         val messages = JSONArray()
-        getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
-            .sortedBy { it.date }
-            .forEach {
-                messages.put(
-                    JSONObject()
-                        .put("id", it.getStableId())
-                        .put("body", it.body)
-                        .put("mine", !it.isReceivedMessage())
-                        .put("date", it.date.toLong())
-                        .put("extra", attachmentName(it))
-                        .put("media", CardTexts.mediaKind(it))
-                        .put("sender", if (it.isReceivedMessage() && it.participants.size > 1) it.senderName else "")
-                )
+        val list = getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES).sortedBy { it.date }
+        // a reaction shows as its emoji under the text it's about, as on the phone
+        val reactions = Reactions.collect(list)
+        list.forEach {
+            if (it.getStableId() in reactions.hidden) return@forEach
+            val one = JSONObject()
+                .put("id", it.getStableId())
+                .put("body", it.body)
+                .put("mine", !it.isReceivedMessage())
+                .put("date", it.date.toLong())
+                .put("extra", attachmentName(it))
+                .put("media", CardTexts.mediaKind(it))
+                .put("sender", if (it.isReceivedMessage() && it.participants.size > 1) it.senderName else "")
+            // not read before this opened: the watch draws its "New" line above the first one
+            if (it.isReceivedMessage() && !it.read) one.put("unread", true)
+            if (it.type == Telephony.Sms.MESSAGE_TYPE_FAILED) {
+                one.put("failed", true)
+                // a plain text is tried again in its own place, as on the phone
+                if (!it.isMMS) one.put("resend", it.id)
             }
+            reactions.badges[it.getStableId()]?.let { badge -> one.put("badge", badge) }
+            messages.put(one)
+        }
 
         markThreadMessagesRead(threadId)
         notificationManager.cancel(threadId.hashCode())
         refreshMessages()
         refreshConversations()
-        return ok().put("locked", false).put("messages", messages)
+        val (draft, draftTime) = WatchDrafts.current(this, threadId)
+        return ok().put("locked", false).put("messages", messages).put("draft", draft).put("draftTime", draftTime)
     }
 
     /** Mark as read on the watch's notification: the same as Mark as read on the phone's. */
@@ -248,7 +285,14 @@ class WatchBridgeService : WearableListenerService() {
 
     /** Sends one text. The watch only asks for this after Send was tapped there and the Undo time passed. */
     private fun send(json: JSONObject): JSONObject {
-        val text = json.optString("text").trim()
+        // a reaction goes as the text phones already understand (Loved “see you at 6”)
+        val reaction = json.optString("reaction")
+        val about = json.optString("about").trim()
+        val text = if (reaction.isNotEmpty()) {
+            if (about.isEmpty()) "" else Reactions.textFor(reaction, about)
+        } else {
+            json.optString("text").trim()
+        }
         var threadId = json.optLong("thread")
         if (text.isEmpty()) return failed("nothing to send")
 
@@ -294,8 +338,13 @@ class WatchBridgeService : WearableListenerService() {
             if (chat > 0) ChatSends.waitingIn(this, chat)?.let { ChatSends.sendNow(this, it.id, onScreen = false) }
         } catch (_: Throwable) {
         }
+        // a text that didn't go, tried again from the watch: sent in its own place when it's still a failed plain text here
+        val resend = json.optLong("resend").takeIf { it > 0 && threadId > 0 }?.let { id ->
+            getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
+                .firstOrNull { it.id == id && !it.isMMS && it.type == Telephony.Sms.MESSAGE_TYPE_FAILED }?.id
+        }
         try {
-            sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), throwOnError = true)
+            sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), messageId = resend, throwOnError = true)
         } catch (e: Exception) {
             // not remembered as handled: the watch says it could not confirm, and nothing was sent
             return failed("send failed")
@@ -305,6 +354,11 @@ class WatchBridgeService : WearableListenerService() {
         if (threadId > 0) {
             getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
             updateLastConversationMessage(threadId)
+            // sent from the chat's draft on the watch: the draft is gone on both
+            if (json.optBoolean("clearDraft")) {
+                deleteSmsDraft(threadId)
+                WatchDrafts.changed(this, threadId)
+            }
         }
         refreshMessages()
         refreshConversations()
@@ -316,6 +370,73 @@ class WatchBridgeService : WearableListenerService() {
             }
         }
         return answer
+    }
+
+    /** A chat's draft from the watch. The newest wins (the phone's, if it was typed there later). */
+    private fun draft(json: JSONObject): JSONObject {
+        val threadId = json.optLong("thread")
+        if (threadId <= 0) return failed("no chat")
+        val flags = chatFlags
+        if (flags.isLocked(threadId) || flags.isHidden(threadId) || flags.isSpam(threadId)) return failed("not available")
+        val at = json.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
+        val (words, time) = WatchDrafts.fromWatch(this, threadId, json.optString("text"), at)
+        // the chat list shows it as a draft, like the phone's own
+        refreshConversations()
+        return ok().put("draft", words).put("draftTime", time)
+    }
+
+    /** The watch's chat list menu. Nothing here sends or deletes anything. */
+    private fun chatDo(json: JSONObject): JSONObject {
+        val threadId = json.optLong("thread")
+        if (threadId <= 0) return failed("no chat")
+        val flags = chatFlags
+        if (flags.isHidden(threadId) || flags.isSpam(threadId)) return failed("not available")
+        when (json.optString("do")) {
+            "read" -> return markRead(threadId)
+            "unread" -> markThreadMessagesUnread(threadId)
+            "pin" -> config.addPinnedConversationByThreadId(threadId)
+            "unpin" -> config.removePinnedConversationByThreadId(threadId)
+            "quiet" -> {
+                val now = System.currentTimeMillis()
+                // the same choices as the phone's "Quiet for a while"
+                val until = when (json.optString("for")) {
+                    "hour" -> now + HOUR_MILLIS
+                    "8hours" -> now + EIGHT_HOURS * HOUR_MILLIS
+                    "tomorrow" -> QuietChats.tomorrowMorning()
+                    "always" -> ChatFlags.MUTED_FOR_GOOD
+                    else -> return failed("how long")
+                }
+                flags.setMuted(threadId, until)
+                notificationManager.cancel(threadId.hashCode())
+            }
+            "unquiet" -> flags.setMuted(threadId, null)
+            else -> return failed("unknown")
+        }
+        refreshMessages()
+        refreshConversations()
+        WatchLink.unreadChanged(this)
+        return ok()
+    }
+
+    /**
+     * Calls a one-person chat's number from the phone, when the watch can't call itself. Only after "Call …?" was
+     * answered on the watch, and only with the phone's OK to make calls.
+     */
+    @SuppressLint("MissingPermission") // checked just below; a refusal is caught too
+    private fun call(threadId: Long): JSONObject {
+        if (threadId <= 0) return failed("no chat")
+        val flags = chatFlags
+        if (flags.isLocked(threadId) || flags.isHidden(threadId) || flags.isSpam(threadId)) return failed("not available")
+        val chat = conversationsDB.getConversationWithThreadId(threadId) ?: return failed("no chat")
+        if (chat.isGroupConversation || chat.phoneNumber.isBlank()) return failed("no number")
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return failed(NO_CALLS)
+        return try {
+            getSystemService(TelecomManager::class.java)?.placeCall(Uri.fromParts("tel", chat.phoneNumber, null), Bundle())
+                ?: return failed(NO_CALLS)
+            ok()
+        } catch (_: Exception) {
+            failed(NO_CALLS)
+        }
     }
 
     /** People to start a new text with. An empty search gives the first names in the address book. */
@@ -362,5 +483,10 @@ class WatchBridgeService : WearableListenerService() {
         private const val WATCH_VOICE = "watch_voice"
         private const val MIN_DIGITS = 3
         private const val CONTACTS_WAIT_SECONDS = 10L
+        private const val HOUR_MILLIS = 60 * 60 * 1000L
+        private const val EIGHT_HOURS = 8
+        private const val NO_CALLS = "no_calls"
+        /** What the drafts list says for a draft that's only a photo (the watch shows words only). */
+        private const val DRAFT_FILES_ONLY = "📎"
     }
 }
