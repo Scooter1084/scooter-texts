@@ -1027,4 +1027,42 @@
         <item quantity="other">%1$d texts, %2$s to %3$s.</item>
     </plurals>
     <string name="delete_scheduled_confirm">Delete this scheduled text? It won\'t be sent.</string>
+
+    <!-- 🎨 Customize: one chat's own look in the chat list -->
+    <string name="row_look_pill">🎨  Customize</string>
+    <string name="row_look_menu">Customize this chat</string>
+    <string name="row_look_title">Customize this chat</string>
+    <string name="row_look_preview">How it looks in the list</string>
+    <string name="row_look_preview_words">This is where the newest text shows</string>
+    <string name="row_look_color">Its own color</string>
+    <string name="row_look_more_colors">🎨  Any color…</string>
+    <string name="row_look_no_color">No color</string>
+    <string name="row_look_picture">A picture behind it</string>
+    <string name="row_look_picture_note">Your photo is darkened a little, so the words stay easy to read.</string>
+    <string name="row_look_picture_locked">This chat is locked, so the list shows its color but never its picture.</string>
+    <string name="row_look_pick_photo">🖼  Pick a photo</string>
+    <string name="row_look_change_photo">🖼  Pick a different photo</string>
+    <string name="row_look_remove_photo">No picture</string>
+    <string name="row_look_photo_failed">That photo couldn\'t be opened</string>
+    <string name="row_look_emoji">An emoji by the name</string>
+    <string name="row_look_type_emoji">✏️ Type your own</string>
+    <string name="row_look_type_emoji_hint">Type an emoji</string>
+    <string name="row_look_no_emoji">No emoji</string>
+    <string name="row_look_round_picture">Round picture</string>
+    <string name="row_look_round_picture_row">Change the round picture</string>
+    <string name="row_look_round_picture_detail">In Chat look, with how the chat looks inside</string>
+    <string name="row_look_back_to_normal">↩  Back to normal</string>
+    <string-array name="row_look_color_names">
+        <item>Scooter orange</item>
+        <item>Red</item>
+        <item>Pink</item>
+        <item>Purple</item>
+        <item>Indigo</item>
+        <item>Sky blue</item>
+        <item>Teal</item>
+        <item>Green</item>
+        <item>Sunshine</item>
+        <item>Cocoa</item>
+        <item>Slate</item>
+    </string-array>
 </resources>

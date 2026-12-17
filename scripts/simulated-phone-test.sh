@@ -2155,6 +2155,69 @@ else
     go_to_chat_list || true
 fi
 
+# Scrolls a screen down a bit at a time until something shows (off-screen views are left out of the dump).
+scroll_to_find() {
+    local i
+    for i in 1 2 3 4 5; do
+        wait_for "$1" 2 && return 0
+        adb shell input swipe 540 1800 540 700 300
+        sleep 1
+    done
+    wait_for "$1" 3
+}
+
+# 🎨 Customize from the chat list: hold one chat, tap the pill, give it a color and an emoji tag, then Back to normal
+log "Checking Customize from the chat list"
+if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" && sleep 2 && wait_for "id/main_customize_pill" 8; then
+    pass "holding one chat shows the Customize pill"
+    snap "customize-pill"
+    if tap "id/main_customize_pill" && wait_for 'text="Customize this chat"' 10; then
+        pass "the Customize pill opens the chat's Customize screen"
+        snap "customize-screen"
+        if wait_for 'content-desc="Sky blue' 8 && tap 'content-desc="Sky blue' && sleep 2 && wait_for 'content-desc="Sky blue, chosen"' 8; then
+            pass "a chat can get a color of its own"
+        else
+            fail "could not give a chat its own color"
+        fi
+        # the emoji pills are lower down: scroll until they show
+        if scroll_to_find 'text="⭐"' && tap 'text="⭐"' && sleep 2 && app_prefs row_looks | grep -q 'emoji'; then
+            pass "a chat can get an emoji tag"
+        else
+            fail "could not give a chat an emoji tag"
+        fi
+        snap "customized"
+        adb shell input keyevent KEYCODE_BACK; sleep 2
+        go_to_chat_list || true
+        if wait_for "⭐  ${VISITOR}\"" 10; then pass "the emoji tag shows by the chat's name in the list"; else fail "the chat list did not show the emoji tag"; fi
+        snap "customized-row"
+        # Back to normal takes it all off
+        if long_press "⭐  ${VISITOR}\"" && sleep 2 && wait_for "id/main_customize_pill" 8 && tap "id/main_customize_pill" && wait_for 'text="Customize this chat"' 10 && scroll_to_find 'Back to normal"' && tap 'Back to normal"' && sleep 2; then
+            adb shell input keyevent KEYCODE_BACK; sleep 2
+            go_to_chat_list || true
+            if wait_for "${VISITOR}\"" 10 && ! screen_has "⭐  ${VISITOR}" && ! app_prefs row_looks | grep -q 'name="row_'; then
+                pass "Back to normal puts the chat back the way it was"
+            else
+                fail "Back to normal left the chat customized"
+            fi
+        else
+            fail "could not put a customized chat back to normal"
+        fi
+    else
+        fail "the Customize pill did not open the Customize screen"
+        adb shell input keyevent KEYCODE_BACK
+    fi
+else
+    snap "customize-from-list"
+    fail "holding one chat did not show the Customize pill"
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+fi
+# whatever happened, leave the chat as it was for the checks after this one
+if app_prefs row_looks | grep -q 'name="row_'; then
+    adb shell am force-stop "$PKG"
+    adb shell run-as "$PKG" rm -f shared_prefs/row_looks.xml
+fi
+go_to_chat_list || true
+
 # Unread only: pills above the chat list show just the chats with unread texts
 if go_to_chat_list && wait_for 'text="All chats"' 15 && tap 'text="Unread only' && sleep 2 && wait_for 'text="All chats"' 8 && grep -E -q 'Unread only[^"]*, chosen"' "$OUT/current.xml"; then
     pass "the chat list can show unread chats only"

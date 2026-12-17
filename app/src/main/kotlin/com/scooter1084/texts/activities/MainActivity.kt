@@ -27,6 +27,12 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.provider.Telephony
 import android.text.TextUtils
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.content.res.AppCompatResources
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.adjustAlpha
@@ -162,6 +168,8 @@ class MainActivity : SimpleActivity() {
         }
 
         updateTextColors(binding.mainCoordinator)
+        // that painted every chat's words in the usual color: chats with their own color get theirs back
+        (binding.conversationsList.adapter as? ConversationsAdapter)?.repaintCustomRows()
         // the backup reminder and favourites may have changed while away (a backup, a setting)
         topCards.show(shownChats)
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
@@ -502,12 +510,49 @@ class MainActivity : SimpleActivity() {
             )
 
             binding.conversationsList.adapter = currAdapter
+            (currAdapter as ConversationsAdapter).onOneChatPicked = { showCustomizePill(it) }
             if (areSystemAnimationsEnabled) {
                 binding.conversationsList.scheduleLayoutAnimation()
             }
             attachChatSwipes()
         }
         return currAdapter as ConversationsAdapter
+    }
+
+    // ------------------------------------------------------------------ 🎨 Customize, for one chat picked by a long press
+
+    private var customizePill: TextView? = null
+
+    /** Shows the 🎨 Customize pill at the bottom while exactly one chat is picked, and hides it otherwise. */
+    private fun showCustomizePill(chat: Conversation?) {
+        val pill = customizePill ?: PillUi(this).bigPill(getString(R.string.row_look_pill), filled = true).also { made ->
+            made.id = R.id.main_customize_pill
+            made.elevation = CUSTOMIZE_PILL_ELEVATION_DP * resources.displayMetrics.density
+            binding.mainCoordinator.addView(
+                made,
+                CoordinatorLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                },
+            )
+            customizePill = made
+        }
+        if (chat == null) {
+            pill.beGone()
+            return
+        }
+        pill.setOnClickListener { getOrCreateConversationsAdapter().customize(chat) }
+        pill.beVisible()
+        pill.post {
+            val fab = binding.conversationsFab
+            if (fab.isShown && fab.height > 0) {
+                // level with the new-text button, which the favourites may have lifted
+                pill.y = fab.y + (fab.height - pill.height) / 2f
+            } else {
+                val navigation = ViewCompat.getRootWindowInsets(pill)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                val margin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+                pill.translationY = -(navigation + margin).toFloat()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ swipes on the chat list
@@ -909,3 +954,5 @@ private const val SEARCH_TEXTS = 1
 private const val SEARCH_NAMES = 2
 private const val SEARCH_STARRED = 3
 private const val SEARCH_PHOTOS = 4
+
+private const val CUSTOMIZE_PILL_ELEVATION_DP = 8f

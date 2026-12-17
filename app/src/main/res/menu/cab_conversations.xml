@@ -75,6 +75,11 @@
         android:title="@string/rename_conversation"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_customize"
+        android:showAsAction="never"
+        android:title="@string/row_look_menu"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_conversation_details"
         android:showAsAction="never"
         android:title="@string/conversation_details"

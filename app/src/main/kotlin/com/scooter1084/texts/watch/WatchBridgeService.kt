@@ -23,6 +23,7 @@ import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.updateLastConversationMessage
+import com.scooter1084.texts.helpers.RowLooks
 import com.scooter1084.texts.helpers.BuiltInVoice
 import com.scooter1084.texts.helpers.CardTexts
 import com.scooter1084.texts.helpers.ChatSends
@@ -109,10 +110,17 @@ class WatchBridgeService : WearableListenerService() {
             .take(MAX_CHATS)
 
         val chats = JSONArray()
+        // each chat's own color and emoji (🎨 Customize) show on the watch too
+        val rowLooks = RowLooks(this).all()
         list.forEach {
             val isLocked = it.threadId in locked
+            val look = rowLooks[it.threadId]
             chats.put(
                 JSONObject()
+                    .apply {
+                        look?.color?.let { color -> put("color", color) }
+                        look?.emoji?.let { emoji -> put("emoji", emoji) }
+                    }
                     .put("id", it.threadId)
                     .put("title", it.title)
                     .put("snippet", if (isLocked) getString(R.string.locked_chat) else it.snippet.take(MAX_SNIPPET))

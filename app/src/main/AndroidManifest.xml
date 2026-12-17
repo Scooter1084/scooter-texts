@@ -332,6 +332,13 @@
             android:parentActivityName=".activities.MainActivity" />
 
         <activity
+            android:name=".activities.ChatRowLookActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/row_look_title"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
             android:name=".activities.ChatLookActivity"
             android:configChanges="orientation"
             android:exported="false"

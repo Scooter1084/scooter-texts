@@ -33,6 +33,9 @@ data class Chat(
     val unread: Boolean,
     val locked: Boolean,
     val canReply: Boolean,
+    /** The chat's own color and emoji from 🎨 Customize on the phone, if it has them. */
+    val color: Int? = null,
+    val emoji: String = "",
 )
 
 /** One text in a chat. [media]: "photo", "video", "voice", "file" or "" (just words). */
@@ -159,6 +162,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         unread = it.optBoolean("unread"),
                         locked = it.optBoolean("locked"),
                         canReply = it.optBoolean("canReply", true),
+                        color = if (it.has("color")) it.optInt("color") else null,
+                        emoji = it.optString("emoji"),
                     )
                 }
                 val list = json.optJSONArray("phrases")

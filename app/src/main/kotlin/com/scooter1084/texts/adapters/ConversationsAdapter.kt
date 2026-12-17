@@ -12,11 +12,14 @@ import org.fossify.commons.helpers.KEY_PHONE
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.R
+import com.scooter1084.texts.activities.ChatRowLookActivity
 import com.scooter1084.texts.activities.SimpleActivity
 import com.scooter1084.texts.dialogs.RenameConversationDialog
 import org.fossify.commons.extensions.toast
 import com.scooter1084.texts.extensions.chatFlags
 import com.scooter1084.texts.helpers.QuietChats
+import com.scooter1084.texts.helpers.THREAD_ID
+import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.deleteConversation
 import com.scooter1084.texts.extensions.dialNumber
@@ -40,9 +43,13 @@ class ConversationsAdapter(
     /** True while chats are being selected with a long press: swipes are switched off then. */
     val isSelecting get() = actModeCallback.isSelectable
 
+    /** Told which one chat is picked with a long press (null for none or several): the 🎨 Customize pill is for it. */
+    var onOneChatPicked: ((Conversation?) -> Unit)? = null
+
     override fun prepareActionMode(menu: Menu) {
         val selectedItems = getSelectedItems()
         val isSingleSelection = isOneItemSelected()
+        onOneChatPicked?.invoke(if (isSingleSelection) selectedItems.firstOrNull() else null)
         val selectedConversation = selectedItems.firstOrNull() ?: return
         val isGroupConversation = selectedConversation.isGroupConversation
         val archiveAvailable = activity.config.isArchiveAvailable
@@ -59,6 +66,7 @@ class ConversationsAdapter(
             findItem(R.id.cab_rename_conversation).isVisible =
                 isSingleSelection && isGroupConversation
             findItem(R.id.cab_conversation_details).isVisible = isSingleSelection
+            findItem(R.id.cab_customize).isVisible = isSingleSelection
             findItem(R.id.cab_mark_as_read).isVisible = selectedItems.any { !it.read }
             findItem(R.id.cab_mark_as_unread).isVisible = selectedItems.any { it.read }
             findItem(R.id.cab_archive).isVisible = archiveAvailable
@@ -86,6 +94,7 @@ class ConversationsAdapter(
             R.id.cab_conversation_details ->
                 activity.launchConversationDetails(selectedItems.first().threadId)
 
+            R.id.cab_customize -> customize(selectedItems.first())
             R.id.cab_mark_as_read -> markAsRead()
             R.id.cab_mark_as_unread -> markAsUnread()
             R.id.cab_mark_spam -> moveToSpam()
@@ -106,6 +115,21 @@ class ConversationsAdapter(
             R.id.cab_unpin_conversation -> pinConversation(false)
             R.id.cab_select_all -> selectAll()
         }
+    }
+
+    override fun onActionModeDestroyed() {
+        super.onActionModeDestroyed()
+        onOneChatPicked?.invoke(null)
+    }
+
+    /** Opens 🎨 Customize for one chat: its color, a picture behind it, an emoji by its name. */
+    fun customize(conversation: Conversation) {
+        activity.startActivity(
+            Intent(activity, ChatRowLookActivity::class.java)
+                .putExtra(THREAD_ID, conversation.threadId)
+                .putExtra(THREAD_TITLE, conversation.title)
+        )
+        finishActMode()
     }
 
     private fun askConfirmBlock() {

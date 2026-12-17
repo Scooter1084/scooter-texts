@@ -1244,6 +1244,7 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
 
 fun Context.deleteConversation(threadId: Long) {
     chatLooks.forgetThread(threadId)
+    com.scooter1084.texts.helpers.RowLooks(applicationContext).forgetThread(threadId)
     stars.forgetThread(threadId)
     chatFlags.forgetThread(threadId)
     NotificationLooks(applicationContext).forgetThread(threadId)

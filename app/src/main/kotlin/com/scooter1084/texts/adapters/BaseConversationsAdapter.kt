@@ -2,6 +2,7 @@ package com.scooter1084.texts.adapters
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -37,6 +38,10 @@ import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.getAllDrafts
 import com.scooter1084.texts.helpers.LastWriters
 import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.RowColors
+import com.scooter1084.texts.helpers.RowLook
+import com.scooter1084.texts.helpers.RowLooks
+import com.scooter1084.texts.helpers.RowPictureDrawable
 import com.scooter1084.texts.models.Conversation
 
 @Suppress("LeakingThis")
@@ -64,6 +69,10 @@ abstract class BaseConversationsAdapter(
     private var pinnedThreads: Set<String>? = null
     private val mutedThreads = HashMap<Long, Boolean>()
     private val chatPhotos = HashMap<Long, String?>()
+    // each chat's own look (🎨 Customize): read once, again when one is changed
+    private val rowLookStore by lazy { RowLooks(activity) }
+    private var rowLooks: Map<Long, RowLook>? = null
+    private var shownRowLooks = RowLooks.version
 
     init {
         setupDragListener(true)
@@ -127,6 +136,11 @@ abstract class BaseConversationsAdapter(
     fun updateDrafts() {
         // coming back to the list: locks, mutes, pins and chat pictures may have changed
         forgetRowFacts()
+        // a chat was just customized: show its new look straight away
+        if (shownRowLooks != RowLooks.version) {
+            shownRowLooks = RowLooks.version
+            notifyDataSetChanged()
+        }
         ensureBackgroundThread {
             val newDrafts = HashMap<Long, String>()
             fetchDrafts(newDrafts)
@@ -187,7 +201,25 @@ abstract class BaseConversationsAdapter(
         pinnedThreads = null
         mutedThreads.clear()
         chatPhotos.clear()
+        rowLooks = null
     }
+
+    /**
+     * Coming back to the list, the screen paints every row's words in the usual text color: put the colors of
+     * chats with a color or picture of their own back straight away.
+     */
+    fun repaintCustomRows() {
+        for (i in 0 until recyclerView.childCount) {
+            val row = recyclerView.getChildAt(i)
+            val position = recyclerView.getChildAdapterPosition(row)
+            val conversation = currentList.getOrNull(position) ?: continue
+            val look = rowLookFor(conversation.threadId)
+            if (look.color != null || look.picture != null) setupView(row, conversation, position)
+        }
+    }
+
+    private fun rowLookFor(threadId: Long): RowLook =
+        (rowLooks ?: rowLookStore.all().also { rowLooks = it })[threadId] ?: NO_LOOK
 
     private fun isLocked(threadId: Long) =
         threadId in (lockedThreads ?: activity.chatFlags.lockedThreads.also { lockedThreads = it })
@@ -209,19 +241,40 @@ abstract class BaseConversationsAdapter(
 
     private fun setupView(view: View, conversation: Conversation, position: Int) {
         ItemConversationBinding.bind(view).apply {
-            root.background = cardBackground(washFor(conversation.threadId, position), !conversation.read)
+            // a chat's own look (🎨 Customize): its color, or a picture behind the words (never on a locked chat)
+            val look = rowLookFor(conversation.threadId)
+            val picture: Bitmap? = if (look.picture == null || isLocked(conversation.threadId)) null else rowLookStore.bitmap(look)
+            val ownColor = look.color
+            val fill = ownColor?.let { RowColors.fill(backgroundColor, it, !conversation.read) }
+            val wordsColor = when {
+                picture != null -> Color.WHITE
+                fill != null -> RowColors.words(fill, textColor)
+                else -> textColor
+            }
+            val nameColor = when {
+                picture != null -> Color.WHITE
+                fill != null && ownColor != null -> RowColors.name(fill, ownColor)
+                else -> textColor
+            }
+            root.background = when {
+                picture != null -> pictureBackground(picture, !conversation.read)
+                fill != null -> colorBackground(fill, nameColor, wordsColor, !conversation.read)
+                else -> cardBackground(washFor(conversation.threadId, position), !conversation.read)
+            }
             val smsDraft = drafts[conversation.threadId]
             draftIndicator.beVisibleIf(!smsDraft.isNullOrEmpty())
-            draftIndicator.setTextColor(properPrimaryColor)
+            draftIndicator.setTextColor(if (picture != null || fill != null) nameColor else properPrimaryColor)
 
             pinIndicator.beVisibleIf(isPinned(conversation.threadId))
-            pinIndicator.applyColorFilter(textColor)
+            pinIndicator.applyColorFilter(wordsColor)
 
             conversationFrame.isSelected = selectedKeys.contains(conversation.hashCode())
 
             conversationAddress.apply {
                 // a muted chat gets a small bell mark, so it's clear why it stays quiet
-                text = if (isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title
+                // the chat's emoji tag goes first, so a long name can't push it out of sight
+                text = (look.emoji?.let { "$it  " } ?: "") +
+                    (if (isMuted(conversation.threadId)) "\uD83D\uDD15 ${conversation.title}" else conversation.title)
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize * 1.2f)
             }
 
@@ -260,8 +313,13 @@ abstract class BaseConversationsAdapter(
             conversationBodyShort.setTypeface(customTypeface, style)
             conversationDate.setTypeface(customTypeface, style)
 
-            arrayListOf(conversationAddress, conversationBodyShort, conversationDate).forEach {
-                it.setTextColor(textColor)
+            conversationAddress.setTextColor(nameColor)
+            conversationBodyShort.setTextColor(wordsColor)
+            conversationDate.setTextColor(wordsColor)
+            // on a picture, a soft shadow keeps the words clear (rows are reused, so always set it)
+            val shadow = if (picture != null) PICTURE_SHADOW_DP * resources.displayMetrics.density else 0f
+            arrayListOf(conversationAddress, conversationBodyShort, conversationDate, draftIndicator).forEach {
+                it.setShadowLayer(shadow, 0f, if (picture != null) 1f else 0f, if (picture != null) Color.BLACK else Color.TRANSPARENT)
             }
 
             setupBadgeCount(unreadCountBadge, isUnread, conversation.unreadCount)
@@ -330,6 +388,43 @@ abstract class BaseConversationsAdapter(
         return RippleDrawable(ripple, states, card(Color.BLACK))
     }
 
+    /**
+     * A chat with a color of its own: its card in that color. New texts give it an outline in the name's color;
+     * picked with a long press, a thicker outline in the words' color.
+     */
+    private fun colorBackground(fill: Int, nameColor: Int, wordsColor: Int, isUnread: Boolean): RippleDrawable {
+        val density = resources.displayMetrics.density
+        fun card(strokeColor: Int?, strokeDp: Float) = GradientDrawable().apply {
+            cornerRadius = CARD_CORNER_DP * density
+            setColor(fill)
+            if (strokeColor != null) setStroke((strokeDp * density).toInt(), strokeColor)
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), card(wordsColor, SELECTED_STROKE_DP))
+            addState(intArrayOf(), card(if (isUnread) nameColor else null, UNREAD_STROKE_DP))
+        }
+        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(wordsColor, RIPPLE_ALPHA)), states, cardMask(density))
+    }
+
+    /** A chat with a picture of its own: the picture fills the card, darkened so the white words stay clear. */
+    private fun pictureBackground(picture: Bitmap, isUnread: Boolean): RippleDrawable {
+        val density = resources.displayMetrics.density
+        val corner = CARD_CORNER_DP * density
+        val states = StateListDrawable().apply {
+            addState(
+                intArrayOf(android.R.attr.state_selected),
+                RowPictureDrawable(picture, corner, PICTURE_DIM_SELECTED, SELECTED_STROKE_DP * density, properPrimaryColor),
+            )
+            addState(intArrayOf(), RowPictureDrawable(picture, corner, PICTURE_DIM, if (isUnread) UNREAD_STROKE_DP * density else 0f, properPrimaryColor))
+        }
+        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(Color.WHITE, RIPPLE_ALPHA)), states, cardMask(density))
+    }
+
+    private fun cardMask(density: Float) = GradientDrawable().apply {
+        cornerRadius = CARD_CORNER_DP * density
+        setColor(Color.BLACK)
+    }
+
     private fun setupBadgeCount(view: TextView, isUnread: Boolean, count: Int) {
         view.apply {
             beVisibleIf(isUnread)
@@ -375,6 +470,12 @@ abstract class BaseConversationsAdapter(
         private const val UNREAD_STROKE_DP = 2f
         private const val UNREAD_STROKE_ALPHA = 0xCC
         private const val RIPPLE_ALPHA = 0x40
+        private const val SELECTED_STROKE_DP = 4f
+        // how dark a row's picture gets under the words (out of 255), and a little more when picked
+        private const val PICTURE_DIM = 0x8C
+        private const val PICTURE_DIM_SELECTED = 0xB4
+        private const val PICTURE_SHADOW_DP = 2f
+        private val NO_LOOK = RowLook()
 
         // shades of Scooter orange: apricot, tangerine, peach, deep orange, honey
         private val CARD_WASHES = intArrayOf(

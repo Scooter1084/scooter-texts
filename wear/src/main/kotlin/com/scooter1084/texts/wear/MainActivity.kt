@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -479,18 +480,27 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
         }
         if (!showedStatus && model.chats.isEmpty()) item { Note(stringResource(R.string.no_chats)) }
         items(model.chats, key = { it.id }) { chat ->
+            val ownColor = chat.color
             Chip(
                 onClick = { onOpen(chat) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ChipDefaults.secondaryChipColors(),
+                // a chat with its own color on the phone glows in that color here, fading out to the right
+                colors = if (ownColor == null) {
+                    ChipDefaults.secondaryChipColors()
+                } else {
+                    ChipDefaults.gradientBackgroundChipColors(
+                        startBackgroundColor = Color(ownColor).copy(alpha = OWN_COLOR_ALPHA).compositeOver(MaterialTheme.colors.surface),
+                        endBackgroundColor = MaterialTheme.colors.surface,
+                    )
+                },
                 label = {
                     Text(
-                        // a dot in front makes unread chats easy to spot at a glance
-                        text = if (chat.unread) "● ${chat.title}" else chat.title,
+                        // a dot in front makes unread chats easy to spot at a glance; then the chat's emoji, if any
+                        text = (if (chat.unread) "● " else "") + (if (chat.emoji.isNotBlank()) "${chat.emoji} " else "") + chat.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
-                        color = if (chat.unread) Orange else Color.White,
+                        color = if (chat.unread && ownColor == null) Orange else Color.White,
                     )
                 },
                 secondaryLabel = {
@@ -505,6 +515,9 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
         }
     }
 }
+
+/** How strongly a chat's own color shows behind its name (white words stay easy to read). */
+private const val OWN_COLOR_ALPHA = 0.5f
 
 // ------------------------------------------------------------------ one chat
 
