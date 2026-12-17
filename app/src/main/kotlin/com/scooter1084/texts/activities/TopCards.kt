@@ -26,6 +26,7 @@ import com.scooter1084.texts.helpers.AutoBackup
 import com.scooter1084.texts.helpers.GroupNames
 import com.scooter1084.texts.helpers.MissedTexts
 import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.RowLooks
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.models.Conversation
@@ -50,6 +51,11 @@ class TopCards(
     var unreadOnly = activity.config.chatListUnreadOnly
         private set
     var onFilterChanged: (() -> Unit)? = null
+
+    /** An emoji tag picked above the chats (🎨 Customize): the list shows just the chats with it. Null: all. */
+    var emojiFilter: String? = null
+        private set
+    private val rowLooks by lazy { RowLooks(activity) }
     private var bottomInset = 0
 
     /** Room at the end of the chat list, so the last chat never hides behind the favourites. */
@@ -93,6 +99,7 @@ class TopCards(
         missedTextsWarning()
         backupReminder()
         unreadPills(chats)
+        emojiPills(chats)
         top.beVisibleIf(top.childCount > 0)
 
         bottom.removeAllViews()
@@ -131,6 +138,25 @@ class TopCards(
             if (on == unreadOnly) return@choices
             unreadOnly = on
             activity.config.chatListUnreadOnly = on
+            show(lastChats)
+            onFilterChanged?.invoke()
+            list.scrollToPosition(0)
+        }
+    }
+
+    /** A pill for each emoji tag the chats have: tap one to see just those chats, tap it again for all. */
+    private fun emojiPills(chats: List<Conversation>) {
+        val looks = rowLooks.all()
+        val emojis = chats.mapNotNull { looks[it.threadId]?.emoji }.distinct()
+        if (emojiFilter != null && emojiFilter !in emojis) {
+            // no chat has that emoji any more: back to all chats
+            emojiFilter = null
+            top.post { onFilterChanged?.invoke() }
+        }
+        if (emojis.isEmpty()) return
+        ui.choices(top, emojis, emojis.indexOf(emojiFilter)) { index ->
+            val picked = emojis[index]
+            emojiFilter = if (picked == emojiFilter) null else picked
             show(lastChats)
             onFilterChanged?.invoke()
             list.scrollToPosition(0)

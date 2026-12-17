@@ -2,6 +2,8 @@ package com.scooter1084.texts.wear
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +38,16 @@ data class Chat(
     /** The chat's own color and emoji from 🎨 Customize on the phone, if it has them. */
     val color: Int? = null,
     val emoji: String = "",
+    /** A small copy of the chat's row picture, shown behind its name. */
+    val picture: Bitmap? = null,
 )
+
+/** A chat row's picture sent from the phone (Base64 JPEG), or null. */
+private fun rowPicture(text: String): Bitmap? = try {
+    if (text.isBlank()) null else Base64.decode(text, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+} catch (_: Exception) {
+    null
+}
 
 /** One text in a chat. [media]: "photo", "video", "voice", "file" or "" (just words). */
 data class Msg(
@@ -164,6 +175,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         canReply = it.optBoolean("canReply", true),
                         color = if (it.has("color")) it.optInt("color") else null,
                         emoji = it.optString("emoji"),
+                        picture = rowPicture(it.optString("picture")),
                     )
                 }
                 val list = json.optJSONArray("phrases")

@@ -30,6 +30,19 @@ class RowColorsTest {
     }
 
     @Test
+    fun aFadeOfTwoColorsStaysReadableOnBothEnds() {
+        for (background in backgrounds) for (first in RowColors.CHOICES) for (second in RowColors.CHOICES) {
+            val fills = listOf(RowColors.fill(background, first, false), RowColors.fill(background, second, false))
+            for (usual in usualTexts) {
+                val words = RowColors.words(fills, usual)
+                for (fill in fills) assertTrue("words ${hex(words)} on ${hex(fill)}", RowColors.contrast(words, fill) >= 4.5)
+            }
+            val name = RowColors.name(fills, first)
+            for (fill in fills) assertTrue("name ${hex(name)} on ${hex(fill)}", RowColors.contrast(name, fill) >= 3.0)
+        }
+    }
+
+    @Test
     fun theUsualTextColorStaysWhenItReadsWell() {
         val fill = RowColors.fill(0xFFFFFFFF.toInt(), 0xFF29B6F6.toInt(), unread = false)
         assertEquals(0xFF000000.toInt(), RowColors.words(fill, 0xFF000000.toInt()))

@@ -88,6 +88,7 @@ import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Events
 import com.scooter1084.texts.models.Message
 import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.helpers.RowLooks
 import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.models.SearchResult
@@ -170,6 +171,11 @@ class MainActivity : SimpleActivity() {
         updateTextColors(binding.mainCoordinator)
         // that painted every chat's words in the usual color: chats with their own color get theirs back
         (binding.conversationsList.adapter as? ConversationsAdapter)?.repaintCustomRows()
+        // a chat's emoji may have changed in Customize: an emoji pill's list follows
+        if (topCards.emojiFilter != null && filteredAtLooks != RowLooks.version) {
+            filteredAtLooks = RowLooks.version
+            setupConversations(allChats)
+        }
         // the backup reminder and favourites may have changed while away (a backup, a setting)
         topCards.show(shownChats)
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
@@ -522,6 +528,7 @@ class MainActivity : SimpleActivity() {
     // ------------------------------------------------------------------ 🎨 Customize, for one chat picked by a long press
 
     private var customizePill: TextView? = null
+    private var filteredAtLooks = RowLooks.version
 
     /** Shows the 🎨 Customize pill at the bottom while exactly one chat is picked, and hides it otherwise. */
     private fun showCustomizePill(chat: Conversation?) {
@@ -667,9 +674,17 @@ class MainActivity : SimpleActivity() {
         topCards.show(sortedConversations)
         // a text that just went to Spam shows in the menu's count straight away (once the menu is there)
         if (binding.mainMenu.requireToolbar().menu.findItem(R.id.spam_folder) != null) refreshMenuItems()
-        // "Unread only" keeps just the chats with unread texts (the favourites still show everyone)
-        val listed = if (topCards.unreadOnly) ArrayList(sortedConversations.filter { !it.read }) else sortedConversations
-        if (topCards.unreadOnly && !(cached && config.appRunCount == 1)) showOrHidePlaceholder(listed.isEmpty())
+        // "Unread only" keeps just the chats with unread texts (the favourites still show everyone), and an
+        // emoji pill just the chats with that emoji tag
+        val emoji = topCards.emojiFilter
+        val tags = if (emoji == null) null else RowLooks(this).all()
+        val filtering = topCards.unreadOnly || tags != null
+        val listed = if (filtering) {
+            ArrayList(sortedConversations.filter { (!topCards.unreadOnly || !it.read) && (tags == null || tags[it.threadId]?.emoji == emoji) })
+        } else {
+            sortedConversations
+        }
+        if (filtering && !(cached && config.appRunCount == 1)) showOrHidePlaceholder(listed.isEmpty())
 
         try {
             getOrCreateConversationsAdapter().apply {

@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -481,17 +482,19 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
         if (!showedStatus && model.chats.isEmpty()) item { Note(stringResource(R.string.no_chats)) }
         items(model.chats, key = { it.id }) { chat ->
             val ownColor = chat.color
+            val ownPicture = remember(chat.picture) { chat.picture?.asImageBitmap() }
             Chip(
                 onClick = { onOpen(chat) },
                 modifier = Modifier.fillMaxWidth(),
-                // a chat with its own color on the phone glows in that color here, fading out to the right
-                colors = if (ownColor == null) {
-                    ChipDefaults.secondaryChipColors()
-                } else {
-                    ChipDefaults.gradientBackgroundChipColors(
+                // a chat with its own picture on the phone shows it here too (shaded so the words read well);
+                // one with its own color glows in that color, fading out to the right
+                colors = when {
+                    ownPicture != null -> ChipDefaults.imageBackgroundChipColors(backgroundImagePainter = BitmapPainter(ownPicture))
+                    ownColor != null -> ChipDefaults.gradientBackgroundChipColors(
                         startBackgroundColor = Color(ownColor).copy(alpha = OWN_COLOR_ALPHA).compositeOver(MaterialTheme.colors.surface),
                         endBackgroundColor = MaterialTheme.colors.surface,
                     )
+                    else -> ChipDefaults.secondaryChipColors()
                 },
                 label = {
                     Text(
@@ -500,7 +503,7 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal,
-                        color = if (chat.unread && ownColor == null) Orange else Color.White,
+                        color = if (chat.unread && ownColor == null && ownPicture == null) Orange else Color.White,
                     )
                 },
                 secondaryLabel = {

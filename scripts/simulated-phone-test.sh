@@ -2158,7 +2158,8 @@ fi
 # Scrolls a screen down a bit at a time until something shows (off-screen views are left out of the dump).
 scroll_to_find() {
     local i
-    for i in 1 2 3 4 5; do
+    # the Customize screen is long: up to 12 screens' worth
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
         wait_for "$1" 2 && return 0
         adb shell input swipe 540 1800 540 700 300
         sleep 1
@@ -2190,6 +2191,16 @@ if go_to_chat_list && wait_for "${VISITOR}\"" 15 && long_press "${VISITOR}\"" &&
         go_to_chat_list || true
         if wait_for "⭐  ${VISITOR}\"" 10; then pass "the emoji tag shows by the chat's name in the list"; else fail "the chat list did not show the emoji tag"; fi
         snap "customized-row"
+        # a ⭐ pill above the chats shows just the ⭐ chats; tapped again, all of them
+        if wait_for 'text="⭐"' 8 && tap 'text="⭐"' && sleep 2 && wait_for 'content-desc="⭐, chosen"' 8 \
+            && [ "$(grep -o "$PKG:id/conversation_address" "$OUT/current.xml" | wc -l | tr -d ' ')" = "1" ] && screen_has "⭐  ${VISITOR}\""; then
+            pass "an emoji pill shows just the chats with that emoji"
+        else
+            fail "the emoji pill did not show just the chats with that emoji"
+        fi
+        snap "emoji-filter"
+        if screen_has 'content-desc="⭐, chosen"'; then tap 'text="⭐"' || true; sleep 2; fi
+        wait_for "⭐  ${VISITOR}\"" 8 || true
         # Back to normal takes it all off
         if long_press "⭐  ${VISITOR}\"" && sleep 2 && wait_for "id/main_customize_pill" 8 && tap "id/main_customize_pill" && wait_for 'text="Customize this chat"' 10 && scroll_to_find 'Back to normal"' && tap 'Back to normal"' && sleep 2; then
             adb shell input keyevent KEYCODE_BACK; sleep 2

@@ -111,7 +111,9 @@ class WatchBridgeService : WearableListenerService() {
 
         val chats = JSONArray()
         // each chat's own color and emoji (🎨 Customize) show on the watch too
-        val rowLooks = RowLooks(this).all()
+        val rowLookStore = RowLooks(this)
+        val rowLooks = rowLookStore.all()
+        var pictureText = 0
         list.forEach {
             val isLocked = it.threadId in locked
             val look = rowLooks[it.threadId]
@@ -120,6 +122,13 @@ class WatchBridgeService : WearableListenerService() {
                     .apply {
                         look?.color?.let { color -> put("color", color) }
                         look?.emoji?.let { emoji -> put("emoji", emoji) }
+                        // a tiny copy of the chat's row picture: never for a locked chat, and only a few per answer
+                        if (look?.picture != null && !isLocked && pictureText < MAX_WATCH_PICTURE_TEXT) {
+                            rowLookStore.watchPicture(look)?.let { picture ->
+                                pictureText += picture.length
+                                put("picture", picture)
+                            }
+                        }
                     }
                     .put("id", it.threadId)
                     .put("title", it.title)
@@ -345,6 +354,8 @@ class WatchBridgeService : WearableListenerService() {
         private val handled = LinkedHashMap<String, String>()
         private const val MAX_MESSAGES = 30
         private const val MAX_SNIPPET = 120
+        // row pictures sent with the chat list, at most this much text in all (a handful of small pictures)
+        private const val MAX_WATCH_PICTURE_TEXT = 40_000
         private const val MAX_CONTACTS = 40
         /** Longer words than this are read by the watch's own voice (the phone would take too long to make them). */
         private const val MAX_SAY = 800
