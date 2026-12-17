@@ -239,13 +239,15 @@ class ChatRowLookActivity : PillScreenActivity() {
         ui.row(more, getString(R.string.row_look_sound)) { personSheets.pickSound { build() } }
         ui.row(more, getString(R.string.row_look_round_picture_row), getString(R.string.row_look_round_picture_detail)) { openChatLook() }
 
-        ui.button(holder, getString(R.string.row_look_copy)) { copyLook() }
-        if (!look.isEmpty()) ui.button(holder, getString(R.string.row_look_back_to_normal)) { save { RowLook() } }
+        if (!look.isEmpty()) {
+            ui.button(holder, getString(R.string.row_look_copy)) { copyLook() }
+            ui.button(holder, getString(R.string.row_look_back_to_normal)) { save { RowLook() } }
+        }
     }
 
     /** Saves a change to this chat's look and shows it. */
     private fun save(change: (RowLook) -> RowLook) {
-        looks.set(threadId, change(looks.get(threadId)))
+        looks.update(threadId, change)
         build()
     }
 
@@ -260,7 +262,10 @@ class ChatRowLookActivity : PillScreenActivity() {
         ensureBackgroundThread {
             // saved even if this screen closes meanwhile, so the picture is never left unused
             val withPicture = looks.savePicture(chat, uri, looks.get(chat))
-            if (withPicture != null) looks.set(chat, withPicture)
+            // only the new picture goes in: anything else changed meanwhile stays
+            if (withPicture != null) {
+                looks.update(chat) { it.copy(picture = withPicture.picture, source = withPicture.source, focus = withPicture.focus) }
+            }
             runOnUiThread {
                 if (withPicture == null) toast(R.string.row_look_photo_failed)
                 if (!isDestroyed && !isFinishing) build()
@@ -273,7 +278,17 @@ class ChatRowLookActivity : PillScreenActivity() {
         val chat = threadId
         ensureBackgroundThread {
             val moved = looks.moveStrip(chat, looks.get(chat), focus)
-            if (moved != null) looks.set(chat, moved)
+            if (moved != null) {
+                looks.update(chat) { now ->
+                    if (now.source != null && now.source == moved.source) {
+                        now.copy(picture = moved.picture, focus = moved.focus)
+                    } else {
+                        // the photo was changed or taken off meanwhile: this strip is not wanted
+                        looks.discard(moved.picture)
+                        null
+                    }
+                }
+            }
             runOnUiThread { if (!isDestroyed && !isFinishing) build() }
         }
     }
@@ -295,6 +310,16 @@ class ChatRowLookActivity : PillScreenActivity() {
 
     /** Gives other chats this same look, picked from a list (their old looks are replaced). */
     private fun copyLook() {
+        // a locked chat's picture only leaves it after unlocking, as opening the chat would need
+        if (chatFlags.isLocked(threadId) && !ChatLock.wasJustUnlocked(threadId)) {
+            ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+                if (unlocked) {
+                    ChatLock.markUnlocked(threadId)
+                    copyLook()
+                }
+            }
+            return
+        }
         ensureBackgroundThread {
             val hidden = chatFlags.hiddenThreads
             val chats = try {
@@ -355,6 +380,8 @@ class ChatRowLookActivity : PillScreenActivity() {
         RenameConversationDialog(this, chat) { title ->
             ensureBackgroundThread {
                 val renamed = renameConversation(chat, newTitle = title)
+                refreshConversations()
+                WatchLink.unreadChanged(applicationContext)
                 runOnUiThread {
                     conversation = renamed
                     chatTitle = renamed.title
@@ -446,6 +473,6 @@ class ChatRowLookActivity : PillScreenActivity() {
         private val FOCUSES = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
 
         /** Lighter, medium (the usual), darker: how dark the picture gets, out of 255. */
-        private val DIMS = listOf(0x70, RowLooks.DEFAULT_DIM, 0xB0)
+        private val DIMS = listOf(0x80, RowLooks.DEFAULT_DIM, 0xB0)
     }
 }

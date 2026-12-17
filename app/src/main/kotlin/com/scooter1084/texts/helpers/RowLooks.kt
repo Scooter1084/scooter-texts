@@ -135,6 +135,22 @@ class RowLooks(context: Context) {
         changes.incrementAndGet()
     }
 
+    /**
+     * Changes the chat's look from what it is now, in one step, so a slow photo finishing doesn't undo a change made
+     * meanwhile. [change] gives null to leave it as it is.
+     */
+    @Synchronized
+    fun update(threadId: Long, change: (RowLook) -> RowLook?) {
+        change(get(threadId))?.let { set(threadId, it) }
+    }
+
+    /** Deletes a picture that was made but is not used after all. */
+    fun discard(name: String?) {
+        if (name == null) return
+        bitmaps.remove(name)
+        File(folder, name).delete()
+    }
+
     /** A deleted chat leaves no look behind (a new chat could get its number later). */
     fun forgetThread(threadId: Long) = set(threadId, RowLook())
 

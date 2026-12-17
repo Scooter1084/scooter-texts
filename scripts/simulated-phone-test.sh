@@ -2161,7 +2161,8 @@ scroll_to_find() {
     # the Customize screen is long: up to 12 screens' worth
     for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
         wait_for "$1" 2 && return 0
-        adb shell input swipe 540 1800 540 700 300
+        # a slow drag, so nothing is flung past between two looks
+        adb shell input swipe 540 1700 540 900 1000
         sleep 1
     done
     wait_for "$1" 3

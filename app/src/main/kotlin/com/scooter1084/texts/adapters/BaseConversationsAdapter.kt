@@ -402,8 +402,8 @@ abstract class BaseConversationsAdapter(
         private const val UNREAD_STROKE_ALPHA = 0xCC
         private const val RIPPLE_ALPHA = 0x40
         private const val READ_ALPHA = 0.7f
-        // a read chat's text on a row with its own colors stays a little stronger, to read well on them
-        private const val OWN_COLORS_READ_ALPHA = 0.85f
+        // a read chat's text on a row with its own colors stays at full strength, to read well on them
+        private const val OWN_COLORS_READ_ALPHA = 1f
         private val NO_LOOK = RowLook()
 
         // shades of Scooter orange: apricot, tangerine, peach, deep orange, honey
