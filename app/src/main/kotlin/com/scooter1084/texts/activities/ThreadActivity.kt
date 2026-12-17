@@ -600,6 +600,8 @@ open class ThreadActivity : SimpleActivity() {
         // the app paints the whole window in its background colour on resume; around the pop-up card it stays see-through
         if (isPopup) window.decorView.setBackgroundColor(Color.TRANSPARENT)
         applyChatLook()
+        // back from Chat look: a text size picked there shows or hides "Normal text size" in the menu
+        refreshMenuItems()
         ensureUnlocked()
         applyPrivateTyping()
 
