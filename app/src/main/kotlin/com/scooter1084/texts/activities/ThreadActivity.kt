@@ -222,6 +222,9 @@ import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URI
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URIS
 import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.THREAD_NUMBER
+import com.scooter1084.texts.helpers.KEEP_ADDING_PEOPLE
+import com.scooter1084.texts.helpers.PillUi
+import com.scooter1084.texts.extensions.getSuggestedContacts
 import com.scooter1084.texts.helpers.THREAD_TEXT
 import com.scooter1084.texts.helpers.THREAD_TITLE
 import com.scooter1084.texts.helpers.generateRandomId
@@ -561,6 +564,7 @@ open class ThreadActivity : SimpleActivity() {
         }
 
         threadId = intent.getLongExtra(THREAD_ID, 0L)
+        openAddPeopleWhenReady = savedInstanceState == null && intent.getBooleanExtra(KEEP_ADDING_PEOPLE, false)
         if (chatFlags.isLocked(threadId)) {
             // a locked chat stays out of screenshots and the recent-apps preview
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -663,7 +667,16 @@ open class ThreadActivity : SimpleActivity() {
                     // Opened with the same words already in the box (e.g. Household's note, smsto: with sms_body,
                     // for the draft Household saved): keep them once.
                     val boxText = binding.messageHolder.threadTypeMessage.value
-                    if (TextLinkRules.shouldPutDraftInBox(boxText, smsDraft)) {
+                    // words typed before someone was added came along: this chat's own draft goes first, both kept
+                    val carried = boxText.isNotEmpty() && intent.getBooleanExtra(KEEP_ADDING_PEOPLE, false) &&
+                        intent.getStringExtra(THREAD_TEXT) == boxText
+                    if (carried) {
+                        if (!boxText.contains(smsDraft)) {
+                            val both = "$smsDraft $boxText"
+                            binding.messageHolder.threadTypeMessage.setText(both)
+                            binding.messageHolder.threadTypeMessage.setSelection(both.length)
+                        }
+                    } else if (TextLinkRules.shouldPutDraftInBox(boxText, smsDraft)) {
                         binding.messageHolder.threadTypeMessage.setText(smsDraft)
                         binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
                     }
@@ -998,7 +1011,9 @@ open class ThreadActivity : SimpleActivity() {
             setupAdapter()
 
             runOnUiThread {
-                if (messages.isEmpty() && !isSpecialNumber()) {
+                // (not while people are being added: the add-people box keeps the typing)
+                val addingPeople = binding.threadAddContacts.isVisible() || intent.getBooleanExtra(KEEP_ADDING_PEOPLE, false)
+                if (messages.isEmpty() && !isSpecialNumber() && !addingPeople) {
                     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
                     binding.messageHolder.threadTypeMessage.requestFocus()
                 }
@@ -1196,6 +1211,12 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private var contactsForAddLoaded = false
+    /** Opened while putting a group text together: the "add people" box opens as soon as the chat is drawn. */
+    private var openAddPeopleWhenReady = false
+    /** Going to another chat after someone was added or taken off: more changes wait until it's there. */
+    private var switchingChat = false
+    /** People texted lately, offered as one-tap pills in the "add people" box (looked up once). */
+    private var suggestedPeople: List<SimpleContact>? = null
 
     private fun setupAdapter() {
         val latestThreadItems = getThreadItems()
@@ -1227,6 +1248,12 @@ open class ThreadActivity : SimpleActivity() {
             markShownTextsRead()
         }
 
+        if (openAddPeopleWhenReady) {
+            openAddPeopleWhenReady = false
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && !binding.threadAddContacts.isVisible()) managePeople()
+            }
+        }
         // the people list for "add someone" is loaded once per chat, not on every refresh
         if (contactsForAddLoaded) return
         contactsForAddLoaded = true
@@ -2233,7 +2260,118 @@ open class ThreadActivity : SimpleActivity() {
             binding.threadAddContacts.beVisible()
             binding.addContactOrNumber.requestFocus()
             showKeyboard(binding.addContactOrNumber)
+            showSuggestedPeople()
         }
+    }
+
+    /** One-tap pills under the "add people" box: people texted lately who aren't in this chat yet. */
+    private fun showSuggestedPeople() {
+        val known = suggestedPeople
+        if (known == null) {
+            ensureBackgroundThread {
+                val found = try {
+                    getSuggestedContacts(privateContacts.ifEmpty { getPrivateContacts() })
+                } catch (_: Exception) {
+                    ArrayList<SimpleContact>()
+                }
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    suggestedPeople = found
+                    showSuggestedPeople()
+                }
+            }
+            return
+        }
+        val inChat = participants.flatMap { contact -> contact.phoneNumbers.map { it.normalizedNumber } }.toSet()
+        val offered = known.filter { person ->
+            person.phoneNumbers.isNotEmpty() && person.phoneNumbers.none { it.normalizedNumber in inChat }
+        }.take(MOST_SUGGESTED_PEOPLE)
+        val row = binding.addPeopleSuggestions
+        row.removeAllViews()
+        binding.addPeopleSuggestionsScroll.beVisibleIf(offered.isNotEmpty())
+        val ui = PillUi(this)
+        val gap = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin)
+        offered.forEach { person ->
+            val pill = ui.pill(getString(R.string.add_suggested_person, person.name), selected = false, readAsChosen = false).apply {
+                contentDescription = getString(R.string.add_suggested_person_description, person.name)
+                setOnClickListener {
+                    val number = person.phoneNumbers.first()
+                    val id = number.normalizedNumber.hashCode()
+                    addSelectedContact(person.copy(rawId = id, contactId = id, phoneNumbers = arrayListOf(number)))
+                }
+            }
+            row.addView(pill, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
+        }
+    }
+
+    /**
+     * Someone was added to or taken off this chat: the chat with exactly those people comes up right away, with its
+     * texts, or blank when there's no chat with them yet (nothing is sent). The "add people" box stays open there, and
+     * what was typed goes along. A hidden chat asks for the fingerprint or screen lock first; without it, the change
+     * is undone.
+     */
+    private fun goToPeopleChat(before: ArrayList<SimpleContact>) {
+        val numbers = LinkedHashSet<String>()
+        participants.forEach { contact -> contact.phoneNumbers.forEach { numbers.add(it.normalizedNumber) } }
+        if (numbers.isEmpty()) return
+        switchingChat = true
+        ensureBackgroundThread {
+            val newThreadId = try {
+                getThreadId(numbers)
+            } catch (_: Exception) {
+                0L
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (newThreadId == 0L || newThreadId == threadId) {
+                    switchingChat = false
+                    return@runOnUiThread
+                }
+                // a hidden or locked chat asks for the fingerprint or screen lock before it shows
+                val guarded = chatFlags.isHidden(newThreadId) || chatFlags.isLocked(newThreadId)
+                if (guarded && !ChatLock.wasJustUnlocked(newThreadId)) {
+                    ChatLock.ask(this, getString(R.string.unlock_chat_title)) { unlocked ->
+                        if (unlocked) {
+                            ChatLock.markUnlocked(newThreadId)
+                            openPeopleChat(newThreadId, numbers)
+                        } else {
+                            switchingChat = false
+                            participants = before
+                            showSelectedContacts()
+                            showSuggestedPeople()
+                            updateMessageType()
+                        }
+                    }
+                } else {
+                    openPeopleChat(newThreadId, numbers)
+                }
+            }
+        }
+    }
+
+    private fun openPeopleChat(newThreadId: Long, numbers: Set<String>) {
+        if (isDestroyed || isFinishing) return
+        // what's typed goes along to that chat (so it doesn't stay behind as this chat's draft), and so do photos
+        // and files in the box: they're kept as that chat's draft, which it puts back in its box
+        val typed = binding.messageHolder.threadTypeMessage.value
+        binding.messageHolder.threadTypeMessage.setText("")
+        val files = getAttachmentSelections().map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) }
+        if (files.isNotEmpty()) {
+            getAttachmentsAdapter()?.clear()
+            val app = applicationContext
+            DraftFiles.later { DraftFiles.add(app, newThreadId, files) }
+        }
+        Intent(this, ThreadActivity::class.java).apply {
+            putExtra(THREAD_ID, newThreadId)
+            putExtra(THREAD_NUMBER, if (numbers.size == 1) numbers.first() else Gson().toJson(numbers))
+            if (typed.isNotEmpty()) putExtra(THREAD_TEXT, typed)
+            putExtra(KEEP_ADDING_PEOPLE, true)
+            addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            startActivity(this)
+        }
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     private fun showSelectedContacts() {
@@ -2255,8 +2393,10 @@ open class ThreadActivity : SimpleActivity() {
                 selectedContactName.setTextColor(properPrimaryColor.getContrastColor())
                 selectedContactRemove.applyColorFilter(properPrimaryColor.getContrastColor())
 
+                // anyone can be taken off, as long as someone is left
+                selectedContactRemove.beVisibleIf(participants.size > 1)
                 selectedContactRemove.setOnClickListener {
-                    if (contact.rawId != participants.first().rawId) {
+                    if (participants.size > 1) {
                         removeSelectedContact(contact.rawId)
                     }
                 }
@@ -2267,14 +2407,18 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun addSelectedContact(contact: SimpleContact) {
+        if (switchingChat) return
         binding.addContactOrNumber.setText("")
         if (participants.map { it.rawId }.contains(contact.rawId)) {
             return
         }
 
+        val before = ArrayList(participants)
         participants.add(contact)
         showSelectedContacts()
+        showSuggestedPeople()
         updateMessageType()
+        goToPeopleChat(before)
     }
 
     private fun markAsUnread() {
@@ -3613,10 +3757,14 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun removeSelectedContact(id: Int) {
+        if (switchingChat) return
+        val before = ArrayList(participants)
         participants =
             participants.filter { it.rawId != id }.toMutableList() as ArrayList<SimpleContact>
         showSelectedContacts()
+        showSuggestedPeople()
         updateMessageType()
+        goToPeopleChat(before)
     }
 
     private fun getPhoneNumbersFromIntent(): ArrayList<String> {
@@ -4070,6 +4218,8 @@ open class ThreadActivity : SimpleActivity() {
     companion object {
         /** A group chat's names at the top: up to two lines at this size. */
         private const val GROUP_TITLE_SP = 18f
+        /** At most this many one-tap people under the "add people" box. */
+        private const val MOST_SUGGESTED_PEOPLE = 10
         private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         // marking drawn texts read, and marking a chat unread: one at a time, in the order asked
         private val MARK_READ_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()

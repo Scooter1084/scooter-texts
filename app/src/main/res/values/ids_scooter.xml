@@ -3,4 +3,5 @@
     <item name="thread_voice_words" type="id" />
     <item name="chat_pdf_printing" type="id" />
     <item name="new_conversation_separately" type="id" />
+    <item name="new_conversation_group" type="id" />
 </resources>

@@ -5,7 +5,7 @@
     <string name="message_not_sent_short">Text not sent</string>
     <string name="message_not_sent_touch_retry">Not sent. Touch to retry.</string>
     <string name="message_sending_error">Your text to \'%s\' has not been sent</string>
-    <string name="add_person">Add person</string>
+    <string name="add_person">Add people</string>
     <string name="attachment">Attachment</string>
     <string name="no_conversations_found">No chats yet</string>
     <string name="all_chats">All chats</string>
@@ -965,6 +965,10 @@
     <string name="chat_more_privacy">🔒  Privacy</string>
     <string name="chat_more_save">💾  Save</string>
     <string name="send_separately_pill">👥  Text several people, each on their own</string>
+    <string name="group_text_pill">💬  Group text: everyone in one chat</string>
+    <string name="group_text_pill_first">💬  Group text: tap the first person</string>
+    <string name="add_suggested_person">＋ %s</string>
+    <string name="add_suggested_person_description">Add %s to this chat</string>
     <string name="send_separately_title">Text several people</string>
     <string name="send_separately_note">Each person gets the text as their own, and their reply comes back to their own chat, never a group. Nothing goes until you say Send at the end.</string>
     <string name="send_separately_who">Who gets it</string>

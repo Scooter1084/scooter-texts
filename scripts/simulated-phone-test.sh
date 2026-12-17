@@ -2825,6 +2825,111 @@ else
     fail "Text several people is not on the new chat screen"
 fi
 go_to_chat_list || true
+
+# Group text: the first person's chat opens with the add-people box open; adding someone with no group chat yet goes
+# straight to a blank chat, and taking them back off goes straight back to the first person's chat (with its texts).
+# Nothing is sent. The first person is one of this part's own (the friend's chat is locked by now), with one text.
+# How many text bubbles are on the screen, and how many people are in the add-people box.
+bubbles_on_screen() { grep -o "id/thread_message_body\"" "$OUT/current.xml" | wc -l | tr -d ' '; }
+people_in_box() { grep -o "id/selected_contact_name\"" "$OUT/current.xml" | wc -l | tr -d ' '; }
+# Waits until the chat shows texts ("some") or none ("none"), with this many people in the box.
+wait_for_people_chat() {
+    local want="$1" people="$2" i count
+    for i in $(seq 1 20); do
+        if dump_ui "$OUT/current.xml"; then
+            count=$(bubbles_on_screen)
+            if [ "$(people_in_box)" = "$people" ] && { { [ "$want" = some ] && [ "$count" -gt 0 ]; } || { [ "$want" = none ] && [ "$count" = 0 ]; }; }; then
+                return 0
+            fi
+        fi
+        sleep 1
+    done
+    return 1
+}
+GROUP_FIRST="5550144"
+adb emu sms send "$GROUP_FIRST" "Hi from the group test" || true
+# it arrives, its pop-up goes, and any automatic reply has gone out before the texts are counted
+sleep 15
+adb shell content query --uri content://sms --projection _id > "$OUT/sms-before-group.txt" 2>&1 || true
+SMS_BEFORE_GROUP=$(grep -c "_id=" "$OUT/sms-before-group.txt" || true)
+if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "Group text: everyone in one chat" 10 \
+    && tap "Group text: everyone in one chat" && wait_for "Group text: tap the first person" 5; then
+    pass "Group text is on the new chat screen"
+    tap "$PKG:id/new_conversation_address" || true
+    adb shell input text "$GROUP_FIRST"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    tap "$PKG:id/new_conversation_confirm" || adb shell input keyevent KEYCODE_ENTER
+    if wait_for "Add Contact or Number" 15 && wait_for_people_chat some 1; then
+        pass "Group text opens the first person's chat with the add-people box open"
+    else
+        fail "Group text did not open the first person's chat with the add-people box open"
+    fi
+    snap "group-text-first-person"
+    dump_ui "$OUT/current.xml" || true
+    tap "$PKG:id/add_contact_or_number" || true
+    adb shell input text "$VISITOR"
+    sleep 2
+    dump_ui "$OUT/current.xml" || true
+    tap "$PKG:id/confirm_inserted_number" || true
+    if wait_for_people_chat none 2 && screen_has "Add Contact or Number"; then
+        pass "adding someone with no group chat yet goes straight to a blank chat, with the box still open"
+    else
+        fail "adding someone did not go straight to a blank group chat (see group-text-added)"
+    fi
+    snap "group-text-added"
+    # take the second person back off: straight back to the first person's chat, with its texts
+    REMOVE_AT=$(python3 - "$OUT/current.xml" "$VISITOR" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+want = re.sub(r"\D", "", sys.argv[2])
+nodes = re.findall(r"<node [^>]*>", xml)
+def box(node):
+    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+    return tuple(map(int, m.groups())) if m else None
+name = None
+for node in nodes:
+    if "id/selected_contact_name\"" in node:
+        text = re.search(r'text="([^"]*)"', node)
+        if text and re.sub(r"\D", "", text.group(1)).endswith(want):
+            name = box(node)
+            break
+if name:
+    for node in nodes:
+        if "id/selected_contact_remove\"" in node:
+            b = box(node)
+            if b and b[1] < name[3] and b[3] > name[1] and b[0] >= name[0]:
+                print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+                sys.exit(0)
+sys.exit(1)
+EOF
+    ) || REMOVE_AT=""
+    if [ -n "$REMOVE_AT" ]; then
+        # shellcheck disable=SC2086
+        adb shell input tap $REMOVE_AT
+        if wait_for_people_chat some 1; then
+            pass "taking someone off goes straight back to the chat with exactly the people left"
+        else
+            fail "taking someone off did not go back to the first person's chat"
+        fi
+        snap "group-text-removed"
+    else
+        fail "could not find the second person's remove button in the add-people box"
+    fi
+    sleep 3
+    adb shell content query --uri content://sms --projection _id > "$OUT/sms-after-group.txt" 2>&1 || true
+    SMS_AFTER_GROUP=$(grep -c "_id=" "$OUT/sms-after-group.txt" || true)
+    if [ "$SMS_AFTER_GROUP" = "$SMS_BEFORE_GROUP" ]; then
+        pass "putting a group text together sends nothing"
+    else
+        fail "putting a group text together changed the texts on the phone ($SMS_BEFORE_GROUP before, $SMS_AFTER_GROUP after)"
+    fi
+    hide_keyboard
+else
+    snap "group-text-missing"
+    fail "Group text is not on the new chat screen"
+fi
+go_to_chat_list || true
 fi
 
 # ---------------------------------------------------------------- 21. hidden chats (last: it removes the test screen lock when done)

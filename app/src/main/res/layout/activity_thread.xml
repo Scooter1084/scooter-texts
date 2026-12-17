@@ -107,6 +107,26 @@
                 android:background="@color/divider_grey"
                 android:importantForAccessibility="no" />
 
+            <!-- people texted lately, one tap to add -->
+            <HorizontalScrollView
+                android:id="@+id/add_people_suggestions_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_below="@+id/message_divider_two"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/add_people_suggestions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/activity_margin"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:paddingEnd="@dimen/activity_margin"
+                    android:paddingBottom="@dimen/medium_margin" />
+            </HorizontalScrollView>
+
         </RelativeLayout>
 
         <ImageView
