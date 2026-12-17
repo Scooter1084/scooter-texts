@@ -304,7 +304,7 @@ fi
 
 # Read it on the card: opens the Read it screen with the card's texts and Stop
 open_from_notification --es screen readit
-if wait_for "Are you free this weekend?" 20 && wait_for "Close" 5; then
+if wait_for "Are you free this weekend?" 20; then
     pass "Read it opens a screen with the card's words, to read them out loud"
 else
     fail "Read it did not open its screen"
@@ -315,6 +315,10 @@ if screen_has "Stop" || screen_has "Read again" || screen_has "Getting the voice
 else
     fail "the Read it screen has no Stop or Read again"
 fi
+# Close is at the bottom, under the buttons
+adb shell input swipe 225 330 225 150 400
+sleep 2
+if wait_for 'text="Close"' 5; then pass "the Read it screen has Close"; else fail "the Read it screen has no Close"; fi
 tap_text "Close" || true
 sleep 2
 if echo "$NOTES" | grep -q "alex-no-reply" && echo "$NOTES" | grep -q "alex-hides"; then

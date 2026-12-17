@@ -525,8 +525,9 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onReply: 
     var picked by remember { mutableStateOf<Long?>(null) }
     val messages = model.messages
 
-    // header + texts + the reply button: start at the newest text
-    WatchList(scrollTo = if (messages.isEmpty()) -1 else messages.size) {
+    // header, tip, texts, reply button: the chat opens with the newest text in the middle (a picture or voice note
+    // above it doesn't push it off the screen)
+    WatchList(scrollTo = if (messages.isEmpty()) -1 else messages.size + 1) {
         item { ListHeader { Text(chat?.title.orEmpty(), color = Orange, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
         if (model.threadLocked) {
             item { Note(stringResource(R.string.locked_on_watch)) }
