@@ -254,7 +254,9 @@ class NotificationHelper(private val context: Context) {
         // the first button: copy a sign-in code when there is one, otherwise "remind me" (picks when)
         val code = VerificationCodes.find(if (hideText) "" else body)
         if (code == null && !isNoReplySms) {
-            val laterIntent = RemindPickerActivity.intent(context, threadId, sender ?: address, if (hideText) "" else body)
+            val laterIntent = RemindPickerActivity.intent(
+                context, threadId, sender ?: address, if (hideText) "" else body, messageId, isMms, address, groupLabel,
+            )
             val laterPendingIntent = PendingIntent.getActivity(
                 context,
                 notificationId,

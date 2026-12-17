@@ -2079,6 +2079,69 @@ else
     fail "the notification for the button check did not show"
 fi
 close_shade || true
+
+# Remind me comes back as if the text just came in: the chat's own notification (Reply, Mark as read), still unread
+REMINDER_FROM="5550122"
+# exact alarms on, so the 5 minutes are 5 minutes (a phone that has them off gets it a few minutes late)
+adb shell appops set "$PKG" SCHEDULE_EXACT_ALARM allow > /dev/null 2>&1 || true
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+adb emu sms send "$REMINDER_FROM" "Remind check" || true
+if wait_for_notification "Remind check" 45; then
+    open_shade
+    if wait_for "Remind check" 10 && tap 'text="Remind me"' && wait_for 'text="In 5 minutes"' 10 && tap 'text="In 5 minutes"'; then
+        sleep 3
+        close_shade
+        REMIND_WAITED=0
+        if notifications_show "Remind check"; then
+            fail "the notification stayed after Remind in 5 minutes"
+        else
+            log "Waiting for the 5-minute reminder"
+            # the screen stays on through the wait (no lock screen in the way afterwards)
+            adb shell svc power stayon true > /dev/null 2>&1 || true
+            for _ in $(seq 1 57); do
+                notifications_show "Remind check" && break
+                sleep 10
+            done
+            adb shell svc power stayon false > /dev/null 2>&1 || true
+            adb shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1 || true
+            adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
+            sleep 1
+            REMIND_WAITED=1
+        fi
+        if [ "$REMIND_WAITED" = "1" ] && notifications_show "Remind check"; then
+            pass "Remind me brings the text back when the time comes"
+            if grep -q -F "Reminder: text from" "$OUT/notifications.txt"; then
+                fail "the reminder came back as a plain Reminder, not like the text just came in"
+            else
+                pass "the reminder comes back as the text itself, not a plain Reminder"
+            fi
+            open_shade
+            if wait_for "Remind check" 10 && screen_has 'text="Reply"' && screen_has 'text="Mark as read"'; then
+                pass "the text that comes back has Reply and Mark as read, like a new text"
+            else
+                fail "the text that came back has no Reply or Mark as read"
+            fi
+            snap "reminder-came-back"
+            close_shade
+        else
+            fail "the reminder never came back"
+        fi
+        adb shell content query --uri content://sms --projection body:read > "$OUT/sms-after-reminder.txt" 2>&1 || true
+        if grep -F "body=Remind check" "$OUT/sms-after-reminder.txt" | grep -q "read=0"; then
+            pass "the text is still unread when its reminder comes back"
+        else
+            fail "the text was marked read by its reminder"
+        fi
+        if app_prefs reminders | grep -q "Remind check"; then fail "the reminder was kept after it came back"; else pass "a reminder that came back is put away"; fi
+    else
+        snap "remind-5-minutes"
+        fail "could not set Remind me for 5 minutes"
+    fi
+else
+    fail "the notification for the reminder check did not show"
+fi
+adb shell cmd notification cancel_all > /dev/null 2>&1 || true
+close_shade || true
 fi
 
 # ---------------------------------------------------------------- 18. mute, no-reply reminder, draft

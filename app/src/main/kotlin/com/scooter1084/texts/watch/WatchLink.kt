@@ -126,6 +126,8 @@ object WatchLink {
     fun textNotSent(context: Context, threadId: Long, name: String) {
         val app = context.applicationContext
         if (threadId <= 0 || !watchAppShowsTexts(app)) return
+        // the chat is open on the phone: it's right there
+        if (com.scooter1084.texts.helpers.OpenChat.isOpen(threadId)) return
         ensureBackgroundThread {
             try {
                 val flags = app.chatFlags

@@ -37,6 +37,11 @@ class RemindPickerActivity : AppCompatActivity() {
         }
         val who = intent.getStringExtra(WHO).orEmpty()
         val body = intent.getStringExtra(BODY).orEmpty()
+        // which text, so it can come back as if it just came in
+        val messageId = intent.getLongExtra(MESSAGE_ID, 0L)
+        val isMms = intent.getBooleanExtra(IS_MMS, false)
+        val address = intent.getStringExtra(ADDRESS).orEmpty()
+        val groupLabel = intent.getStringExtra(GROUP_LABEL).orEmpty()
         val now = System.currentTimeMillis()
         val times = MINUTES.map { minutes ->
             val name = if (minutes < MINUTES_IN_HOUR) getString(R.string.remind_in_minutes, minutes) else getString(R.string.remind_in_1_hour)
@@ -66,7 +71,7 @@ class RemindPickerActivity : AppCompatActivity() {
         var pickingOwnTime = false
         fun remindAt(at: Long) {
             notificationManager.cancel(threadId.hashCode())
-            Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true)
+            Reminders(applicationContext).add(threadId, who, body, at, fromNotification = true, messageId, isMms, address, groupLabel)
             toast(R.string.reminder_set)
         }
         ui.choices(box, names, -1) { index ->
@@ -108,11 +113,29 @@ class RemindPickerActivity : AppCompatActivity() {
         private const val CARD_RADIUS_DP = 28
         private const val CARD_SIDE_DP = 24
 
-        fun intent(context: Context, threadId: Long, who: String, body: String) =
+        private const val MESSAGE_ID = "remind_message_id"
+        private const val IS_MMS = "remind_is_mms"
+        private const val ADDRESS = "remind_address"
+        private const val GROUP_LABEL = "remind_group_label"
+
+        fun intent(
+            context: Context,
+            threadId: Long,
+            who: String,
+            body: String,
+            messageId: Long = 0L,
+            isMms: Boolean = false,
+            address: String = "",
+            groupLabel: String? = null,
+        ) =
             Intent(context, RemindPickerActivity::class.java)
                 .putExtra(THREAD_ID, threadId)
                 .putExtra(WHO, who)
                 .putExtra(BODY, body)
+                .putExtra(MESSAGE_ID, messageId)
+                .putExtra(IS_MMS, isMms)
+                .putExtra(ADDRESS, address)
+                .putExtra(GROUP_LABEL, groupLabel.orEmpty())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
     }
 }

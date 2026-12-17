@@ -159,6 +159,7 @@ if adb shell cmd package query-activities --brief -a android.intent.action.MAIN 
 else
     pass "Scooter Alerts has no icon in the watch's app list"
 fi
+adb logcat -G 16M > /dev/null 2>&1 || true
 adb logcat -c || true
 # keep the simulated watch's screen on, and give it a moment to finish starting up
 adb shell svc power stayon true || true

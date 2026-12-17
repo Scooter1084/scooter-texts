@@ -215,9 +215,15 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
     fun openThread(chat: Chat) {
         openChat = chat
         threadLocked = chat.locked
-        // the draft waiting in this chat (typed here, or on the phone)
-        chatDraft = if (chat.locked) "" else ChatDrafts.get(getApplication(), chat.id)?.text ?: chat.draft
+        // the draft waiting in this chat (typed here and not on the phone yet, else the phone's)
+        chatDraft = draftFor(chat)
         resendId = 0L
+        resendBody = ""
+        // a text that finished going (or couldn't tell) before this chat opened: ready for the next
+        if (sendStage != SendStage.COUNTDOWN && sendStage != SendStage.SENDING) {
+            sendStage = SendStage.REVIEW
+            sendingFromChat = false
+        }
         scrollToDraft = false
         reactionFor = null
         // its new-text card has done its job
@@ -377,8 +383,9 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
     var chatDraft by mutableStateOf("")
         private set
 
-    /** The draft is a text that didn't go, tried again: it's sent in that text's place. */
+    /** The draft is a text that didn't go, tried again: it's sent in that text's place (while it's still [resendBody]). */
     private var resendId = 0L
+    private var resendBody = ""
 
     /** Show the draft (Reply on a card, or Try again). */
     var scrollToDraft by mutableStateOf(false)
@@ -421,7 +428,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setChatDraft(text: String) {
         val chat = openChat ?: return
-        if (chat.locked || threadLocked) return
+        if (chat.locked || threadLocked || chatSendRunning()) return
         chatDraft = text
         if (text.isBlank()) resendId = 0L
         ChatDrafts.put(app, chat.id, WatchDraft(text, System.currentTimeMillis(), synced = false))
@@ -443,6 +450,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Try again on a text that didn't go: its words go into the draft (after anything being written), to send again. */
     fun tryAgain(message: Msg) {
+        if (chatSendRunning()) return
         val now = chatDraft.trim()
         val failed = message.body.trim()
         val combined = when {
@@ -453,6 +461,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         if (combined != chatDraft) setChatDraft(combined)
         // sent in its own place only when the draft is just that text
         resendId = if (combined == failed && message.resend > 0) message.resend else 0L
+        resendBody = if (resendId > 0) failed else ""
         showDraft()
     }
 
@@ -476,7 +485,8 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             .put("text", text)
             .put("clearDraft", true)
             .put("request", UUID.randomUUID().toString())
-        if (resendId > 0) request.put("resend", resendId)
+        // words added after Try again make it a new text (the one that didn't go stays as it is)
+        if (resendId > 0 && text == resendBody) request.put("resend", resendId)
         sendingFromChat = true
         reactionFor = null
         countDownThenSend(request) {
@@ -507,6 +517,24 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         reactionFor = message.id to emoji
         countDownThenSend(request) {
             if (demo) messages = messages.map { if (it.id == message.id) it.copy(badge = emoji) else it }
+        }
+    }
+
+    /** The chat's draft is counting down to go, or going. */
+    fun chatSendRunning() = sendingFromChat && (sendStage == SendStage.COUNTDOWN || sendStage == SendStage.SENDING)
+
+    /** Leaving a chat while its text or reaction counts down: it doesn't go (like leaving the watch app). */
+    fun leavingChatSend() {
+        if (!sendingFromChat && reactionFor == null) return
+        when (sendStage) {
+            SendStage.COUNTDOWN -> undoSend()
+            // still going: it finishes by itself, and the next chat opened starts fresh
+            SendStage.SENDING -> Unit
+            else -> {
+                sendStage = SendStage.REVIEW
+                sendingFromChat = false
+                reactionFor = null
+            }
         }
     }
 
@@ -564,7 +592,10 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             // typed again meanwhile: that newer draft goes next time
             if (ChatDrafts.get(app, thread)?.at != local.at) return
             ChatDrafts.put(app, thread, WatchDraft(words, at, synced = true))
-            if (openChat?.id == thread && chatDraft != words) chatDraft = words
+            if (openChat?.id == thread && chatDraft != words) {
+                chatDraft = words
+                resendId = 0L
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

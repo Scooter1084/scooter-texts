@@ -14,6 +14,7 @@ import java.util.Calendar
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.graphics.drawable.GradientDrawable
+import com.scooter1084.texts.watch.WatchDrafts
 import com.scooter1084.texts.helpers.CodeClipboard
 import com.scooter1084.texts.helpers.ChatSends
 import com.scooter1084.texts.helpers.ChatLook
@@ -481,6 +482,13 @@ open class ThreadActivity : SimpleActivity() {
     private var draftFilesRestored = false
 
     /**
+     * The draft words this screen last saved or put in the box, and when the chat's draft (shared with the watch) had
+     * last changed then. A change made since on the watch wins over words left untouched here.
+     */
+    @Volatile
+    private var draftSynced: Pair<String, Long>? = null
+
+    /**
      * Told by [ChatSends] when a text of this chat went, or couldn't go and was kept as its draft, somewhere else
      * (its alarm, the app starting, a reply from a notification or the watch). Off the screen's thread.
      */
@@ -659,10 +667,20 @@ open class ThreadActivity : SimpleActivity() {
         draftFilesRestored = true
         DraftFiles.later {
             val smsDraft = app.getSmsDraft(thread)
+            val changedAt = WatchDrafts.current(app, thread).second
+            val synced = draftSynced
+            // cleared (or sent) on the watch since this screen last had the draft: its words leave the box too
+            val clearedElsewhere = smsDraft.isEmpty() && synced != null && synced.first.isNotEmpty() && changedAt > synced.second
             val draftFiles = if (withFiles) DraftFiles.load(app, thread) else emptyList<KeptFiles.Kept>()
-            if (smsDraft.isEmpty() && draftFiles.isEmpty()) return@later
+            if (smsDraft.isEmpty() && draftFiles.isEmpty() && !clearedElsewhere) {
+                if (synced == null || synced.first.isEmpty()) draftSynced = "" to changedAt
+                return@later
+            }
             runOnUiThread {
                 if (isDestroyed || threadId != thread) return@runOnUiThread
+                if (clearedElsewhere && synced != null && binding.messageHolder.threadTypeMessage.value == synced.first) {
+                    binding.messageHolder.threadTypeMessage.setText("")
+                }
                 if (smsDraft.isNotEmpty()) {
                     // Opened with the same words already in the box (e.g. Household's note, smsto: with sms_body,
                     // for the draft Household saved): keep them once.
@@ -683,6 +701,7 @@ open class ThreadActivity : SimpleActivity() {
                 }
                 // the draft's photos and files come back too
                 if (draftFiles.isNotEmpty()) putFilesInBox(draftFiles)
+                draftSynced = binding.messageHolder.threadTypeMessage.value to changedAt
             }
         }
     }
@@ -772,10 +791,18 @@ open class ThreadActivity : SimpleActivity() {
         DraftFiles.later {
             val wordsBefore = app.getSmsDraft(thread)
             val filesBefore = thread in DraftFiles.threads(app)
-            if (draftMessage.isNotEmpty()) {
-                app.saveSmsDraft(draftMessage, thread)
-            } else {
-                app.deleteSmsDraft(thread)
+            val synced = draftSynced
+            // the draft was changed on the watch since this screen last had it, and these words weren't touched here
+            // since: the watch's change stands (an old copy left in the box doesn't bring a cleared draft back)
+            val changedElsewhere = synced != null && draftMessage == synced.first &&
+                WatchDrafts.current(app, thread).second > synced.second
+            if (!changedElsewhere) {
+                if (draftMessage.isNotEmpty()) {
+                    app.saveSmsDraft(draftMessage, thread)
+                } else {
+                    app.deleteSmsDraft(thread)
+                }
+                draftSynced = draftMessage to WatchDrafts.current(app, thread).second
             }
             DraftFiles.save(app, thread, files)
             // the chat list may already be showing (going back is quicker than this): it shows Draft once written

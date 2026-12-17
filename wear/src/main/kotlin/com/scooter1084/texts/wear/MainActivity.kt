@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.isSpecified
 import androidx.wear.compose.foundation.lazy.itemsIndexed
@@ -577,6 +579,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
         model.onAppPaused = { listener.release() }
         onDispose {
             model.onAppPaused = null
+            model.leavingChatSend()
             listener.release()
             reader.shutdown()
             sound.stop()
@@ -596,6 +599,10 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val draftBox = remember { FocusRequester() }
+    // the draft box keeps where the typing spot is. Words added another way (talking, a quick reply, Try again, the
+    // phone) put it at the end, so the keyboard picks up after the last word and shows it at its top.
+    var typed by remember { mutableStateOf(TextFieldValue(model.chatDraft, TextRange(model.chatDraft.length))) }
+    val boxWords = if (typed.text == model.chatDraft) typed else TextFieldValue(model.chatDraft, TextRange(model.chatDraft.length))
 
     // the full-screen listening screen, when the watch can't listen inside the chat
     val listenScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -638,8 +645,9 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
     }
 
     // a sent text or reaction: a buzz, "Sent" for a moment, then the chat again with it in
+    val othersSending = stage != SendStage.REVIEW && !model.sendingFromChat && model.reactionFor == null
     LaunchedEffect(stage, model.sendingFromChat, model.reactionFor) {
-        if (stage == SendStage.SENT && (model.sendingFromChat || model.reactionFor != null)) {
+        if (stage == SendStage.SENT) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             delay(SENT_SHOWN_MILLIS)
             model.finishChatSend()
@@ -769,7 +777,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                 // one of yours that didn't go: its words go back in the draft, to send again (with Undo, like any text)
                 if (message.failed) {
                     CompactChip(
-                        onClick = { if (canWrite) model.tryAgain(message) },
+                        onClick = { if (canWrite && !model.chatSendRunning()) model.tryAgain(message) },
                         colors = ChipDefaults.chipColors(backgroundColor = NotSentRed, contentColor = Color.White),
                         label = { Text(stringResource(if (canWrite && message.body.isNotBlank()) R.string.not_sent_try_again else R.string.not_sent_short)) },
                         modifier = Modifier.align(Alignment.End),
@@ -819,8 +827,11 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
             Column(modifier = Modifier.fillMaxWidth()) {
                 val draftWords = stringResource(R.string.your_text)
                 BasicTextField(
-                    value = model.chatDraft,
-                    onValueChange = { model.setChatDraft(it) },
+                    value = boxWords,
+                    onValueChange = {
+                        typed = it
+                        if (it.text != model.chatDraft) model.setChatDraft(it.text)
+                    },
                     enabled = stage == SendStage.REVIEW || model.reactionFor != null,
                     textStyle = MaterialTheme.typography.body1.scaled(scale).copy(color = Color.White),
                     cursorBrush = SolidColor(Orange),
@@ -860,8 +871,13 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
             }
         }
         item {
-            if (model.sendingFromChat) {
-                SendingStatus(stage, model.secondsLeft, null, onUndo = { model.undoSend() }, onOk = { model.finishChatSend() })
+            if (model.sendingFromChat || othersSending) {
+                SendingStatus(
+                    stage, model.secondsLeft, null,
+                    to = if (othersSending) model.targetName.ifBlank { null } else null,
+                    onUndo = { model.undoSend() },
+                    onOk = { model.finishChatSend() },
+                )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
@@ -880,7 +896,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                         }
                         CompactChip(onClick = type, label = { Text(stringResource(R.string.type_short)) })
                     }
-                    if (model.chatDraft.isNotBlank() || listener.heard.isNotBlank()) {
+                    if ((model.chatDraft.isNotBlank() || listener.heard.isNotBlank()) && model.reactionFor == null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         BigChip(stringResource(R.string.send), primary = true) {
                             // what's still being said goes into the draft first; then exactly that is sent
@@ -895,7 +911,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
-                if (model.phrases.isNotEmpty()) {
+                if (model.phrases.isNotEmpty() && !model.sendingFromChat) {
                     CompactChip(onClick = { showPhrases = !showPhrases }, label = { Text(stringResource(R.string.quick_replies_short)) })
                 }
                 if (model.chatDraft.isNotBlank() && !model.sendingFromChat) {
@@ -915,7 +931,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
             }
         }
         // a quick reply goes into the draft (never sent by itself)
-        if (showPhrases) {
+        if (showPhrases && !model.sendingFromChat) {
             items(model.phrases) { phrase ->
                 BigChip(phrase) {
                     showPhrases = false
@@ -950,11 +966,17 @@ private fun ReactionPills(emojis: List<String>, onPick: (String) -> Unit) {
 
 /** A text or reaction from the chat on its way: the Undo countdown, then Sending, Sent, or why it may not have gone. */
 @Composable
-private fun SendingStatus(stage: SendStage, left: Int, emoji: String?, onUndo: () -> Unit, onOk: () -> Unit) {
+private fun SendingStatus(stage: SendStage, left: Int, emoji: String?, to: String? = null, onUndo: () -> Unit, onOk: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         when (stage) {
             SendStage.COUNTDOWN -> {
-                Note(if (emoji == null) stringResource(R.string.sending_in, left) else stringResource(R.string.sending_reaction_in, emoji, left))
+                Note(
+                    when {
+                        emoji != null -> stringResource(R.string.sending_reaction_in, emoji, left)
+                        to != null -> stringResource(R.string.sending_to_in, to, left)
+                        else -> stringResource(R.string.sending_in, left)
+                    }
+                )
                 BigChip(stringResource(R.string.undo), primary = true, onClick = onUndo)
             }
             SendStage.SENDING -> {
@@ -1043,7 +1065,13 @@ private fun ChatPicture(model: WatchModel, thread: Long, message: Msg, ink: Colo
             }
             if (isVideo) Text(stringResource(R.string.video_on_phone), color = ink, style = MaterialTheme.typography.caption1)
         }
-        Pic.Loading -> CircularProgressIndicator(modifier = Modifier.padding(vertical = 4.dp).size(22.dp))
+        // the picture's room is kept while it loads, so the texts under it don't jump down when it shows up
+        Pic.Loading -> Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth().height(PictureHeight),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+        }
         Pic.Missing -> Text(
             text = stringResource(R.string.on_phone, message.extra.ifBlank { pictureWord }),
             color = ink,

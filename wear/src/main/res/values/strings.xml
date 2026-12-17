@@ -90,6 +90,7 @@
     <string name="quick_replies_short">💬 Quick replies</string>
     <string name="clear">✕ Clear</string>
     <string name="clear_sure">Tap again to clear</string>
+    <string name="sending_to_in">Your text to %1$s goes in %2$d…</string>
     <string name="sending_reaction_in">Sending %1$s in %2$d…</string>
     <string name="ok">OK</string>
     <string name="chat_menu">Chat options</string>

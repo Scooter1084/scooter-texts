@@ -111,6 +111,11 @@
                     android:host="*"
                     android:pathPrefix="/scooter/was_read"
                     android:scheme="wear" />
+                <!-- one of the user's texts didn't go: its card -->
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/not_sent"
+                    android:scheme="wear" />
             </intent-filter>
         </service>
 

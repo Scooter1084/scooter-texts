@@ -56,6 +56,7 @@ object TextNotifications {
     private const val REQUEST_REPLY = 2
     private const val REQUEST_READ = 3
     private const val REQUEST_SPEAK = 4
+    private const val REQUEST_NOT_SENT = 5
     private const val REQUESTS = 8
     /** Mixed into a chat's card number for its "Not sent" card, so the two don't replace each other. */
     private const val NOT_SENT_MARK = 0x4E530000
@@ -392,7 +393,7 @@ object TextNotifications {
         val title = app.getString(R.string.not_sent_title)
         val words = app.getString(R.string.not_sent_card, name)
         val id = notSentId(thread)
-        val open = openChat(app, thread, name, locked, canReply = !locked, reply = false)
+        val open = openChat(app, thread, name, locked, canReply = !locked, reply = false, kind = REQUEST_NOT_SENT)
         val lines = listOf(Line(0L, name, words, time, mine = false, media = "", picture = false))
         val shown = ScooterAlerts.show(
             app, id, title, name, words, false, time, false, LongArray(0),
@@ -458,7 +459,15 @@ object TextNotifications {
         return PendingIntent.getActivity(context, REQUEST_OPEN, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun openChat(context: Context, thread: Long, title: String, locked: Boolean, canReply: Boolean, reply: Boolean): PendingIntent {
+    private fun openChat(
+        context: Context,
+        thread: Long,
+        title: String,
+        locked: Boolean,
+        canReply: Boolean,
+        reply: Boolean,
+        kind: Int = if (reply) REQUEST_REPLY else REQUEST_OPEN,
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra(EXTRA_THREAD, thread)
@@ -466,7 +475,7 @@ object TextNotifications {
             .putExtra(EXTRA_LOCKED, locked)
             .putExtra(EXTRA_CAN_REPLY, canReply)
             .putExtra(EXTRA_REPLY, reply)
-        val request = (if (reply) REQUEST_REPLY else REQUEST_OPEN) + thread.hashCode() * REQUESTS
+        val request = kind + thread.hashCode() * REQUESTS
         return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

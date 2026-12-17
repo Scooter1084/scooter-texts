@@ -130,6 +130,7 @@ class WatchBridgeService : WearableListenerService() {
         val rowLookStore = RowLooks(this)
         val rowLooks = rowLookStore.all()
         var pictureText = 0
+        var draftText = 0
         val drafts = getAllDrafts()
         list.forEach {
             val isLocked = it.threadId in locked
@@ -141,7 +142,12 @@ class WatchBridgeService : WearableListenerService() {
                         // never a locked chat's draft; the number only for one person (Call on the watch)
                         if (!isLocked) {
                             drafts[it.threadId]?.takeIf { words -> words.isNotBlank() && words != DRAFT_FILES_ONLY }
-                                ?.let { words -> put("draft", words.take(MAX_SNIPPET)) }
+                                ?.let { words ->
+                                    // whole while the list has room (the open chat gets it whole from the phone anyway)
+                                    val shown = if (draftText + words.length <= MAX_DRAFTS_TEXT) words.take(MAX_DRAFT) else words.take(MAX_SNIPPET)
+                                    draftText += shown.length
+                                    put("draft", shown)
+                                }
                             if (!it.isGroupConversation && canReply && it.phoneNumber.isNotBlank()) put("number", it.phoneNumber)
                         }
                         if (pinned.contains(it.threadId.toString())) put("pinned", true)
@@ -475,6 +481,11 @@ class WatchBridgeService : WearableListenerService() {
         private val handled = LinkedHashMap<String, String>()
         private const val MAX_MESSAGES = 30
         private const val MAX_SNIPPET = 120
+        /** A draft goes whole (a cut-down copy would replace the full one when edited); this only stops a runaway. */
+        private const val MAX_DRAFT = 4000
+
+        /** All the chat list's drafts together, so they can't make the answer too big for the watch link. */
+        private const val MAX_DRAFTS_TEXT = 30_000
         // row pictures sent with the chat list, at most this much text in all (a handful of small pictures)
         private const val MAX_WATCH_PICTURE_TEXT = 40_000
         private const val MAX_CONTACTS = 40
