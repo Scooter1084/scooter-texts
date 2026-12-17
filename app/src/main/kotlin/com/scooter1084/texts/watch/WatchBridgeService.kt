@@ -23,7 +23,11 @@ import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
 import com.scooter1084.texts.extensions.updateLastConversationMessage
+import com.scooter1084.texts.helpers.BuiltInVoice
+import com.scooter1084.texts.helpers.CardTexts
 import com.scooter1084.texts.helpers.ChatSends
+import com.scooter1084.texts.helpers.NotificationLooks
+import com.scooter1084.texts.helpers.ReadItVoice
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
@@ -41,10 +45,12 @@ import java.util.concurrent.TimeUnit
  */
 class WatchBridgeService : WearableListenerService() {
     private val executor = Executors.newSingleThreadExecutor()
+    /** Making Read it's voice takes a while: it has its own line, so Send, chats and pictures never wait behind it. */
+    private val slowExecutor = Executors.newSingleThreadExecutor()
 
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
         if (!path.startsWith(WatchLink.PATH_PREFIX)) return null
-        return Tasks.call(executor) {
+        return Tasks.call(if (path == WatchLink.PATH_SAY) slowExecutor else executor) {
             val answer = try {
                 val (watchLocked, body) = unwrap(String(request, Charsets.UTF_8))
                 // with the app lock on, texts only go to a watch that has its own screen lock
@@ -84,6 +90,8 @@ class WatchBridgeService : WearableListenerService() {
         WatchLink.PATH_SEND -> send(JSONObject(body))
         WatchLink.PATH_CONTACTS -> contacts(body)
         WatchLink.PATH_READ -> markRead(body.toLongOrNull() ?: 0L)
+        WatchLink.PATH_MEDIA -> media(JSONObject(body))
+        WatchLink.PATH_SAY -> say(JSONObject(body))
         else -> failed("unknown request")
     }
 
@@ -137,6 +145,7 @@ class WatchBridgeService : WearableListenerService() {
                         .put("mine", !it.isReceivedMessage())
                         .put("date", it.date.toLong())
                         .put("extra", attachmentName(it))
+                        .put("media", CardTexts.mediaKind(it))
                         .put("sender", if (it.isReceivedMessage() && it.participants.size > 1) it.senderName else "")
                 )
             }
@@ -157,6 +166,54 @@ class WatchBridgeService : WearableListenerService() {
         refreshMessages()
         refreshConversations()
         return ok()
+    }
+
+    /**
+     * A text's picture (small), a still of its video, or its voice note, a piece at a time. Never from a locked,
+     * hidden or Spam chat, and on a card only where pictures may show in that chat's notifications.
+     */
+    private fun media(json: JSONObject): JSONObject {
+        val threadId = json.optLong("thread")
+        val id = json.optLong("id")
+        val part = json.optInt("part")
+        if (threadId <= 0 || id == 0L) return failed("no text")
+        val flags = chatFlags
+        if (flags.isLocked(threadId) || flags.isHidden(threadId) || flags.isSpam(threadId)) return failed("not available")
+        if (json.optBoolean("card") && NotificationLooks(this).resolve(threadId).photoPreviews == false) return failed("no pictures")
+        val key = "media:$threadId:$id"
+        val prepared = WatchMedia.find(key) ?: run {
+            val message = getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
+                .firstOrNull { it.getStableId() == id } ?: return failed("not found")
+            WatchMedia.prepare(this, message)?.also { WatchMedia.keep(key, it) } ?: return failed("nothing to show")
+        }
+        return WatchMedia.answer(prepared, part)
+    }
+
+    /**
+     * Read it on the watch: the sound of the words in the voice picked for Read it on the phone, a piece at a time.
+     * "watch_voice" means the watch's own voice reads instead (the phone's own voice is picked, or the built-in one
+     * can't run here, or the words are too long to make in time).
+     */
+    private fun say(json: JSONObject): JSONObject {
+        val part = json.optInt("part")
+        val given = json.optString("key")
+        if (given.isNotEmpty()) {
+            WatchMedia.find(given)?.let { return WatchMedia.answer(it, part).put("key", given) }
+            if (part > 0) return failed("gone")
+        }
+        val text = json.optString("text").trim()
+        if (text.isEmpty()) return failed("nothing to say")
+        if (text.length > MAX_SAY) return failed(WATCH_VOICE)
+        val choice = ReadItVoice(this)
+        val voice = choice.voice
+        if (voice == ReadItVoice.PHONE || !BuiltInVoice.usable) return failed(WATCH_VOICE)
+        val speed = choice.speedValue
+        val key = "say:${text.hashCode()}:$voice:$speed"
+        val prepared = WatchMedia.find(key) ?: run {
+            val (samples, rate) = BuiltInVoice.makeSound(this, text, voice, speed) ?: return failed(WATCH_VOICE)
+            WatchSound.pack(samples, rate).also { WatchMedia.keep(key, it) }
+        }
+        return WatchMedia.answer(prepared, part).put("key", key)
     }
 
     /** Photos and other attachments stay on the phone; the watch only says what is there. */
@@ -281,6 +338,9 @@ class WatchBridgeService : WearableListenerService() {
         private const val MAX_MESSAGES = 30
         private const val MAX_SNIPPET = 120
         private const val MAX_CONTACTS = 40
+        /** Longer words than this are read by the watch's own voice (the phone would take too long to make them). */
+        private const val MAX_SAY = 800
+        private const val WATCH_VOICE = "watch_voice"
         private const val MIN_DIGITS = 3
         private const val CONTACTS_WAIT_SECONDS = 10L
     }

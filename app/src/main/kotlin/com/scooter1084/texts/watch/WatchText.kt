@@ -27,7 +27,38 @@ data class WatchText(
     val time: Long,
     /** How the watch buzzes, the same as the phone: empty for the watch's own buzz, null for no buzz. */
     val buzz: LongArray? = longArrayOf(),
+    /**
+     * Every text on the card, oldest first: the chat's unread texts and the user's replies in between (see CardTexts).
+     * Empty when the words can't go to the watch (then it shows just [words]).
+     */
+    val items: List<Item> = emptyList(),
+    /** The person's (or group's) picture, or their letter, as a small PNG in Base64; "" for none. */
+    val photo: String = "",
 ) {
+    /** One text on the card. */
+    data class Item(
+        /** The text's number in the chat, for its picture or voice note (0 when the phone has no copy yet). */
+        val id: Long,
+        /** Who wrote it (in a group, their first name); "" for the user's own. */
+        val sender: String,
+        val words: String,
+        val time: Long,
+        val mine: Boolean,
+        /** "photo", "video", "voice", "file" or "" (CardTexts). */
+        val media: String,
+        /** The watch may show its picture on the card (pictures are allowed in this chat's notifications). */
+        val picture: Boolean,
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("id", id)
+            .put("sender", sender)
+            .put("words", words)
+            .put("time", time)
+            .put("mine", mine)
+            .put("media", media)
+            .put("picture", picture)
+    }
+
     fun toJson(): String = JSONObject()
         .put("thread", threadId)
         .put("title", title)
@@ -42,6 +73,8 @@ data class WatchText(
         .put("time", time)
         .put("buzzOff", buzz == null)
         .put("buzz", JSONArray(buzz?.toList() ?: emptyList<Long>()))
+        .put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+        .put("photo", photo)
         .toString()
 
     companion object {

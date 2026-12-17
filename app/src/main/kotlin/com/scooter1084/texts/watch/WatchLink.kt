@@ -30,6 +30,10 @@ object WatchLink {
     const val PATH_TEXT = "/scooter/text"
     /** The phone tells the watch app a chat was read, so its notification goes. */
     const val PATH_WAS_READ = "/scooter/was_read"
+    /** The watch asks for a text's picture or voice note, a piece at a time (WatchMedia). */
+    const val PATH_MEDIA = "/scooter/media"
+    /** The watch asks for Read it's voice saying some words, a piece at a time (WatchSound). */
+    const val PATH_SAY = "/scooter/say"
     /** Only a watch app new enough to show texts itself says it has this. */
     const val CAPABILITY = "scooter_texts_watch"
     const val KEY_UNREAD = "unread"

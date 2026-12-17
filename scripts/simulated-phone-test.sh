@@ -994,14 +994,34 @@ type_shade_reply() {
 }
 adb emu sms send "$FRIEND" "Notify two" || true
 if wait_for_notification "Notify two" 45; then
-    # just the newest text: the chat's earlier one ("Notify one", still unread) is not repeated in it
+    # every text not read yet: the chat's earlier one ("Notify one", still unread) shows too, while texts already
+    # read ("Second incoming text", read when its chat was opened) don't
     NOTIFY_RECORD=$(awk 'BEGIN { RS = "NotificationRecord\\(" } index($0, "Notify two") { print; exit }' "$OUT/notifications.txt")
+    adb shell content query --uri content://sms --projection body:read > "$OUT/sms-before-card-check.txt" 2>&1 || true
     if [ -z "$NOTIFY_RECORD" ]; then
         echo "note: the second text's notification could not be read apart from the others" >> "$OUT/results.txt"
-    elif printf '%s' "$NOTIFY_RECORD" | grep -q -F "Notify one"; then
-        fail "a new text's notification still shows the chat's earlier text"
     else
-        pass "a new text's notification shows just that text, not the earlier ones"
+        if ! grep -F "body=Notify one" "$OUT/sms-before-card-check.txt" | grep -q "read=0"; then
+            echo "note: the earlier text was already read, so showing every unread text was not checked" >> "$OUT/results.txt"
+        elif printf '%s' "$NOTIFY_RECORD" | grep -q -F "Notify one"; then
+            pass "a new text's notification shows the chat's other unread text too"
+        else
+            open_shade
+            if wait_for "Notify one" 5; then
+                pass "a new text's notification shows the chat's other unread text too (seen in the pull-down)"
+            else
+                fail "a new text's notification is missing the chat's other unread text"
+            fi
+            snap "card-with-unread-texts"
+            close_shade
+        fi
+        if ! grep -F "body=Second incoming text" "$OUT/sms-before-card-check.txt" | grep -q "read=1"; then
+            echo "note: no earlier text was read yet, so leaving out read texts was not checked" >> "$OUT/results.txt"
+        elif printf '%s' "$NOTIFY_RECORD" | grep -q -F "Second incoming text"; then
+            fail "a new text's notification shows an earlier text that was already read"
+        else
+            pass "a new text's notification leaves out texts already read"
+        fi
     fi
 fi
 open_shade

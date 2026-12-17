@@ -16,12 +16,13 @@ class NoPhoneException : Exception("no phone")
  * phone (Wear OS Data Layer). Nothing here uses the internet.
  */
 class PhoneLink(private val context: Context) {
-    suspend fun ask(path: String, body: String = ""): JSONObject {
+    /** [waitMillis]: how long the phone gets to answer (some things take it a while to make). */
+    suspend fun ask(path: String, body: String = "", waitMillis: Long? = null): JSONObject {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
         val wrapped = withContext(Dispatchers.IO) { wrap(body) }
         // a phone that drops out mid-answer must not leave the watch waiting forever
-        val answer = withTimeoutOrNull(ANSWER_MILLIS) {
+        val answer = withTimeoutOrNull(waitMillis ?: ANSWER_MILLIS) {
             Wearable.getMessageClient(context)
                 .sendRequest(phone.id, path, wrapped.toByteArray(Charsets.UTF_8))
                 .await()

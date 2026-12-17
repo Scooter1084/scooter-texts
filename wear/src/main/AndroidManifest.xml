@@ -56,6 +56,25 @@
             </intent-filter>
         </activity>
 
+        <!-- Read it on a new-text card: reads its texts out loud, with Stop. -->
+        <activity
+            android:name=".ReadItActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault" />
+
+        <!-- The pictures on new-text cards, shown by the watch (and Scooter Alerts, which is let read them). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/card_pictures" />
+        </provider>
+
         <!-- Scooter's own listening screen for Speak (like Scooter Household's). -->
         <activity
             android:name=".ListenActivity"

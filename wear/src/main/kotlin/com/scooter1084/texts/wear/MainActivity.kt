@@ -7,15 +7,18 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.text.format.DateUtils
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,7 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -75,11 +82,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
-private val Orange = Color(0xFFFF7B1C)
+internal val Orange = Color(0xFFFF7B1C)
 private val OrangeDark = Color(0xFFB8520A)
-private val Surface = Color(0xFF2B2420)
+internal val Surface = Color(0xFF2B2420)
+private val PictureHeight = 110.dp
+private const val MEDIA_PHOTO = "photo"
+private const val MEDIA_VIDEO = "video"
+private const val MEDIA_VOICE = "voice"
 private const val KEY_TEXT = "text"
 private const val MILLIS = 1000L
 private const val SENT_SHOWN_MILLIS = 1500L
@@ -90,6 +102,7 @@ private object Screens {
     const val REPLY = "reply"
     const val CONFIRM = "confirm"
     const val NEW = "new"
+    const val PICTURE = "picture"
     val all = setOf(CHATS, THREAD, REPLY, CONFIRM, NEW)
 }
 
@@ -121,6 +134,9 @@ class MainActivity : ComponentActivity() {
         val reply = intent?.getBooleanExtra(TextNotifications.EXTRA_REPLY, false) == true
         if (savedInstanceState == null) {
             if (demo && intent?.getStringExtra("screen") == DEMO_NOTIFY) showDemoTexts()
+            if (demo && intent?.getStringExtra("screen") == DEMO_READ_IT) {
+                startActivity(ReadItActivity.intent(this, "Mom", "Mom says: Are you free this weekend? Dinner on Sunday?").putExtra("demo", true))
+            }
             if (demo && intent?.getStringExtra("screen") == DEMO_LISTEN) {
                 startActivity(
                     Intent(this, ListenActivity::class.java)
@@ -157,10 +173,21 @@ class MainActivity : ComponentActivity() {
     /** Made-up new texts, to check the notifications in a test build. */
     private fun showDemoTexts() {
         val now = System.currentTimeMillis()
+        val face = java.io.ByteArrayOutputStream().also { out ->
+            Bitmap.createScaledBitmap(PhoneMedia.demoPicture(), DEMO_FACE, DEMO_FACE, true).compress(Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
+        val items = JSONArray()
+            .put(JSONObject().put("id", 31).put("sender", "Mom").put("words", "Are you free this weekend?").put("time", now - 60_000))
+            .put(
+                JSONObject().put("id", 32).put("sender", "Mom").put("words", "Photo").put("time", now - 30_000)
+                    .put("media", "photo").put("picture", true)
+            )
+            .put(JSONObject().put("id", 33).put("sender", "Mom").put("words", "Dinner on Sunday?").put("time", now))
         TextNotifications.show(
             this,
             JSONObject().put("thread", 1).put("title", "Mom").put("sender", "Mom").put("words", "Dinner on Sunday?")
-                .put("canReply", true).put("time", now),
+                .put("canReply", true).put("time", now).put("items", items)
+                .put("photo", Base64.encodeToString(face, Base64.NO_WRAP)).put("demo", true),
         )
         TextNotifications.show(
             this,
@@ -172,6 +199,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val DEMO_NOTIFY = "notify"
         const val DEMO_LISTEN = "listen"
+        const val DEMO_FACE = 96
+        const val DEMO_READ_IT = "readit"
     }
 
     override fun onStop() {
@@ -182,7 +211,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ScooterTheme(content: @Composable () -> Unit) {
+internal fun ScooterTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colors = Colors(
             primary = Orange,
@@ -246,10 +275,20 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
             }
             composable(Screens.THREAD) {
                 backToChatsIf(model.openChat == null)
-                ThreadScreen(model) {
+                ThreadScreen(
+                    model,
+                    onPicture = {
+                        model.shownPicture = it
+                        nav.navigate(Screens.PICTURE)
+                    },
+                ) {
                     model.startReply()
                     nav.navigate(Screens.REPLY)
                 }
+            }
+            composable(Screens.PICTURE) {
+                backToChatsIf(model.openChat == null)
+                PictureScreen(model)
             }
             composable(Screens.REPLY) {
                 backToChatsIf(!model.hasTarget)
@@ -285,7 +324,7 @@ private fun ScooterWatchApp(demo: Boolean, first: String, opened: Chat?, reply: 
 
 /** A scrolling watch screen with the time on top and a scroll bar on the side. */
 @Composable
-private fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> Unit) {
+internal fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> Unit) {
     val state = rememberScalingLazyListState()
     if (scrollTo >= 0) {
         LaunchedEffect(scrollTo) { state.scrollToItem(scrollTo) }
@@ -305,7 +344,7 @@ private fun WatchList(scrollTo: Int = -1, content: ScalingLazyListScope.() -> Un
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(
         text = text,
         textAlign = TextAlign.Center,
@@ -316,7 +355,7 @@ private fun Note(text: String) {
 
 /** A big button: its words in the middle and bold, black on the orange one and orange on the dark ones. */
 @Composable
-private fun BigChip(label: String, primary: Boolean = false, second: String? = null, onClick: () -> Unit) {
+internal fun BigChip(label: String, primary: Boolean = false, second: String? = null, onClick: () -> Unit) {
     val wordsColor = if (primary) Color.Black else Orange
     val secondLabel: (@Composable RowScope.() -> Unit)? = if (second.isNullOrEmpty()) {
         null
@@ -470,11 +509,19 @@ private fun ChatsScreen(model: WatchModel, onOpen: (Chat) -> Unit, onNew: () -> 
 // ------------------------------------------------------------------ one chat
 
 @Composable
-private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
+private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onReply: () -> Unit) {
     val chat = model.openChat
     val context = LocalContext.current
-    val speaker = remember { Speaker(context) }
-    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+    val scope = rememberCoroutineScope()
+    // one sound at a time: a voice note or Read it
+    val sound = remember { SoundPlayer(context) }
+    val reader = remember { Reader(context, scope, sound, model.isDemo) }
+    DisposableEffect(Unit) {
+        onDispose {
+            reader.shutdown()
+            sound.stop()
+        }
+    }
     var picked by remember { mutableStateOf<Long?>(null) }
     val messages = model.messages
 
@@ -506,8 +553,10 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
                         if (message.sender.isNotEmpty()) {
                             Text(message.sender, color = Orange, style = MaterialTheme.typography.caption2)
                         }
+                        val isPicture = message.media == MEDIA_PHOTO || message.media == MEDIA_VIDEO
+                        if (isPicture && chat != null) ChatPicture(model, chat.id, message, ink) { onPicture(message.id) }
                         if (message.body.isNotEmpty()) Text(message.body, color = ink)
-                        if (message.extra.isNotEmpty()) {
+                        if (message.extra.isNotEmpty() && !isPicture && message.media != MEDIA_VOICE) {
                             Text(
                                 text = stringResource(R.string.on_phone, message.extra),
                                 color = ink,
@@ -517,15 +566,25 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
                         Text(timeAgo(message.date), color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.caption3)
                     }
                 }
-                // "Read it" only shows after a text is tapped, and only reads when it is tapped too
+                if (message.media == MEDIA_VOICE && chat != null) VoiceNote(model, chat.id, message, sound)
+                // "Read it" only shows after a text is tapped, and only reads when it is tapped too (in the voice
+                // picked on the phone, or the watch's own when the phone can't be reached)
                 if (picked == message.id && message.body.isNotBlank()) {
                     CompactChip(
-                        onClick = { speaker.toggle(message.body) },
+                        onClick = { reader.toggle(message.body) },
                         label = {
-                            Text(stringResource(if (speaker.speaking == message.body) R.string.stop_reading else R.string.read_it))
+                            Text(
+                                stringResource(
+                                    when {
+                                        reader.preparing == message.body -> R.string.getting_voice
+                                        reader.speaking == message.body -> R.string.stop_reading
+                                        else -> R.string.read_it
+                                    }
+                                )
+                            )
                         },
                     )
-                    if (speaker.noVoice) Note(stringResource(R.string.no_voice))
+                    if (reader.noVoice) Note(stringResource(R.string.no_voice))
                 }
             }
         }
@@ -538,6 +597,107 @@ private fun ThreadScreen(model: WatchModel, onReply: () -> Unit) {
             }
         }
     }
+}
+
+/** What a text's picture is doing: on its way from the phone, not to be had, or here. */
+private sealed interface Pic {
+    data object Loading : Pic
+    data object Missing : Pic
+    class Ready(val bitmap: Bitmap) : Pic
+}
+
+/** A text's picture (or a still of its video) in its bubble. Tap it to see it big. */
+@Composable
+private fun ChatPicture(model: WatchModel, thread: Long, message: Msg, ink: Color, onOpen: () -> Unit) {
+    val picture by produceState<Pic>(Pic.Loading, thread, message.id) {
+        value = model.picture(thread, message.id)?.let { Pic.Ready(it) } ?: Pic.Missing
+    }
+    val isVideo = message.media == MEDIA_VIDEO
+    val pictureWord = stringResource(R.string.picture)
+    when (val shown = picture) {
+        is Pic.Ready -> {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
+                Image(
+                    bitmap = shown.bitmap.asImageBitmap(),
+                    contentDescription = pictureWord,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(PictureHeight)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpen),
+                )
+                if (isVideo) Text("▶", color = Color.White, style = MaterialTheme.typography.title1)
+            }
+            if (isVideo) Text(stringResource(R.string.video_on_phone), color = ink, style = MaterialTheme.typography.caption1)
+        }
+        Pic.Loading -> CircularProgressIndicator(modifier = Modifier.padding(vertical = 4.dp).size(22.dp))
+        Pic.Missing -> Text(
+            text = stringResource(R.string.on_phone, message.extra.ifBlank { pictureWord }),
+            color = ink,
+            style = MaterialTheme.typography.caption1,
+        )
+    }
+}
+
+/** A picture on the whole screen. Swipe right to go back to the chat. */
+@Composable
+private fun PictureScreen(model: WatchModel) {
+    val chat = model.openChat
+    val id = model.shownPicture
+    val picture by produceState<Bitmap?>(null, chat?.id, id) {
+        value = if (chat != null && id != null) model.picture(chat.id, id) else null
+    }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        val shown = picture
+        if (shown == null) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+        } else {
+            Image(
+                bitmap = shown.asImageBitmap(),
+                contentDescription = stringResource(R.string.picture_big),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** A voice note: play it on the watch (its speaker, or earbuds connected to it). */
+@Composable
+private fun VoiceNote(model: WatchModel, thread: Long, message: Msg, sound: SoundPlayer) {
+    val scope = rememberCoroutineScope()
+    val name = "note:${message.id}"
+    var getting by remember { mutableStateOf(false) }
+    var missing by remember { mutableStateOf(false) }
+    val playing = sound.playing == name
+    CompactChip(
+        onClick = {
+            if (playing) {
+                sound.stop()
+            } else if (!getting) {
+                getting = true
+                missing = false
+                scope.launch {
+                    val file = model.voiceNote(thread, message.id)
+                    getting = false
+                    if (file == null || !sound.play(name, file)) missing = true
+                }
+            }
+        },
+        label = {
+            Text(
+                stringResource(
+                    when {
+                        playing -> R.string.stop_reading
+                        getting -> R.string.getting_voice_note
+                        else -> R.string.play_voice_note
+                    }
+                )
+            )
+        },
+    )
+    if (missing) Note(stringResource(R.string.voice_note_missing))
 }
 
 // ------------------------------------------------------------------ writing a text

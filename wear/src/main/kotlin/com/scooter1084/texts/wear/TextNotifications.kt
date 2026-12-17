@@ -7,18 +7,38 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.IconCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 
 /**
- * New texts on the watch (the phone hands each one over). Scooter Alerts shows the card when it's on the watch (see
- * [ScooterAlerts]); otherwise this app shows it. Reply opens this app's reply screen for that chat, so a reply still
- * goes through Send and Undo. Swiping one away only hides it here: the text stays unread on the phone.
+ * New texts on the watch (the phone hands each one over, with every text in that chat not read yet). Scooter Alerts
+ * shows the card when it's on the watch (see [ScooterAlerts]); otherwise this app shows it. The card has the person's
+ * picture, Scooter orange, any pictures that came, and Reply, Read it and Mark as read. Reply opens this app's reply
+ * screen for that chat, so a reply still goes through Send and Undo. Read it reads the card's texts out loud.
+ * Swiping a card away only hides it here: the texts stay unread on the phone.
  */
 object TextNotifications {
     private const val CHANNEL = "new_texts"
@@ -35,6 +55,49 @@ object TextNotifications {
     private const val REQUEST_OPEN = 1
     private const val REQUEST_REPLY = 2
     private const val REQUEST_READ = 3
+    private const val REQUEST_SPEAK = 4
+    private const val REQUESTS = 8
+    /** Scooter orange, for the card's names and its color. */
+    const val ORANGE = 0xFFFF7B1C.toInt()
+    /** A card's pictures are kept this long. */
+    private const val KEEP_PICTURES_MILLIS = 2 * 24 * 60 * 60 * 1000L
+    private const val PICTURE_QUALITY = 85
+
+    /** Getting a card's pictures from the phone happens after the card is up, so the buzz isn't held back. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** One text on a card. */
+    data class Line(
+        val id: Long,
+        val sender: String,
+        val words: String,
+        val time: Long,
+        val mine: Boolean,
+        val media: String,
+        val picture: Boolean,
+    )
+
+    /** A new-text card, as the phone handed it over. */
+    data class Card(
+        val thread: Long,
+        val title: String,
+        val sender: String,
+        val words: String,
+        val group: Boolean,
+        val locked: Boolean,
+        val hidden: Boolean,
+        val canReply: Boolean,
+        val lockNeeded: Boolean,
+        val time: Long,
+        val silent: Boolean,
+        val buzz: LongArray?,
+        /** Oldest first; never empty. */
+        val lines: List<Line>,
+        val photo: Bitmap?,
+        val demo: Boolean,
+    ) {
+        val id get() = thread.hashCode()
+    }
 
     /** True when new texts can show on this watch: in Scooter Alerts, or in this app's own notifications. */
     fun canShow(context: Context, fresh: Boolean = false): Boolean =
@@ -51,9 +114,17 @@ object TextNotifications {
 
     /** Shows a new text from the phone. False when it couldn't be shown (so the phone sends its own instead). */
     fun show(context: Context, text: JSONObject): Boolean {
-        val thread = text.optLong("thread")
-        if (thread <= 0) return false
         val app = context.applicationContext
+        val card = read(app, text) ?: return false
+        val shownBy = post(app, card, emptyMap(), refresh = null) ?: return false
+        // the card is up (and has buzzed): its pictures follow from the phone, without another buzz
+        if (card.lines.any { it.picture }) getPictures(app, card, shownBy)
+        return true
+    }
+
+    private fun read(app: Context, text: JSONObject): Card? {
+        val thread = text.optLong("thread")
+        if (thread <= 0) return null
         // with the app lock on, a watch with no screen lock gets no words (the phone checks this too)
         val lockNeeded = text.optBoolean("appLock") && !watchLocked(app)
         val title = text.optString("title").ifBlank { app.getString(R.string.app_name) }
@@ -61,7 +132,6 @@ object TextNotifications {
         val words = if (lockNeeded) app.getString(R.string.new_text_lock_needed) else text.optString("words")
         val locked = text.optBoolean("locked")
         val hidden = text.optBoolean("hidden")
-        val canReply = text.optBoolean("canReply") && !locked && !hidden && !lockNeeded
         val time = text.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
         // the same buzz as on the phone: this chat's own, or the one picked for all texts
         val buzz = if (text.optBoolean("buzzOff")) {
@@ -69,61 +139,221 @@ object TextNotifications {
         } else {
             text.optJSONArray("buzz")?.let { list -> LongArray(list.length()) { list.optLong(it) } } ?: LongArray(0)
         }
-        val group = text.optBoolean("group")
-        val silent = text.optBoolean("silent")
-        val id = thread.hashCode()
+        // every text not read yet; a locked or hidden chat (or a watch the app lock keeps out) only says one came
+        val given = if (lockNeeded || locked || hidden) {
+            emptyList()
+        } else {
+            val list = text.optJSONArray("items")
+            (0 until (list?.length() ?: 0)).mapNotNull { list?.optJSONObject(it) }.map {
+                Line(
+                    id = it.optLong("id"),
+                    sender = it.optString("sender"),
+                    words = it.optString("words"),
+                    time = it.optLong("time").takeIf { t -> t > 0 } ?: time,
+                    mine = it.optBoolean("mine"),
+                    media = it.optString("media"),
+                    picture = it.optBoolean("picture") && it.optLong("id") != 0L,
+                )
+            }.filter { it.words.isNotBlank() }
+        }
+        val lines = given.ifEmpty { listOf(Line(0L, sender, words, time, mine = false, media = "", picture = false)) }
+        // the person's picture, only where their words may show
+        val photo = if (hidden || locked || lockNeeded) null else decodePhoto(text.optString("photo"))
+        val isTestBuild = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        return Card(
+            thread = thread,
+            title = title,
+            sender = sender,
+            words = words,
+            group = text.optBoolean("group"),
+            locked = locked,
+            hidden = hidden,
+            canReply = text.optBoolean("canReply") && !locked && !hidden && !lockNeeded,
+            lockNeeded = lockNeeded,
+            time = time,
+            silent = text.optBoolean("silent"),
+            buzz = buzz,
+            lines = lines,
+            photo = photo,
+            demo = isTestBuild && text.optBoolean("demo"),
+        )
+    }
 
+    private fun decodePhoto(base64: String): Bitmap? {
+        if (base64.isBlank()) return null
+        return try {
+            val bytes = Base64.decode(base64, Base64.NO_WRAP)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Shows [card] in Scooter Alerts, or here when it can't. [refresh]: only updates the card already showing there (true
+     * for Scooter Alerts, false for this app), quietly. Gives who showed it (true: Scooter Alerts), or null if nobody did.
+     */
+    private fun post(app: Context, card: Card, pictures: Map<Long, Uri>, refresh: Boolean?): Boolean? {
+        val id = card.id
         // a hidden chat isn't in the watch app's chat list: tapping its notification just opens the app
-        val open = if (hidden) openApp(app) else openChat(app, thread, title, locked, canReply, reply = false)
-        val replyIntent = if (canReply) openChat(app, thread, title, locked, canReply, reply = true) else null
-        val readIntent = if (lockNeeded) {
+        val open = if (card.hidden) openApp(app) else openChat(app, card.thread, card.title, card.locked, card.canReply, reply = false)
+        val replyIntent = if (card.canReply) openChat(app, card.thread, card.title, card.locked, card.canReply, reply = true) else null
+        val readIntent = if (card.lockNeeded) {
             null
         } else {
-            val read = Intent(app, MarkReadReceiver::class.java).putExtra(EXTRA_THREAD, thread)
-            PendingIntent.getBroadcast(app, REQUEST_READ + id * 4, read, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val read = Intent(app, MarkReadReceiver::class.java).putExtra(EXTRA_THREAD, card.thread)
+            PendingIntent.getBroadcast(app, REQUEST_READ + id * REQUESTS, read, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val speakIntent = if (card.lockNeeded || card.locked || card.hidden) {
+            null
+        } else {
+            val speak = ReadItActivity.intent(app, card.title, readAloud(app, card))
+            PendingIntent.getActivity(app, REQUEST_SPEAK + id * REQUESTS, speak, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
         // Scooter Alerts shows it when it can: then the text shows once, even with Scooter Texts off in Galaxy Wearable
-        if (ScooterAlerts.show(app, id, title, sender, words, group, time, silent, buzz, open, replyIntent, readIntent)) {
-            NotificationManagerCompat.from(app).cancel(id)
-            return true
+        if (refresh != false) {
+            val shown = ScooterAlerts.show(
+                app, id, card.title, card.sender, card.words, card.group, card.time, card.silent || refresh == true, card.buzz,
+                open, replyIntent, readIntent, speakIntent, card.lines, pictures, card.photo, refresh == true,
+            )
+            if (shown) {
+                if (refresh == null) NotificationManagerCompat.from(app).cancel(id)
+                return true
+            }
+            if (refresh == true) return null
         }
-        if (!canShowHere(app)) return false
-        val channel = channelFor(app, buzz)
-
-        val me = Person.Builder().setName(app.getString(R.string.me)).build()
-        val style = NotificationCompat.MessagingStyle(me)
-        if (group) {
-            style.setConversationTitle(title)
-            style.setGroupConversation(true)
+        if (!canShowHere(app)) return null
+        val manager = app.getSystemService(NotificationManager::class.java)
+        // only the same card, still showing: not one a newer text has replaced since
+        if (refresh == false &&
+            manager?.activeNotifications?.none { it.id == id && it.notification.extras.getLong(EXTRA_PHONE_TIME, 0L) == card.time } != false
+        ) {
+            return null
         }
-        style.addMessage(words, time, Person.Builder().setName(sender).build())
 
-        val builder = NotificationCompat.Builder(app, channel)
+        val builder = NotificationCompat.Builder(app, channelFor(app, card.buzz))
             .setSmallIcon(R.drawable.ic_scooter_chat)
-            .setContentTitle(title)
-            .setContentText(words)
-            .setStyle(style)
+            .setColor(ORANGE)
+            .setLargeIcon(card.photo)
+            .setContentTitle(orange(card.title))
+            .setContentText(card.lines.last().words)
+            .setStyle(style(app, card, pictures))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setWhen(time)
+            .setWhen(card.time)
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .setSilent(silent)
-            .addExtras(Bundle().apply { putLong(EXTRA_PHONE_TIME, time) })
+            .setSilent(card.silent || refresh == false)
+            .setOnlyAlertOnce(refresh == false)
+            .addExtras(Bundle().apply { putLong(EXTRA_PHONE_TIME, card.time) })
         if (replyIntent != null) {
-            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_scooter_chat, app.getString(R.string.reply), replyIntent).build())
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_reply, app.getString(R.string.reply), replyIntent).build())
+        }
+        if (speakIntent != null) {
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_read_it, app.getString(R.string.read_it), speakIntent).build())
         }
         if (readIntent != null) {
-            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_scooter_chat, app.getString(R.string.mark_as_read), readIntent).build())
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_check, app.getString(R.string.mark_as_read), readIntent).build())
         }
         return try {
             NotificationManagerCompat.from(app).notify(id, builder.build())
-            true
-        } catch (_: SecurityException) {
             false
+        } catch (_: SecurityException) {
+            null
         }
+    }
+
+    /** The card's texts, oldest first: each person's name in orange, their picture, and any pictures that came. */
+    private fun style(app: Context, card: Card, pictures: Map<Long, Uri>): NotificationCompat.MessagingStyle {
+        val me = Person.Builder().setName(app.getString(R.string.me)).build()
+        val style = NotificationCompat.MessagingStyle(me)
+        if (card.group) {
+            style.setConversationTitle(orange(card.title))
+            style.setGroupConversation(true)
+        }
+        val face = card.photo?.let { IconCompat.createWithBitmap(it) }
+        val people = HashMap<String, Person>()
+        card.lines.forEach { line ->
+            val who = if (line.mine) {
+                null
+            } else {
+                val name = line.sender.ifBlank { card.sender }
+                people.getOrPut(name) {
+                    Person.Builder()
+                        .setName(orange(name))
+                        .setKey(name)
+                        .apply { if (!card.group && face != null) setIcon(face) }
+                        .build()
+                }
+            }
+            val message = NotificationCompat.MessagingStyle.Message(line.words, line.time, who)
+            pictures[line.id]?.let { message.setData("image/jpeg", it) }
+            style.addMessage(message)
+        }
+        return style
+    }
+
+    /** What Read it says: who wrote, then their texts ("Mom says: … You said: …"). */
+    fun readAloud(context: Context, card: Card): String {
+        val out = StringBuilder()
+        var lastWho: String? = null
+        card.lines.forEach { line ->
+            val who = if (line.mine) context.getString(R.string.you_said) else context.getString(R.string.says, line.sender.ifBlank { card.sender })
+            if (out.isNotEmpty()) out.append(' ')
+            if (who != lastWho) {
+                out.append(who).append(' ')
+                lastWho = who
+            }
+            out.append(sentence(line.words))
+        }
+        return out.toString()
+    }
+
+    /** A text with a full stop when it has none, so the voice pauses between texts. */
+    private fun sentence(words: String): String {
+        val trimmed = words.trim()
+        return if (trimmed.isNotEmpty() && trimmed.last().isLetterOrDigit()) "$trimmed." else trimmed
+    }
+
+    /** Names in Scooter orange and bold (a watch may show them plain). */
+    private fun orange(text: String): CharSequence = SpannableString(text).apply {
+        setSpan(ForegroundColorSpan(ORANGE), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Gets the card's pictures from the phone, then shows the card again with them, quietly. */
+    private fun getPictures(app: Context, card: Card, shownByAlerts: Boolean) {
+        background.launch {
+            val pictures = LinkedHashMap<Long, Uri>()
+            card.lines.filter { it.picture }.forEach { line ->
+                val bitmap = try {
+                    if (card.demo) PhoneMedia.demoPicture() else PhoneMedia.picture(app, card.thread, line.id, card = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // no phone nearby: the card keeps its words ("Photo")
+                    null
+                }
+                if (bitmap != null) savePicture(app, card.thread, line.id, bitmap)?.let { pictures[line.id] = it }
+            }
+            if (pictures.isNotEmpty()) post(app, card, pictures, refresh = shownByAlerts)
+        }
+    }
+
+    /** Saves a card's picture where the watch's card can show it (and lets Scooter Alerts show it too). */
+    private fun savePicture(app: Context, thread: Long, id: Long, bitmap: Bitmap): Uri? = try {
+        val dir = File(app.filesDir, "cards").apply { mkdirs() }
+        val old = System.currentTimeMillis() - KEEP_PICTURES_MILLIS
+        dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+        val file = File(dir, "${thread}_$id.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, PICTURE_QUALITY, it) }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.pictures", file)
+        app.grantUriPermission(ScooterAlerts.packageName(app), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        uri
+    } catch (_: Exception) {
+        null
     }
 
     /** The chat was read on the phone: its notification goes, unless a newer text came after [upTo]. Not on the main thread. */
@@ -187,7 +417,7 @@ object TextNotifications {
             .putExtra(EXTRA_LOCKED, locked)
             .putExtra(EXTRA_CAN_REPLY, canReply)
             .putExtra(EXTRA_REPLY, reply)
-        val request = (if (reply) REQUEST_REPLY else REQUEST_OPEN) + thread.hashCode() * 4
+        val request = (if (reply) REQUEST_REPLY else REQUEST_OPEN) + thread.hashCode() * REQUESTS
         return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

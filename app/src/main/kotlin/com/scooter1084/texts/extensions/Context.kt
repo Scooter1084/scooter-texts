@@ -1792,6 +1792,18 @@ fun Context.showReceivedMessageNotification(
     bitmap: Bitmap?,
     groupLabel: String? = null,
 ) {
+    // the chat's other unread texts and the person's picture are looked up here, off the main thread (the receivers
+    // call this from their own threads); the notification itself is shown on the main thread
+    val card = if (Looper.myLooper() == Looper.getMainLooper()) {
+        null
+    } else {
+        try {
+            notificationHelper.lookUpCard(threadId, messageId, isMms, body, address, group = !groupLabel.isNullOrBlank())
+        } catch (e: Throwable) {
+            ReceiveProblems.note(this, "notification-look-up", e)
+            null
+        }
+    }
     Handler(Looper.getMainLooper()).post {
         // each extra on its own: none of them may stop the notification (or crash the app)
         try {
@@ -1824,6 +1836,7 @@ fun Context.showReceivedMessageNotification(
                 bitmap = bitmap,
                 sender = senderName,
                 groupLabel = groupLabel,
+                card = card,
             )
         } catch (e: Throwable) {
             // the full notification failed (a picture too big, a shortcut problem...): a plain one instead,

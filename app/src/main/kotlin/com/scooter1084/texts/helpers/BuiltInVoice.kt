@@ -17,6 +17,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -34,6 +35,8 @@ object BuiltInVoice {
     private const val DRAIN_POLL_MILLIS = 40L
     private const val DRAIN_LIMIT_MILLIS = 60_000L
     private const val STILL_MILLIS = 400L
+    /** How long making the watch's sound may take. */
+    private const val MAKE_LIMIT_SECONDS = 30L
 
     /** How many voices the small built-in voice pack has. */
     const val VOICE_COUNT = 8
@@ -104,6 +107,56 @@ object BuiltInVoice {
                 // Read it finds out for itself, and the phone's own voice reads instead
             }
         }
+    }
+
+    /**
+     * Makes the sound of [text] with voice number [voice] at [speed] without playing it, for the watch to play (the
+     * voice can't run on a watch). Gives the sound and how many samples a second it has, or null when the voice
+     * can't run here. Waits for a text being read on the phone to finish. Not on the main thread.
+     */
+    fun makeSound(context: Context, text: String, voice: Int, speed: Float): Pair<FloatArray, Int>? {
+        if (broken) return null
+        if (isNatural(voice) && naturalBroken) return null
+        val app = context.applicationContext
+        return try {
+            worker.submit<Pair<FloatArray, Int>?> { sound(app, text, voice, speed) }.get(MAKE_LIMIT_SECONDS, TimeUnit.SECONDS)
+        } catch (e: Throwable) {
+            Log.w(TAG, "built-in voice could not make the watch's sound", e)
+            null
+        }
+    }
+
+    private fun sound(app: Context, text: String, voice: Int, speed: Float): Pair<FloatArray, Int>? {
+        val natural = isNatural(voice)
+        val tts = load(app, natural)
+        val speaker = if (natural) voice - NATURAL_FIRST else voice.coerceIn(0, VOICE_COUNT - 1)
+        val language = when {
+            natural && speaker >= FIRST_BRITISH -> "en-gb"
+            natural -> "en-us"
+            else -> tts.lang().ifEmpty { "en-us" }
+        }
+        val phonemes = phonemize(text, language) ?: return null
+        val sounds = try {
+            Array(phonemes.numSentences) { phonemes.getPhonemes(it) }
+        } finally {
+            phonemes.close()
+        }
+        if (sounds.isEmpty()) return null
+        val config = GenerationConfig(sid = speaker, speed = speed)
+        config.phonemeCodepoints = sounds
+        val pieces = ArrayList<FloatArray>()
+        tts.generateWithConfigAndCallback(text = "", config = config) { samples ->
+            pieces.add(samples.copyOf())
+            1
+        }
+        val all = FloatArray(pieces.sumOf { it.size })
+        var at = 0
+        pieces.forEach {
+            System.arraycopy(it, 0, all, at, it.size)
+            at += it.size
+        }
+        if (all.isEmpty()) return null
+        return all to tts.sampleRate()
     }
 
     /** Stops reading right away. */

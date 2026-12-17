@@ -10,7 +10,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.util.Base64
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -34,7 +36,10 @@ import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.activities.PopupChatActivity
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.getMessages
+import com.scooter1084.texts.extensions.getNameAndPhotoFromPhoneNumber
 import com.scooter1084.texts.extensions.shortcutHelper
+import com.scooter1084.texts.models.Message
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
 import com.scooter1084.texts.receivers.CopyCodeReceiver
 import com.scooter1084.texts.receivers.DeleteSmsReceiver
@@ -63,13 +68,14 @@ class NotificationHelper(private val context: Context) {
         sender: String?,
         alertOnlyOnce: Boolean = false,
         groupLabel: String? = null,
+        card: CardLookup? = null,
     ) {
         // "On pop-ups and the lock screen, show": with "Who only" or "Nothing" the pop-up banner gets its own
         // small layout that never has the words, and it goes after about 2 seconds (endBannerSoon). The
-        // pull-down and the watch get the whole of the newest text, and only that one: the chat's earlier
-        // texts are not repeated in it (never the words for a locked or hidden chat). The lock screen gets
-        // its own copy (setLockScreenCopy), which Android uses only when the phone's own lock screen setting
-        // hides content.
+        // pull-down and the watch get every text in the chat not read yet, oldest first, with the user's own
+        // replies in between (CardTexts); texts already read never come back (never the words for a locked or
+        // hidden chat). The lock screen gets its own copy (setLockScreenCopy), which Android uses only when the
+        // phone's own lock screen setting hides content.
         val bannerShows = context.config.lockScreenVisibilitySetting
         val privateBanner = bannerShows != LOCK_SCREEN_SENDER_MESSAGE
         val flags = ChatFlags(context)
@@ -193,6 +199,16 @@ class NotificationHelper(private val context: Context) {
         val showPhoto = photosAllowed && bitmap != null && bigPicture == null
         // the chat's picture is made once and used for both the icon and the person
         val chatPicture = if (isHidden) null else notificationLooks.roundPicture(notificationLook, threadId)
+        // pictures may show in this chat's notifications (the earlier texts' too)
+        val picturesAllowed = !isHidden && notificationLook.photoPreviews != false && !hideText
+        // the chat's other texts not read yet (and the user's replies since the first of them), oldest first: they
+        // show before the new one, on the phone and on the watch. Never for a locked or hidden chat.
+        // ([card]: already looked up off the main thread, when it could be)
+        val (earlier, newestStored) = when {
+            hideText -> emptyList<Message>() to null
+            card != null -> card.earlier to card.newest
+            else -> cardTexts(threadId, messageId, isMms, body)
+        }
         val largeIcon = (if (showPhoto) bitmap else null)
             ?: chatPicture
             ?: (if (isMms) null else bitmap)
@@ -210,6 +226,7 @@ class NotificationHelper(private val context: Context) {
                     if (isHidden) "" else address, shownBody, notificationId, shownSender,
                     if (groupName != null) null else chatPicture, bigPicture, bigIsVideo,
                     moreMedia = moreMedia, groupName = groupName,
+                    earlier = earlier, earlierPictures = picturesAllowed,
                 )
             )
 
@@ -314,11 +331,18 @@ class NotificationHelper(private val context: Context) {
                 bigIsVideo || NotificationPictures.isVideo(context, messageId) -> context.getString(R.string.watch_video)
                 else -> context.getString(R.string.watch_photo)
             }
+            val wordsAllowed = !appLock || WatchLink.watchLocked(context)
+            // the same texts as on the phone's card; none at all when the words can't go to the watch
+            val items = if (hideText || !wordsAllowed) {
+                emptyList()
+            } else {
+                watchItems(earlier, newestStored, body, mediaWord, shownSender ?: address, groupName != null, picturesAllowed)
+            }
             val watchText = WatchText(
                 threadId = threadId,
                 title = groupName ?: sender ?: address,
                 sender = shownSender ?: address,
-                words = WatchText.shownWords(body, hideText, !appLock || WatchLink.watchLocked(context), newMessage, mediaWord),
+                words = WatchText.shownWords(body, hideText, wordsAllowed, newMessage, mediaWord),
                 group = groupName != null,
                 locked = isLocked,
                 hidden = isHidden,
@@ -329,6 +353,15 @@ class NotificationHelper(private val context: Context) {
                 // the watch buzzes the same way as the phone: this chat's own buzz, or the one for all texts
                 buzz = PersonSounds(context).let { sounds ->
                     PersonSounds.patternFor(context, if (sounds.hasOwn(threadId)) sounds.buzzFor(threadId) else context.config.defaultBuzz)
+                },
+                items = items,
+                // the person's picture too, only where their words may show
+                photo = if (hideText || !wordsAllowed) {
+                    ""
+                } else {
+                    watchPhoto(chatPicture, bitmap, isMms, groupName ?: shownSender ?: address, groupName != null) {
+                        if (card != null) card.contactPhoto else contactPhoto(address)
+                    }
                 },
             )
             sendToWatchApp(builder, notificationId, keptOffWatch, watchText)
@@ -708,6 +741,8 @@ class NotificationHelper(private val context: Context) {
         bigIsVideo: Boolean = false,
         moreMedia: Int = 0,
         groupName: String? = null,
+        earlier: List<Message> = emptyList(),
+        earlierPictures: Boolean = false,
     ): NotificationCompat.MessagingStyle {
         val sender = if (name != null) {
             Person.Builder()
@@ -725,8 +760,9 @@ class NotificationHelper(private val context: Context) {
                 style.setConversationTitle(orangeName(groupName))
                 style.setGroupConversation(true)
             }
-            // just the newest text: the chat's earlier ones are not repeated here (tapping opens the chat at the
-            // first new one)
+            // the chat's other unread texts first, with the user's replies in between, oldest first (texts already
+            // read never show here); then the new one
+            earlier.forEach { addEarlier(style, it, sender, groupName != null, earlierPictures) }
             val now = System.currentTimeMillis()
             if (bigPicture != null) {
                 // Android shows a picture message as just the picture (in a small box on the right, big
@@ -752,6 +788,158 @@ class NotificationHelper(private val context: Context) {
                 style.addMessage(NotificationCompat.MessagingStyle.Message(body, now, sender))
             }
             remember(notificationId, style.messages)
+        }
+    }
+
+    /** What a new text's card needs from the message store and contacts, looked up off the main thread. */
+    class CardLookup(val earlier: List<Message>, val newest: Message?, val contactPhoto: Bitmap?)
+
+    /** Looks up [CardLookup] for a new text. Not on the main thread. Nothing for a locked or hidden chat. */
+    fun lookUpCard(threadId: Long, messageId: Long, isMms: Boolean, body: String, address: String, group: Boolean): CardLookup {
+        val flags = ChatFlags(context)
+        if (flags.isLocked(threadId) || flags.isHidden(threadId)) return CardLookup(emptyList(), null, null)
+        val (earlier, newest) = cardTexts(threadId, messageId, isMms, body)
+        val photo = if (group) null else contactPhoto(address)?.let { full -> smallPhoto(full) }
+        return CardLookup(earlier, newest, photo)
+    }
+
+    /** A contact photo shrunk to a little more than the watch needs (they can be big). */
+    private fun smallPhoto(full: Bitmap): Bitmap {
+        val side = minOf(full.width, full.height)
+        if (side <= WATCH_PHOTO_SIZE * 2) return full
+        val scale = WATCH_PHOTO_SIZE * 2f / side
+        return Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true)
+    }
+
+    /**
+     * The chat's texts that go on the card before the new one ([messageId]): its other unread texts and the user's own
+     * texts since the first of them, oldest first (see [CardTexts]), and the phone's stored copy of the new text, if it
+     * has one yet. Nothing more when the phone's store can't be read.
+     */
+    private fun cardTexts(threadId: Long, messageId: Long, isMms: Boolean, body: String): Pair<List<Message>, Message?> = try {
+        val texts = context.getMessages(threadId, includeScheduledMessages = false, limit = CardTexts.LOOK_BACK).sortedBy { it.date }
+        val picked = CardTexts.pick(texts, { CardTexts.isMine(it.type) }, { it.read })
+        // the new text itself goes last, on its own; a copy stored under another number is found by its words
+        val newest = picked.lastOrNull { it.id == messageId && it.isMMS == isMms }
+            ?: picked.lastOrNull { !isMms && !it.isMMS && !CardTexts.isMine(it.type) && it.body == body }
+        picked.filter { it !== newest }.takeLast(CardTexts.MOST - 1) to newest
+    } catch (e: Throwable) {
+        ReceiveProblems.note(context, "notification-earlier", e)
+        emptyList<Message>() to null
+    }
+
+    /** One of the chat's earlier texts on the card: its words, or its picture when pictures may show. */
+    private fun addEarlier(style: NotificationCompat.MessagingStyle, text: Message, sender: Person?, group: Boolean, pictures: Boolean) {
+        val mine = CardTexts.isMine(text.type)
+        val who = when {
+            mine -> null
+            group -> Person.Builder()
+                .setName(orangeName(GroupNames.firstName(writerName(text))))
+                .setKey(text.senderPhoneNumber)
+                .build()
+            else -> sender
+        }
+        val time = text.millis()
+        val kind = CardTexts.mediaKind(text)
+        val isPicture = kind == CardTexts.PHOTO || kind == CardTexts.VIDEO
+        val picture = if (pictures && !mine && text.isMMS && isPicture) NotificationPictures.find(context, text.id) else null
+        if (picture != null) {
+            if (text.body.isNotBlank()) style.addMessage(NotificationCompat.MessagingStyle.Message(text.body, time, who))
+            val standIn = context.getString(if (kind == CardTexts.VIDEO) R.string.video_text_words else R.string.picture_text_words)
+            style.addMessage(NotificationCompat.MessagingStyle.Message(standIn, time, who).setData("image/jpeg", picture))
+        } else {
+            val words = text.body.ifBlank { phoneMediaWord(kind) }
+            if (words.isNotBlank()) style.addMessage(NotificationCompat.MessagingStyle.Message(words, time, who))
+        }
+    }
+
+    /** Who wrote a text in a group: the nickname, the contact's name, or the number. */
+    private fun writerName(text: Message): String =
+        Nicknames(context).get(text.senderPhoneNumber) ?: text.senderName.ifBlank { text.senderPhoneNumber }
+
+    private fun phoneMediaWord(kind: String): String = when (kind) {
+        CardTexts.PHOTO -> context.getString(R.string.picture_text_words)
+        CardTexts.VIDEO -> context.getString(R.string.video_text_words)
+        CardTexts.VOICE -> context.getString(R.string.watch_voice_note)
+        CardTexts.FILE -> context.getString(R.string.watch_attachment)
+        else -> ""
+    }
+
+    private fun watchMediaWord(kind: String): String = when (kind) {
+        CardTexts.PHOTO -> context.getString(R.string.watch_photo)
+        CardTexts.VIDEO -> context.getString(R.string.watch_video)
+        CardTexts.VOICE -> context.getString(R.string.watch_voice_note)
+        CardTexts.FILE -> context.getString(R.string.watch_attachment)
+        else -> ""
+    }
+
+    /** The card's texts for the watch, oldest first, ending with the new one. */
+    private fun watchItems(
+        earlier: List<Message>,
+        newest: Message?,
+        body: String,
+        newestMediaWord: String?,
+        sender: String,
+        group: Boolean,
+        pictures: Boolean,
+    ): List<WatchText.Item> {
+        val items = earlier.map { text ->
+            val mine = CardTexts.isMine(text.type)
+            val kind = CardTexts.mediaKind(text)
+            WatchText.Item(
+                id = text.getStableId(),
+                sender = when {
+                    mine -> ""
+                    group -> GroupNames.firstName(writerName(text))
+                    else -> sender
+                },
+                words = text.body.ifBlank { watchMediaWord(kind) }.take(WATCH_WORDS_MOST),
+                time = text.millis(),
+                mine = mine,
+                media = kind,
+                picture = pictures && !mine && (kind == CardTexts.PHOTO || kind == CardTexts.VIDEO),
+            )
+        }
+        val kind = newest?.let { CardTexts.mediaKind(it) } ?: ""
+        return items + WatchText.Item(
+            id = newest?.getStableId() ?: 0L,
+            sender = sender,
+            words = body.ifBlank { newestMediaWord ?: watchMediaWord(kind) }.take(WATCH_WORDS_MOST),
+            time = System.currentTimeMillis(),
+            mine = false,
+            media = kind,
+            picture = pictures && newest != null && (kind == CardTexts.PHOTO || kind == CardTexts.VIDEO),
+        )
+    }
+
+    /** The person's or group's picture (or their letter) for the watch's card, small, as a Base64 PNG; "" for none. */
+    private fun watchPhoto(chatPicture: Bitmap?, bitmap: Bitmap?, isMms: Boolean, name: String, group: Boolean, contact: () -> Bitmap?): String {
+        return try {
+            val picture = chatPicture
+                ?: (if (!isMms) bitmap else null)
+                ?: (if (!group) contact() else null)
+                ?: SimpleContactsHelper(context).getContactLetterIcon(name)
+            val side = minOf(picture.width, picture.height)
+            val square = if (picture.width == picture.height) {
+                picture
+            } else {
+                Bitmap.createBitmap(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side)
+            }
+            val small = Bitmap.createScaledBitmap(square, WATCH_PHOTO_SIZE, WATCH_PHOTO_SIZE, true)
+            val out = java.io.ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.PNG, 100, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun contactPhoto(address: String): Bitmap? {
+        try {
+            val uri = context.getNameAndPhotoFromPhoneNumber(address).photoUri?.takeIf { it.isNotBlank() } ?: return null
+            return context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
+        } catch (_: Exception) {
+            return null
         }
     }
 
@@ -850,6 +1038,10 @@ class NotificationHelper(private val context: Context) {
         private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
         private const val REPLY_SHOWN_MILLIS = 1_500L
         private const val HISTORY_MAX_MESSAGES = 8
+        /** The person's picture on the watch's card is this many dots across. */
+        private const val WATCH_PHOTO_SIZE = 96
+        /** A text on a watch card is cut to this many letters (the link to the watch only takes so much). */
+        private const val WATCH_WORDS_MOST = 1000
         private const val HISTORY_MAX_AGE_MILLIS = 12 * 60 * 60 * 1000L
         private val history = java.util.concurrent.ConcurrentHashMap<Int, List<NotificationCompat.MessagingStyle.Message>>()
     }

@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 
@@ -15,7 +17,8 @@ import android.os.SystemClock
  * that one switch also covers this watch app (it has the phone app's name, which the phone-to-watch link needs).
  * Scooter Alerts has a name of its own, so with Scooter Texts switched off there, each text shows once. The card's
  * buttons are this app's own, handed over with each text: tapping it opens the chat here, Reply opens this app's
- * reply screen (Send and Undo as always), and Mark as read asks the phone.
+ * reply screen (Send and Undo as always), Read it opens this app's Read it screen, and Mark as read asks the phone. The
+ * card's pictures are this app's files, which Scooter Alerts is let read.
  *
  * Without Scooter Alerts on the watch, or when the watch doesn't let it show cards, this app shows its own card.
  */
@@ -39,6 +42,16 @@ object ScooterAlerts {
     private const val KEY_REPLY = "reply"
     private const val KEY_READ = "read"
     private const val KEY_UP_TO = "upTo"
+    private const val KEY_SPEAK = "speak"
+    private const val KEY_LINES = "lines"
+    private const val KEY_LINE_SENDER = "sender"
+    private const val KEY_LINE_WORDS = "words"
+    private const val KEY_LINE_TIME = "time"
+    private const val KEY_LINE_MINE = "mine"
+    private const val KEY_LINE_PICTURE = "picture"
+    private const val KEY_PHOTO = "photo"
+    private const val KEY_REFRESH = "refresh"
+    private const val KEY_COLOR = "color"
     private const val ALLOW_SCREEN = "com.scooter1084.texts.alerts.AllowActivity"
     private const val EXTRA_QUIET = "quiet"
     private const val DEBUG = ".debug"
@@ -76,7 +89,11 @@ object ScooterAlerts {
         return answer
     }
 
-    /** Shows a new text in Scooter Alerts. False when it isn't on the watch or couldn't show it. */
+    /**
+     * Shows a new-text card in Scooter Alerts: every text in [lines] (oldest first), with its pictures ([pictures], by
+     * the text's number) and the person's [photo]. [refresh]: only updates the card already showing, quietly. False when
+     * Scooter Alerts isn't on the watch or couldn't show it.
+     */
     fun show(
         context: Context,
         id: Int,
@@ -90,6 +107,11 @@ object ScooterAlerts {
         open: PendingIntent,
         reply: PendingIntent?,
         read: PendingIntent?,
+        speak: PendingIntent?,
+        lines: List<TextNotifications.Line>,
+        pictures: Map<Long, Uri>,
+        photo: Bitmap?,
+        refresh: Boolean,
     ): Boolean {
         val card = Bundle().apply {
             putInt(KEY_ID, id)
@@ -104,6 +126,24 @@ object ScooterAlerts {
             putParcelable(KEY_OPEN, open)
             if (reply != null) putParcelable(KEY_REPLY, reply)
             if (read != null) putParcelable(KEY_READ, read)
+            if (speak != null) putParcelable(KEY_SPEAK, speak)
+            putParcelableArrayList(
+                KEY_LINES,
+                ArrayList(
+                    lines.map { line ->
+                        Bundle().apply {
+                            putString(KEY_LINE_SENDER, line.sender)
+                            putString(KEY_LINE_WORDS, line.words)
+                            putLong(KEY_LINE_TIME, line.time)
+                            putBoolean(KEY_LINE_MINE, line.mine)
+                            pictures[line.id]?.let { putParcelable(KEY_LINE_PICTURE, it) }
+                        }
+                    }
+                ),
+            )
+            if (photo != null) putParcelable(KEY_PHOTO, photo)
+            putBoolean(KEY_REFRESH, refresh)
+            putInt(KEY_COLOR, TextNotifications.ORANGE)
         }
         return ask(context, METHOD_SHOW, card) == true
     }

@@ -142,6 +142,40 @@ else
     fail "tapping a text did not offer Read it"
 fi
 snap "read-it-offered"
+# pictures and voice notes show in the chat (the made-up chat has one of each, a little further up)
+SAW_PICTURE=0
+SAW_VOICE=0
+for _ in 1 2 3 4 5; do
+    dump_ui || true
+    screen_has "Play voice note" && SAW_VOICE=1
+    if screen_has 'content-desc="Picture"'; then SAW_PICTURE=1; break; fi
+    adb shell input swipe 225 150 225 300 400
+    sleep 2
+done
+snap "chat-picture"
+if [ "$SAW_PICTURE" = 1 ]; then pass "a picture shows in the chat"; else fail "the chat's picture did not show"; fi
+if [ "$SAW_VOICE" = 1 ]; then pass "a voice note shows a play button in the chat"; else fail "the chat's voice note has no play button"; fi
+if [ "$SAW_PICTURE" = 1 ]; then
+    PICTURE_AT=$(python3 - "$OUT/current.xml" <<'EOF'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+for node in re.findall(r"<node [^>]*>", xml):
+    if 'content-desc="Picture"' in node:
+        m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if m:
+            a, b, c, d = map(int, m.groups())
+            print((a + c) // 2, (b + d) // 2)
+            sys.exit(0)
+sys.exit(1)
+EOF
+    ) || PICTURE_AT=""
+    if [ -n "$PICTURE_AT" ]; then
+        # shellcheck disable=SC2086
+        adb shell input tap $PICTURE_AT
+        if wait_for 'content-desc="Picture, full size"' 10; then pass "tapping a picture shows it big"; else fail "tapping a picture did not show it big"; fi
+        snap "picture-big"
+    fi
+fi
 still_running "chat"
 
 # ---------------------------------------------------------------- reply choices
@@ -219,6 +253,16 @@ for block in re.split(r"NotificationRecord\(", text)[1:]:
         print("mom-words" if "Dinner on Sunday?" in block else "mom-no-words")
         print("mom-reply" if reply else "mom-no-reply")
         print("mom-read" if read else "mom-no-read")
+        print("mom-read-it" if '"Read it"' in block else "mom-no-read-it")
+        # every text not read yet: the earlier one is on the card too (when the watch lists the card's texts)
+        if "Are you free this weekend?" in block:
+            print("mom-all-texts")
+        elif "mParcelledData" in block or "android.messages" not in block:
+            print("mom-texts-unknown")
+        else:
+            print("mom-newest-only")
+        print("mom-orange" if "color=0xffff7b1c" in block else "mom-no-color")
+        print("mom-photo" if "android.largeIcon=Icon" in block else "mom-no-photo")
     if "Alex" in block:
         print("alex-reply" if reply else "alex-no-reply")
         print("alex-hides" if "New message" in block else "alex-shows")
@@ -231,11 +275,48 @@ cp "$OUT/notifications.txt" "$OUT/notifications-cards.txt" 2>/dev/null || true
 printf 'Scooter Alerts:\n%s\nwatch app:\n%s\n' "$NOTES" "$OWN" > "$OUT/notification-checks.txt"
 if echo "$NOTES" | grep -q "mom-words"; then pass "a new text shows in a Scooter Alerts card, with its words"; else fail "Scooter Alerts' card for a new text did not show (see notifications-cards.txt)"; fi
 if [ -z "$OWN" ]; then pass "with Scooter Alerts on the watch, the watch app shows no card of its own (one card per text)"; else fail "the watch app showed its own card as well as Scooter Alerts'"; fi
-if echo "$NOTES" | grep -q "mom-reply" && echo "$NOTES" | grep -q "mom-read"; then
-    pass "the new text's notification has Reply and Mark as read"
+if echo "$NOTES" | grep -q "mom-reply" && echo "$NOTES" | grep -q "mom-read" && echo "$NOTES" | grep -q "mom-read-it"; then
+    pass "the new text's notification has Reply, Read it and Mark as read"
 else
-    fail "the new text's notification is missing Reply or Mark as read"
+    fail "the new text's notification is missing Reply, Read it or Mark as read"
 fi
+if echo "$NOTES" | grep -q "mom-all-texts"; then
+    pass "the card shows every text not read yet, not just the newest"
+elif echo "$NOTES" | grep -q "mom-texts-unknown"; then
+    echo "note: the watch didn't list the card's texts, so showing every unread text was not checked here" >> "$OUT/results.txt"
+else
+    fail "the card shows just the newest text, not every text not read yet"
+fi
+if echo "$NOTES" | grep -q "mom-orange"; then pass "the card is Scooter orange"; else fail "the card is not Scooter orange"; fi
+if echo "$NOTES" | grep -q "mom-photo"; then pass "the card has the person's picture"; else fail "the card has no picture of the person"; fi
+# the picture that came with a text is fetched after the card is up, kept for the card, and lent to Scooter Alerts
+sleep 3
+if adb shell run-as "$PKG" ls files/cards 2>/dev/null | grep -q "1_32.jpg"; then
+    pass "the picture that came with a text is ready for the card"
+else
+    fail "the picture that came with a text was not saved for the card"
+fi
+if adb shell dumpsys activity permissions 2>/dev/null | grep -q "$PKG.pictures"; then
+    pass "Scooter Alerts is let show the card's picture"
+else
+    fail "Scooter Alerts was not let show the card's picture"
+fi
+
+# Read it on the card: opens the Read it screen with the card's texts and Stop
+open_from_notification --es screen readit
+if wait_for "Are you free this weekend?" 20 && wait_for "Close" 5; then
+    pass "Read it opens a screen with the card's words, to read them out loud"
+else
+    fail "Read it did not open its screen"
+fi
+snap "read-it-screen"
+if screen_has "Stop" || screen_has "Read again" || screen_has "Getting the voice ready"; then
+    pass "the Read it screen offers Stop or Read again"
+else
+    fail "the Read it screen has no Stop or Read again"
+fi
+tap_text "Close" || true
+sleep 2
 if echo "$NOTES" | grep -q "alex-no-reply" && echo "$NOTES" | grep -q "alex-hides"; then
     pass "a locked chat's notification has no Reply and none of its words"
 else
@@ -282,8 +363,8 @@ adb shell pm revoke "$ALERTS" android.permission.POST_NOTIFICATIONS > /dev/null 
 sleep 2
 open_from_notification --es screen notify
 OWN=$(cards_from "$PKG")
-if echo "$OWN" | grep -q "mom-words" && echo "$OWN" | grep -q "mom-reply"; then
-    pass "when Scooter Alerts can't show cards, the watch app shows the text itself, with Reply"
+if echo "$OWN" | grep -q "mom-words" && echo "$OWN" | grep -q "mom-reply" && echo "$OWN" | grep -q "mom-orange"; then
+    pass "when Scooter Alerts can't show cards, the watch app shows the text itself, with Reply, in Scooter orange"
 else
     fail "when Scooter Alerts can't show cards, the watch app did not show the text itself"
 fi

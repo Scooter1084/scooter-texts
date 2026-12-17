@@ -1,6 +1,7 @@
 package com.scooter1084.texts.wear
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 enum class Load { LOADING, READY, NO_PHONE, FAILED, APP_LOCK }
@@ -33,7 +35,16 @@ data class Chat(
     val canReply: Boolean,
 )
 
-data class Msg(val id: Long, val body: String, val mine: Boolean, val date: Long, val extra: String, val sender: String)
+/** One text in a chat. [media]: "photo", "video", "voice", "file" or "" (just words). */
+data class Msg(
+    val id: Long,
+    val body: String,
+    val mine: Boolean,
+    val date: Long,
+    val extra: String,
+    val sender: String,
+    val media: String = "",
+)
 
 data class Person(val name: String, val number: String)
 
@@ -61,6 +72,17 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         private set
     var threadLocked by mutableStateOf(false)
         private set
+
+    /** True for the test build's made-up chats. */
+    val isDemo get() = demo
+
+    /** The picture showing on the whole screen (its text's number). */
+    var shownPicture by mutableStateOf<Long?>(null)
+
+    /** The last few pictures, so going back and forth doesn't fetch them again. */
+    private val pictures = object : LinkedHashMap<String, Bitmap>(KEEP_PICTURES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > KEEP_PICTURES
+    }
 
     var people by mutableStateOf(listOf<Person>())
         private set
@@ -187,9 +209,41 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         date = it.optLong("date"),
                         extra = it.optString("extra"),
                         sender = it.optString("sender"),
+                        media = it.optString("media"),
                     )
                 }
             }
+        }
+    }
+
+    /** A text's picture (or its video's still), from here or the phone; null if it can't be had. */
+    suspend fun picture(thread: Long, id: Long): Bitmap? {
+        val key = "$thread:$id"
+        pictures[key]?.let { return it }
+        val got = if (demo) {
+            PhoneMedia.demoPicture()
+        } else {
+            try {
+                PhoneMedia.picture(getApplication<Application>(), thread, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (got != null) pictures[key] = got
+        return got
+    }
+
+    /** A text's voice note, from here or the phone; null if it can't be had. */
+    suspend fun voiceNote(thread: Long, id: Long): File? {
+        if (demo) return null
+        return try {
+            PhoneMedia.media(getApplication<Application>(), thread, id)?.takeIf { it.mime.startsWith("audio/") }?.file
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -300,7 +354,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         messages = listOf(
             Msg(1, "Are you free this weekend?", false, now - 900, "", ""),
             Msg(2, "I think so. Why?", true, now - 800, "", ""),
-            Msg(3, "", false, now - 300, "Photo", ""),
+            Msg(3, "", false, now - 300, "Photo", "", "photo"),
+            Msg(5, "", false, now - 200, "Voice note", "", "voice"),
             Msg(4, "Dinner on Sunday?", false, now - 120, "", ""),
         )
         threadLoad = Load.READY
@@ -316,5 +371,6 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         private const val DEFAULT_UNDO_SECONDS = 5
         private const val DEMO_SEND_MILLIS = 600L
         private const val MILLIS = 1000L
+        private const val KEEP_PICTURES = 6
     }
 }
