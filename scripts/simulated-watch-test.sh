@@ -132,10 +132,15 @@ print("(no draft box)")
 EOF
 }
 # Scrolls the chat down (newer) a bit at a time until something shows.
+# It stops only once the thing is well inside the round screen: one just peeking in at the edge is outside the
+# circle, where a tap misses it.
 scroll_down_to() {
-    local i
-    for i in 1 2 3 4 5 6; do
-        wait_for "$1" 1 && return 0
+    local i pos
+    for i in 1 2 3 4 5 6 7 8; do
+        if wait_for "$1" 1; then
+            pos=$(center_of_text "$1") || return 0
+            [ "${pos#* }" -le 360 ] && return 0
+        fi
         adb shell input swipe 225 300 225 190 600
         sleep 1
     done
@@ -143,9 +148,12 @@ scroll_down_to() {
 }
 # Scrolls the chat up (older) a bit at a time until something shows.
 scroll_up_to() {
-    local i
+    local i pos
     for i in $(seq 1 "${2:-6}"); do
-        wait_for "$1" 1 && return 0
+        if wait_for "$1" 1; then
+            pos=$(center_of_text "$1") || return 0
+            [ "${pos#* }" -ge 90 ] && return 0
+        fi
         adb shell input swipe 225 190 225 300 600
         sleep 1
     done
