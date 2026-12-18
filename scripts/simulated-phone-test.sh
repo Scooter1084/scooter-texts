@@ -1765,8 +1765,9 @@ fi
 # and the user's own sound stayed on the old one (December 2026).
 texts_channels() {
     adb shell dumpsys notification > "$OUT/channels-$1.txt" 2>/dev/null || true
-    grep -o "NotificationChannel{mId='\(fossify_messages\|texts_buzz_[0-9]*\|texts_received_[0-9]*\)'[^}]*mDeleted=false" "$OUT/channels-$1.txt" \
-        | sed "s/^NotificationChannel{mId='\([^']*\)'.*/\1/" | sort -u | wc -l | tr -d ' '
+    # one channel per line; its description has } inside, so the whole line is looked at
+    grep -E "NotificationChannel\{mId='(fossify_messages|texts_buzz_[0-9]+|texts_received_[0-9]+)'" "$OUT/channels-$1.txt" \
+        | grep "mDeleted=false" | grep -o -E "mId='[^']*'" | sort -u | wc -l | tr -d ' '
 }
 # Settings > Notifications: the buzz for all texts shows the one picked
 if open_setting "Triple" && wait_for 'Triple, chosen"' 8; then
@@ -2835,7 +2836,9 @@ if open_setting "The Enter key sends the text" && wait_for 'content-desc="The En
             else
                 fail "with Send on Enter the text is in the phone $ENTER_COPIES times, not once (see sms-enter.txt)"
             fi
-            if [ -z "$(message_box_text)" ]; then
+            # (an empty box reports its hint, "Write a text…", as its text)
+            ENTER_LEFT=$(message_box_text)
+            if [ -z "$ENTER_LEFT" ] || [ "$ENTER_LEFT" = "Write a text…" ]; then
                 pass "with Send on Enter the box is empty after sending"
             else
                 fail "with Send on Enter the box still has words after sending (see sent-with-enter)"
