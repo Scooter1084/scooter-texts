@@ -80,6 +80,7 @@ import com.scooter1084.texts.extensions.getMessages
 import com.scooter1084.texts.extensions.getPrivateContacts
 import com.scooter1084.texts.extensions.insertOrUpdateConversation
 import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.extensions.recycleBinCheck
 import com.scooter1084.texts.helpers.showScooterWhatsNew
 import com.scooter1084.texts.helpers.SEARCHED_MESSAGE_ID
 import com.scooter1084.texts.helpers.THREAD_ID
@@ -148,6 +149,7 @@ class MainActivity : SimpleActivity() {
         super.onResume()
         updateMenuColors()
         refreshMenuItems()
+        checkRecycleBin()
 
         getOrCreateConversationsAdapter().apply {
             if (storedTextColor != getProperTextColor()) {
@@ -268,9 +270,29 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    /** The recycle bin has texts in it: then it can be opened (to bring them back or empty it) even when switched off. */
+    private var binHasTexts = false
+
+    /** Looks (off the main thread) whether the recycle bin has anything in it, and shows or hides its menu entry. */
+    private fun checkRecycleBin() {
+        ensureBackgroundThread {
+            val hasTexts = try {
+                messagesDB.getRecycleBinCount() > 0
+            } catch (_: Exception) {
+                false
+            }
+            runOnUiThread {
+                if (isDestroyed || hasTexts == binHasTexts) return@runOnUiThread
+                binHasTexts = hasTexts
+                refreshMenuItems()
+            }
+        }
+    }
+
     private fun refreshMenuItems() {
         binding.mainMenu.requireToolbar().menu.apply {
-            findItem(R.id.show_recycle_bin).isVisible = config.useRecycleBin
+            // the bin switched off only sends texts deleted from now on straight away: what is in it stays reachable
+            findItem(R.id.show_recycle_bin).isVisible = config.useRecycleBin || binHasTexts
             findItem(R.id.show_archived).isVisible = config.isArchiveAvailable
             // the Spam entry says how many chats are waiting there, so nothing hides there unnoticed
             val spam = chatFlags.spamThreads.size
@@ -832,7 +854,7 @@ class MainActivity : SimpleActivity() {
             ensureBackgroundThread {
                 val searchQuery = "%$text%"
                 val filter = searchFilter
-                val messages = when (filter) {
+                val found = when (filter) {
                     SEARCH_NAMES -> emptyList()
                     // photos: by who sent or got them, or by the words sent with them
                     SEARCH_PHOTOS -> messagesDB.getMessagesWithAttachments().filter { message ->
@@ -845,6 +867,9 @@ class MainActivity : SimpleActivity() {
                     }
                     else -> messagesDB.getMessagesWithText(searchQuery)
                 }
+                // texts in the recycle bin stay out of search, as out of their chats (with the bin switched off since too)
+                val inBin = recycleBinCheck()
+                val messages = found.filterNot { inBin(it) }
                 val conversations = if (filter == SEARCH_EVERYTHING || filter == SEARCH_NAMES) {
                     conversationsDB.getConversationsWithText(searchQuery)
                 } else {

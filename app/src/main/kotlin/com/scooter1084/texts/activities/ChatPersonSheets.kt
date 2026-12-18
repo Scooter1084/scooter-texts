@@ -91,7 +91,7 @@ class ChatPersonSheets(
             }
             ui.caption(box, activity.getString(R.string.chat_sound_buzz))
             val buzzes = PersonSounds.choices(activity)
-            val current = if (hasOwn) buzzes.indexOfFirst { it.first == sounds.buzzFor(thread) } else 0
+            val current = buzzes.indexOfFirst { it.first == sounds.buzzFor(thread) }.coerceAtLeast(0)
             ui.choices(box, buzzes.map { it.second }, current) { index ->
                 PersonSounds.tryOut(activity, buzzes[index].first)
                 close()

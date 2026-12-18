@@ -96,15 +96,16 @@ class NotificationHelper(private val context: Context) {
         val shownSender = if (groupName != null && sender != null) GroupNames.firstName(sender) else sender
         val newMessage = context.getString(R.string.new_message)
         val whatCame = if (groupName != null) context.getString(R.string.new_message_in_group, groupName) else newMessage
+        // the channel for texts first, made if need be (with the sound and settings picked for texts in the phone's
+        // settings): after the buzz for all texts changed, that also makes again the channels of chats that have
+        // only their own sound, so they buzz the new way too (see PersonSounds)
+        val textsChannel = PersonSounds.defaultChannel(context)
         // a chat with its own sound uses its own channel (or an old per-chat one from before), but only while
         // that channel is still there: Android quietly drops a notification sent to a channel that's gone
         val customChannel = (PersonSounds(context).channelFor(threadId)
             ?: threadId.toString().takeIf { context.config.customNotifications.contains(it) })
             ?.takeIf { notificationManager.getNotificationChannel(it) != null }
-        val notificationChannelId = customChannel ?: PersonSounds.defaultChannel(context)
-        if (customChannel == null) {
-            createChannel(notificationChannelId, context.getString(R.string.channel_received_sms))
-        }
+        val notificationChannelId = customChannel ?: textsChannel
 
         val notificationId = threadId.hashCode()
         // tapping the notification opens the chat in a pop-up window, unless that is switched off
@@ -312,7 +313,9 @@ class NotificationHelper(private val context: Context) {
         val keptOffWatch = WatchLink.watchAppShowsTexts(context)
         if (keptOffWatch) builder.setLocalOnly(true)
 
-        if (isNoReplySms) {
+        // a text that can't be answered gets a Delete button, but only while deleted texts go to the recycle bin:
+        // with the bin off it would be gone for good at one tap, without being asked
+        if (isNoReplySms && context.config.useRecycleBin) {
             builder.addAction(
                 org.fossify.commons.R.drawable.ic_delete_vector,
                 context.getString(org.fossify.commons.R.string.delete),
@@ -392,6 +395,9 @@ class NotificationHelper(private val context: Context) {
             // close the app). So nothing here may stop the text getting a notification: without the shortcut
             // if need be, and the plain one as a last resort.
             ensureBackgroundThread {
+                // the buzz for all texts may have changed meanwhile, which replaces the channel: Android would drop
+                // a notification sent to the one that's gone
+                keepChannel(builder, notificationChannelId, threadId)
                 val posted = try {
                     try {
                         builder.setShortcutInfo(context.shortcutHelper.createOrUpdateShortcut(threadId))
@@ -422,6 +428,19 @@ class NotificationHelper(private val context: Context) {
             ensureBackgroundThread {
                 reportReceivedUsage(threadId)
             }
+        }
+    }
+
+    /**
+     * When [channelId] is no longer there (the buzz for all texts changed after it was picked, which makes the
+     * channels again), [builder] goes to the channel this chat uses now. Never fatal.
+     */
+    private fun keepChannel(builder: NotificationCompat.Builder, channelId: String, threadId: Long) {
+        try {
+            if (notificationManager.getNotificationChannel(channelId) != null) return
+            builder.setChannelId(PersonSounds(context).channelFor(threadId) ?: PersonSounds.defaultChannel(context))
+        } catch (e: Throwable) {
+            ReceiveProblems.note(context, "notification-channel", e)
         }
     }
 
@@ -618,8 +637,8 @@ class NotificationHelper(private val context: Context) {
     fun showPlainMessageNotification(threadId: Long, sender: String, body: String, groupLabel: String? = null) {
         val flags = ChatFlags(context)
         if (flags.isMuted(threadId)) return
+        // made if need be, with the sound and settings picked for texts (see PersonSounds)
         val channelId = PersonSounds.defaultChannel(context)
-        createChannel(channelId, context.getString(R.string.channel_received_sms))
         val notificationId = threadId.hashCode()
         // tapping it opens the chat in the pop-up window too (unless that is switched off), like the full one
         val chatScreen = if (context.config.openTextsInPopup) PopupChatActivity::class.java else ThreadActivity::class.java
@@ -706,6 +725,10 @@ class NotificationHelper(private val context: Context) {
         notificationManager.notify(notificationId, builder.build())
     }
 
+    /**
+     * The "Message not sent" channel. (The channel for texts is made by PersonSounds.defaultChannel, which keeps
+     * what was set on it in the phone's settings when the buzz for all texts changes.)
+     */
     private fun createChannel(id: String, name: String) {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -718,19 +741,8 @@ class NotificationHelper(private val context: Context) {
             setBypassDnd(false)
             enableLights(true)
             setSound(soundUri, audioAttributes)
-            // the normal buzz for every chat, picked in Settings
-            val isTexts = id == NOTIFICATION_CHANNEL_ID || id.startsWith(PersonSounds.DEFAULT_PREFIX)
-            val pattern = if (isTexts) {
-                PersonSounds.patternFor(context, context.config.defaultBuzz)
-            } else {
-                longArrayOf()
-            }
-            if (pattern == null) {
-                enableVibration(false)
-            } else {
-                enableVibration(true)
-                if (pattern.isNotEmpty()) vibrationPattern = pattern
-            }
+            // the phone's own buzz
+            enableVibration(true)
             notificationManager.createNotificationChannel(this)
         }
     }

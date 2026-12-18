@@ -182,7 +182,8 @@ settings_page_of() {
         "Private typing"|"Lock the whole app"|"Filter out spam") echo "Privacy and spam\"" ;;
         "Read it voice"|"Watch"|"Auto-reply") echo "Handy extras\"" ;;
         "Triple"|"Normal"|"Who only"|"Who and what"|"Bedtime quiet"|"＋ Make your own buzz"|"My buzz 1") echo "Notifications\"" ;;
-        "Off"|"5 seconds") echo "Sending\"" ;;
+        "Off"|"5 seconds"|"The Enter key sends the text") echo "Sending\"" ;;
+        "Deleted texts go to the bin first") echo "Archive and bin\"" ;;
         *) echo "" ;;
     esac
 }
@@ -418,7 +419,7 @@ PART="${PART:-}"
 in_part() {
     [ -z "$PART" ] && return 0
     case "$PART:$1" in
-        1:6|1:7|1:8|1:11|1:12|1:13|1:25) return 0 ;;
+        1:6|1:7|1:8|1:11|1:12|1:13|1:25|1:27) return 0 ;;
         2:9|2:10|2:14|2:15|2:16|2:26) return 0 ;;
         3:17|3:18|3:19|3:20|3:21|3:22|3:23|3:24) return 0 ;;
     esac
@@ -1760,11 +1761,31 @@ else
     fail "the Read it voice screen did not open"
 fi
 
+# How many "Received" channels the app has for texts (not counting a chat's own). Picking a buzz used to leave two,
+# and the user's own sound stayed on the old one (December 2026).
+texts_channels() {
+    adb shell dumpsys notification > "$OUT/channels-$1.txt" 2>/dev/null || true
+    grep -o "NotificationChannel{mId='\(fossify_messages\|texts_buzz_[0-9]*\|texts_received_[0-9]*\)'[^}]*mDeleted=false" "$OUT/channels-$1.txt" \
+        | sed "s/^NotificationChannel{mId='\([^']*\)'.*/\1/" | sort -u | wc -l | tr -d ' '
+}
 # Settings > Notifications: the buzz for all texts shows the one picked
 if open_setting "Triple" && wait_for 'Triple, chosen"' 8; then
     pass "picking a buzz for all texts shows it as picked"
+    sleep 2
+    BUZZ_CHANNELS=$(texts_channels triple)
+    if [ "$BUZZ_CHANNELS" = 1 ]; then
+        pass "after picking a buzz there is still just one Received channel for texts"
+    elif [ "$BUZZ_CHANNELS" = 0 ]; then
+        log "NOTE: no Received channel for texts was found after picking a buzz (see channels-triple.txt)"
+    else
+        fail "after picking a buzz there are $BUZZ_CHANNELS Received channels for texts, not one (see channels-triple.txt)"
+    fi
     tap 'text="Normal"' || true
-    sleep 1
+    sleep 3
+    BUZZ_CHANNELS=$(texts_channels normal)
+    if [ "$BUZZ_CHANNELS" -gt 1 ] 2>/dev/null; then
+        fail "after going back to Normal there are $BUZZ_CHANNELS Received channels for texts, not one (see channels-normal.txt)"
+    fi
 else
     snap "buzz-for-texts"
     fail "the buzz picked for all texts is not shown as picked"
@@ -2774,6 +2795,179 @@ if open_setting "Off" && wait_for 'Off, chosen"' 8; then
 else
     snap "undo-off"
     fail "could not set the Undo time to Off"
+fi
+go_to_chat_list || true
+fi
+
+# ---------------------------------------------------------------- 27. Send on Enter, the bin switched off, a text with no number
+# December 2026 fixes: with Send on Enter the box lost its text type; switching the bin off brought deleted texts back;
+# a text that came with no sender number was thrown away.
+if in_part 27; then
+log "Checking Send on Enter"
+ENTER_TEXT="Sent with the Enter key"
+if open_setting "The Enter key sends the text" && wait_for 'content-desc="The Enter key sends the text: On' 8; then
+    pass "Send on Enter can be turned on"
+    if open_visitor_chat; then
+        type_in_box "$ENTER_TEXT" || true
+        if [ "$(message_box_text)" = "$ENTER_TEXT" ]; then
+            adb shell input keyevent KEYCODE_ENTER
+            sleep 2
+            # a second Enter on the now empty box must send nothing
+            adb shell input keyevent KEYCODE_ENTER
+            ENTER_SENT=0
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+                sleep 2
+                adb shell content query --uri content://sms --projection body:type > "$OUT/sms-enter.txt" 2>&1 || true
+                if grep -F "body=$ENTER_TEXT" "$OUT/sms-enter.txt" | grep -q "type=2"; then ENTER_SENT=1; break; fi
+            done
+            sleep 4
+            adb shell content query --uri content://sms --projection body:type > "$OUT/sms-enter.txt" 2>&1 || true
+            dump_ui "$OUT/current.xml" || true
+            snap "sent-with-enter"
+            if [ "$ENTER_SENT" = 1 ]; then
+                pass "with Send on Enter the Enter key sends the text"
+            else
+                fail "with Send on Enter the Enter key did not send the text (see sent-with-enter, sms-enter.txt)"
+            fi
+            ENTER_COPIES=$(grep -c -F "body=$ENTER_TEXT" "$OUT/sms-enter.txt" || true)
+            if [ "$ENTER_COPIES" = 1 ]; then
+                pass "with Send on Enter one press sends the text only once"
+            else
+                fail "with Send on Enter the text is in the phone $ENTER_COPIES times, not once (see sms-enter.txt)"
+            fi
+            if [ -z "$(message_box_text)" ]; then
+                pass "with Send on Enter the box is empty after sending"
+            else
+                fail "with Send on Enter the box still has words after sending (see sent-with-enter)"
+            fi
+            # the keyboard is told it is a text box (before, it was told nothing, so keyboards turned things off)
+            adb shell dumpsys input_method > "$OUT/input-method-enter.txt" 2>&1 || true
+            ENTER_TYPE=$(grep -o "inputType=0x[0-9a-fA-F]*" "$OUT/input-method-enter.txt" | tail -1 | sed 's/inputType=//')
+            if [ -z "$ENTER_TYPE" ]; then
+                log "NOTE: the keyboard's view of the box could not be read (see input-method-enter.txt)"
+            elif [ $((ENTER_TYPE & 15)) = 1 ]; then
+                pass "with Send on Enter the keyboard is told the box is for text"
+            else
+                fail "with Send on Enter the keyboard is told the box is type $ENTER_TYPE, not text (see input-method-enter.txt)"
+            fi
+            hide_keyboard
+        else
+            fail "could not type a text to send with the Enter key"
+        fi
+    else
+        fail "could not open a chat to send with the Enter key"
+    fi
+    if open_setting "The Enter key sends the text" && wait_for 'content-desc="The Enter key sends the text: Off' 8; then
+        pass "Send on Enter can be turned off again"
+    else
+        snap "send-on-enter-back-off"
+        fail "could not turn Send on Enter off again"
+    fi
+else
+    snap "send-on-enter-on"
+    fail "could not turn Send on Enter on"
+fi
+
+log "Checking that switching the bin off keeps deleted texts out of their chat"
+BIN_TEXT="Bin check from the visitor"
+adb emu sms send "$VISITOR" "$BIN_TEXT" || true
+sleep 6
+close_shade || true
+if open_visitor_chat && wait_for "text=\"$BIN_TEXT\"" 15 && long_press "text=\"$BIN_TEXT\"" && sleep 1 && wait_for 'content-desc="Delete"' 8 && tap 'content-desc="Delete"' && wait_for 'android:id/button1' 8 && tap 'android:id/button1'; then
+    sleep 3
+    dump_ui "$OUT/current.xml" || true
+    if screen_has "text=\"$BIN_TEXT\""; then
+        snap "bin-text-still-there"
+        fail "a deleted text still shows in its chat (see bin-text-still-there)"
+    else
+        pass "a deleted text leaves its chat"
+    fi
+    if open_setting "Deleted texts go to the bin first" && wait_for 'content-desc="Deleted texts go to the bin first: Off' 8; then
+        pass "the recycle bin can be switched off"
+        dump_ui "$OUT/current.xml" || true
+        if screen_has 'text="Empty the bin"'; then
+            pass "with the bin switched off, what is in it can still be emptied"
+        else
+            snap "bin-off-no-empty"
+            fail "with the bin switched off the Empty the bin row is gone (see bin-off-no-empty)"
+        fi
+        if go_to_chat_list && tap 'content-desc="More options"' && wait_for 'text="Recycle bin"' 8; then
+            pass "with the bin switched off the Recycle bin is still in the menu while it has texts"
+        else
+            snap "bin-off-no-menu"
+            fail "with the bin switched off the Recycle bin is gone from the menu (see bin-off-no-menu)"
+        fi
+        adb shell input keyevent KEYCODE_BACK
+        if open_visitor_chat; then
+            sleep 2
+            dump_ui "$OUT/current.xml" || true
+            BIN_BACK=0
+            screen_has "text=\"$BIN_TEXT\"" && BIN_BACK=1
+            # a new text refreshes the open chat, which is when binned texts came back before
+            adb emu sms send "$VISITOR" "After the bin went off" || true
+            wait_for 'text="After the bin went off"' 15 || true
+            dump_ui "$OUT/current.xml" || true
+            screen_has "text=\"$BIN_TEXT\"" && BIN_BACK=1
+            snap "bin-off-chat"
+            if [ "$BIN_BACK" = 0 ]; then
+                pass "with the bin switched off, a text in the bin stays out of its chat"
+            else
+                fail "with the bin switched off, a deleted text came back into its chat (see bin-off-chat)"
+            fi
+        else
+            fail "could not open the chat after switching the bin off"
+        fi
+        if open_setting "Deleted texts go to the bin first" && wait_for 'content-desc="Deleted texts go to the bin first: On' 8; then
+            pass "the recycle bin can be switched back on"
+        else
+            snap "bin-back-on"
+            fail "could not switch the recycle bin back on"
+        fi
+    else
+        snap "bin-off"
+        fail "could not switch the recycle bin off"
+    fi
+else
+    snap "bin-delete"
+    fail "could not delete a text to the bin"
+fi
+go_to_chat_list || true
+
+log "Checking a text that comes with no sender number"
+# a text with an empty sender number, the words "Hi" (as a phone network hands it over)
+adb emu sms pdu 0004008100006221712100000002C834 > "$OUT/no-sender-pdu.txt" 2>&1 || true
+sleep 8
+close_shade || true
+app_prefs receive_problems > "$OUT/receive-problems-no-sender.txt" 2>/dev/null || true
+adb shell content query --uri content://sms/inbox --projection address:body > "$OUT/sms-no-sender.txt" 2>&1 || true
+if grep -q "address=Unknown sender" "$OUT/sms-no-sender.txt"; then
+    pass "a text with no sender number is kept, under Unknown sender"
+    if go_to_chat_list && wait_for 'Unknown sender' 15 && tap 'Unknown sender'; then
+        sleep 4
+        dump_ui "$OUT/current.xml" || true
+        snap "no-sender-chat"
+        # "Can't reply to short codes like this" in place of the box (the layout file writes the ' its own way)
+        if screen_has "reply to short codes"; then
+            pass "a text with no sender number can't be answered"
+        else
+            fail "a text with no sender number offers a box to answer it (see no-sender-chat)"
+        fi
+    else
+        snap "no-sender-chat"
+        fail "a text with no sender number has no chat to open (see no-sender-chat)"
+    fi
+    notifications_show > /dev/null 2>&1 || true
+    if awk -v pkg="$PKG" '/NotificationRecord\(/{p=0} index($0, "NotificationRecord(") && index($0, pkg){p=1} p' "$OUT/notifications.txt" | grep -q "Unknown sender"; then
+        if awk -v pkg="$PKG" '/NotificationRecord\(/{p=0} index($0, "NotificationRecord(") && index($0, pkg) && index($0, "Unknown sender"){p=1} p' "$OUT/notifications.txt" | grep -q '"Reply"'; then
+            fail "the notification for a text with no sender number offers Reply"
+        else
+            pass "the notification for a text with no sender number offers no Reply"
+        fi
+    fi
+elif grep -q "sms-no-sender" "$OUT/receive-problems-no-sender.txt"; then
+    fail "a text with no sender number reached the app but was not kept (see sms-no-sender.txt)"
+else
+    log "NOTE: the simulator did not deliver the text with no sender number, so that check was skipped (see no-sender-pdu.txt)"
 fi
 go_to_chat_list || true
 fi

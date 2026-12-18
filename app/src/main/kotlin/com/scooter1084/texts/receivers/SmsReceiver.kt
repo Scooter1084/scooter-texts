@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import com.scooter1084.texts.extensions.BlockedSender
 import com.scooter1084.texts.extensions.blockedSender
 import com.scooter1084.texts.extensions.chatFlags
+import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.findStoredSms
 import com.scooter1084.texts.extensions.getConversations
 import com.scooter1084.texts.extensions.getNameAndPhotoFromPhoneNumber
@@ -33,6 +34,7 @@ import com.scooter1084.texts.helpers.ReceiverUtils.isMessageFilteredOut
 import com.scooter1084.texts.helpers.AutoReply
 import com.scooter1084.texts.helpers.ReceiveNotices
 import com.scooter1084.texts.helpers.ReceiveProblems
+import com.scooter1084.texts.helpers.SpamFilter
 import com.scooter1084.texts.helpers.SpamNotice
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
@@ -70,10 +72,12 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         // this is how it has always worked, but need to revisit this.
-        val address = parts.last().originatingAddress.orEmpty()
-        if (address.isBlank()) {
+        // A text with no sender number is kept all the same, as the phone's own texting app does: in a chat of its
+        // own, under a stand-in sender. It can't be answered: the stand-in has letters in it, so Reply, an automatic
+        // reply and the chat's send box are never offered for it (see isShortCodeWithLetters).
+        val address = parts.last().originatingAddress.orEmpty().ifBlank {
             ReceiveProblems.note(appContext, "sms-no-sender")
-            return
+            UNKNOWN_SENDER
         }
         val subject = parts.last().pseudoSubject.orEmpty()
         val status = parts.last().status
@@ -198,15 +202,31 @@ class SmsReceiver : BroadcastReceiver() {
                 address
             }
             val flags = context.chatFlags
-            val hideWords = threadId > 0L && flags.isLocked(threadId)
-            val quiet = blocked == BlockedSender.UNKNOWN || (threadId > 0L && (flags.isMuted(threadId) || flags.isSpam(threadId)))
+            // The same checks as for a text that was stored (see afterStored and shouldTreatAsSpam), only without
+            // filing its chat anywhere: the text isn't in it yet. One that would be kept out of sight (a number not
+            // in contacts with that setting on, or one for Spam) shows neither who it is from nor its words.
+            val written = context.userHasWrittenTo(threadId)
+            val known = senderName != address || written == true
+            val inSpam = threadId > 0L && flags.isSpam(threadId) && (!known || flags.isSpamByUser(threadId))
+            val hasBlockedWord = try {
+                isMessageFilteredOut(context, body)
+            } catch (_: Exception) {
+                false
+            }
+            val looksLikeSpam = !known && written != null &&
+                (hasBlockedWord || (context.config.filterSpam && SpamFilter.looksLikeSpam(body, senderIsContact = false, userHasTextedThem = false)))
+            val filedAway = (blocked == BlockedSender.UNKNOWN && written != true) || inSpam || looksLikeSpam
+            val quiet = filedAway || (threadId > 0L && flags.isMuted(threadId))
+            // the privacy settings, and a locked or hidden chat, are applied there, as for a text's usual notification
             ReceiveNotices.textNotSaved(
                 context = context,
                 id = ReceiveNotices.rescuedTextId(date, address),
+                threadId = threadId,
+                address = address,
                 sender = senderName,
                 body = body,
-                hideWords = hideWords,
-                quiet = quiet
+                filedAway = filedAway,
+                quiet = quiet,
             )
         } catch (e: Throwable) {
             ReceiveProblems.note(context, "sms-rescue-notify", e)
@@ -370,6 +390,12 @@ class SmsReceiver : BroadcastReceiver() {
 
     companion object {
         private const val RETRY_MILLIS = 400L
+
+        /**
+         * Who a text with no sender number is stored as (Android's own texting app did the same). Never a number, so
+         * nothing is ever sent to it.
+         */
+        const val UNKNOWN_SENDER = "Unknown sender"
     }
 }
 

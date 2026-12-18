@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.scooter1084.texts.extensions.messagesDB
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,8 +15,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Photos, videos and files of a text that has to outlast the chat screen: a text still waiting its Undo time,
- * or a draft. A photo picked from the gallery can only be read while the chat that picked it is open, so each
- * one is copied into the app's own storage, and the copy is what gets sent or put back in the message box.
+ * a scheduled text, or a draft. A photo picked from the gallery can only be read while the chat that picked it is
+ * open, so each one is copied into the app's own storage, and the copy is what gets sent or put back in the
+ * message box. Once nothing uses a copy any more (the text went, or was deleted), [letGo] or [tidy] takes it away.
  */
 object KeptFiles {
     private const val DIR = "kept"
@@ -65,11 +67,13 @@ object KeptFiles {
         }
     }
 
-    /** Takes away copies nothing needs any more: a couple of days old and not in a draft or a waiting text. */
+    /**
+     * Takes away copies nothing needs any more: a couple of days old and not in a draft, a waiting text or a
+     * scheduled text (which can be weeks away). If any of those can't be read, nothing is taken away.
+     */
     fun tidy(context: Context) {
         try {
-            val inUse = (DraftFiles.allUris(context) + ChatSends.allUris(context))
-                .mapNotNull { Uri.parse(it).lastPathSegment }.toSet()
+            val inUse = inUse(context)
             val cutoff = System.currentTimeMillis() - TIDY_AFTER_MILLIS
             File(context.filesDir, DIR).listFiles()?.forEach { file ->
                 if (file.name !in inUse && file.lastModified() < cutoff) file.delete()
@@ -78,6 +82,40 @@ object KeptFiles {
             // tried again next time
         }
     }
+
+    /**
+     * A scheduled text went or was deleted in the chat: its copies are taken away now, unless something still uses
+     * them (a draft, a waiting text, another scheduled text, or [stillShown]: what is in the chat's message box, as
+     * while the text is being changed). Call it inside [DraftFiles.later], so a draft save asked for before it is
+     * written first. Only copies of this app's own are taken away; a problem leaves them for [tidy].
+     */
+    fun letGo(context: Context, uris: Collection<String>, stillShown: Collection<String>) {
+        try {
+            val names = uris.filter { isKept(context, it) }.mapNotNull { Uri.parse(it).lastPathSegment }
+            if (names.isEmpty()) return
+            val inUse = inUse(context) + stillShown.mapNotNull { Uri.parse(it).lastPathSegment }
+            val dir = File(context.filesDir, DIR)
+            names.filter { it !in inUse && isPlainName(it) }.forEach { File(dir, it).delete() }
+        } catch (_: Exception) {
+            // left for tidy
+        }
+    }
+
+    /**
+     * The names of the copies a draft, a waiting text or a scheduled text (which can be weeks away) still uses.
+     * Throws if any of those can't be read.
+     */
+    private fun inUse(context: Context): Set<String> {
+        val scheduled = context.messagesDB.getAllScheduledMessages()
+            .flatMap { it.attachment?.attachments.orEmpty() }
+            .map { it.uriString }
+        return (DraftFiles.allUris(context) + ChatSends.allUris(context) + scheduled)
+            .mapNotNull { Uri.parse(it).lastPathSegment }.toSet()
+    }
+
+    /** A name as [keep] makes it (letters, digits, dashes and dots, not starting with a dot): only ever a file in the copies' folder. */
+    private fun isPlainName(name: String): Boolean =
+        name.isNotEmpty() && !name.startsWith(".") && name.all { it.isLetterOrDigit() || it == '-' || it == '.' }
 }
 
 /**

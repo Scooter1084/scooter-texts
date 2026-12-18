@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.app.AlarmManagerCompat
 import androidx.core.app.NotificationCompat
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -21,8 +22,11 @@ import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.extensions.draftsDB
 import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.notificationHelper
+import com.scooter1084.texts.messaging.GroupStandIns
 import com.scooter1084.texts.messaging.SendOutcome
-import com.scooter1084.texts.messaging.sendMessageForOutcome
+import com.scooter1084.texts.messaging.SendReport
+import com.scooter1084.texts.messaging.partlySentNote
+import com.scooter1084.texts.messaging.sendMessageForReport
 import com.scooter1084.texts.models.Attachment
 import com.scooter1084.texts.models.Draft
 import com.scooter1084.texts.receivers.ChatSendReceiver
@@ -73,8 +77,15 @@ object ChatSends {
         val sending: Boolean = false,
     )
 
-    /** What happened when its time came. */
-    class Result(val waiting: Waiting, val outcome: SendOutcome)
+    /**
+     * What happened when its time came. When only part of it went, [waiting] is just what didn't go (kept as the
+     * chat's draft, and put back in the box like a text that couldn't go), [outcome] is FAILED for that part, and
+     * [report] says what went. What went is never in it, so nothing goes twice.
+     */
+    class Result(val waiting: Waiting, val outcome: SendOutcome, val report: SendReport? = null) {
+        /** Some of it went, but not all of it. */
+        val partly: Boolean get() = report?.partly == true
+    }
 
     private val lock = Any()
 
@@ -133,8 +144,9 @@ object ChatSends {
     /**
      * Sends it now (its time is up, or the next text is being sent). Null if it was already sent, is being sent,
      * or was undone. A text that can't go (or is long past its time, or the phone restarted since) is always kept
-     * as the chat's draft. [onScreen]: the chat is really showing and puts it back in its box itself; otherwise
-     * a "not sent" notification says so too, and an open chat is told through [watch].
+     * as the chat's draft. One that only partly went keeps only what didn't go (see [Result]). [onScreen]: the chat
+     * is really showing and puts it back in its box itself; otherwise a notification says so too, and an open chat
+     * is told through [watch].
      */
     fun sendNow(context: Context, id: Int, onScreen: Boolean): Result? {
         val app = context.applicationContext
@@ -151,10 +163,18 @@ object ChatSends {
         }
         val failed = result.outcome != SendOutcome.HANDED_OFF
         if (failed) {
+            if (result.partly) {
+                // only what didn't go is kept from now on: if the app stops before it's a draft, only that comes back
+                synchronized(lock) {
+                    if (read(app, id) != null) write(app, result.waiting.copy(sending = true))
+                }
+            }
             // the draft is written first; only then is it forgotten here (if the app stops in between, it is
             // found again the next time the app starts)
             keepAsDraft(app, result.waiting) { done(app, id) }
-            if (onScreen) {
+            if (result.partly) {
+                tellWhatDidNotGo(app, result, onScreen)
+            } else if (onScreen) {
                 if (tooLate && result.waiting.kind == KIND_TEXT) app.toast(R.string.chat_send_kept_in_box)
             } else {
                 tellNotSent(app, result.waiting)
@@ -174,7 +194,7 @@ object ChatSends {
         val files = KeptFiles.keep(app, waiting.files)
         val sent = waiting.copy(files = files)
         val attachments = files.map { Attachment(null, -1L, it.uri, it.mimetype, 0, 0, it.filename) }
-        val outcome = app.sendMessageForOutcome(
+        val report = app.sendMessageForReport(
             text = sent.text,
             addresses = sent.addresses,
             subId = sent.subId,
@@ -182,16 +202,40 @@ object ChatSends {
             messageId = sent.resend,
             showErrors = onScreen,
         )
-        return Result(sent, outcome)
+        if (!report.partly) {
+            // a group text that went to nobody shows as not sent in the group chat: sent again from the box, it goes in
+            // that place (only to the people whose copy didn't go), never as a second copy
+            val kept = if (report.retryIn != null) sent.copy(resend = report.retryIn) else sent
+            return Result(kept, report.outcome, report)
+        }
+        // Only part of it went. Only what didn't go is kept to send again, never what went, so nothing goes twice:
+        // the photos and files that didn't go, and the words when they didn't (they go with the last photo). A group
+        // text that didn't reach everyone keeps nothing: from here it could only go to the whole chat again.
+        val left = sent.copy(
+            text = if (report.wordsSent) "" else sent.text,
+            typed = if (report.wordsSent) "" else sent.typed,
+            files = report.filesNotSent.mapNotNull { files.getOrNull(it) },
+            resend = null,
+        )
+        return Result(left, SendOutcome.FAILED, report)
     }
 
     /**
      * When the app starts: every text still waiting is looked at. One still in time waits on (its alarm is set
      * again); one long past its time, or from before the phone restarted, becomes a draft with a "not sent"
      * notification; one the app stopped in the middle of sending becomes a draft with a "may not have been
-     * sent" notification.
+     * sent" notification. A group text's copy in the group chat still saying "Sending…" (the app stopped before the
+     * phone reported back) shows how it went.
      */
-    fun afterAppStart(context: Context) = sweep(context.applicationContext, phoneRestarted = false)
+    fun afterAppStart(context: Context) {
+        val app = context.applicationContext
+        try {
+            GroupStandIns.afterAppStart(app)
+        } catch (_: Throwable) {
+            // looked at again the next time
+        }
+        sweep(app, phoneRestarted = false)
+    }
 
     /** After a restart nothing waiting is sent (it becomes a draft, and the user is told); after an update or a clock change the wait carries on. */
     fun afterRestartOrUpdate(context: Context, phoneRestarted: Boolean) = sweep(context.applicationContext, phoneRestarted)
@@ -276,34 +320,87 @@ object ChatSends {
     /** The app stopped while it was being sent: it is a draft now, and the user should check the chat before sending it again. */
     private fun tellMaybeSent(context: Context, waiting: Waiting) {
         try {
-            val manager = context.notificationManager
-            manager.createNotificationChannel(
-                NotificationChannel(CHECK_CHANNEL, context.getString(R.string.send_check_channel), NotificationManager.IMPORTANCE_HIGH)
+            tellCheck(
+                context,
+                CHECK_NOTIFICATION_BASE + Math.floorMod(waiting.id, CHECK_NOTIFICATION_SPREAD),
+                chatOf(context, waiting),
+                context.getString(R.string.send_check_title, who(context, waiting)),
+                context.getString(R.string.send_check_body),
             )
-            val notificationId = CHECK_NOTIFICATION_BASE + Math.floorMod(waiting.id, CHECK_NOTIFICATION_SPREAD)
-            val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, chatOf(context, waiting))
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val body = context.getString(R.string.send_check_body)
-            val notification = NotificationCompat.Builder(context, CHECK_CHANNEL)
-                .setSmallIcon(R.drawable.ic_messenger)
-                .setColor(context.getProperPrimaryColor())
-                .setContentTitle(context.getString(R.string.send_check_title, who(context, waiting)))
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setContentIntent(PendingIntent.getActivity(context, notificationId, open, flags))
-                .setAutoCancel(true)
-                .build()
-            manager.notify(notificationId, notification)
         } catch (_: Throwable) {
             // notifications are switched off for the app: the draft is still there
         }
     }
 
-    private fun who(context: Context, waiting: Waiting): String = try {
-        waiting.addresses.joinToString(", ") { SimpleContactsHelper(context).getNameFromPhoneNumber(it) }
+    /**
+     * Only part of it went: says what didn't (what didn't go is back in the box, and is the chat's draft). On the
+     * screen when the chat is showing, otherwise in a notification.
+     */
+    private fun tellWhatDidNotGo(app: Context, result: Result, onScreen: Boolean) {
+        val report = result.report ?: return
+        try {
+            val note = app.partlySentNote(report, filesKept = true)
+            if (onScreen) {
+                app.toast(msg = note, length = Toast.LENGTH_LONG)
+            } else {
+                tellCheck(
+                    app,
+                    CHECK_NOTIFICATION_BASE + Math.floorMod(result.waiting.id, CHECK_NOTIFICATION_SPREAD),
+                    chatOf(app, result.waiting),
+                    app.getString(R.string.partly_sent_title, who(app, result.waiting)),
+                    note,
+                )
+            }
+        } catch (_: Throwable) {
+            // notifications are switched off for the app: what didn't go is still the chat's draft
+        }
+    }
+
+    /**
+     * Only part of a text sent some other way went (a scheduled text, a reply from a notification), and nothing of
+     * it was kept: a notification says what didn't go ([note]). Never takes the app down.
+     */
+    fun tellPartlySent(context: Context, addresses: List<String>, threadId: Long, note: String) {
+        try {
+            tellCheck(
+                context,
+                CHECK_NOTIFICATION_BASE + Math.floorMod(System.currentTimeMillis().toInt(), CHECK_NOTIFICATION_SPREAD),
+                threadId,
+                context.getString(R.string.partly_sent_title, who(context, addresses)),
+                note,
+            )
+        } catch (_: Throwable) {
+            // notifications are switched off for the app
+        }
+    }
+
+    /** A notification asking the user to check a chat ([threadId]) before sending anything again. */
+    private fun tellCheck(context: Context, notificationId: Int, threadId: Long, title: String, body: String) {
+        val manager = context.notificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHECK_CHANNEL, context.getString(R.string.send_check_channel), NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = Intent(context, ThreadActivity::class.java).putExtra(THREAD_ID, threadId)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val notification = NotificationCompat.Builder(context, CHECK_CHANNEL)
+            .setSmallIcon(R.drawable.ic_messenger)
+            .setColor(context.getProperPrimaryColor())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(context, notificationId, open, flags))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(notificationId, notification)
+    }
+
+    private fun who(context: Context, waiting: Waiting): String = who(context, waiting.addresses)
+
+    private fun who(context: Context, addresses: List<String>): String = try {
+        addresses.joinToString(", ") { SimpleContactsHelper(context).getNameFromPhoneNumber(it) }
     } catch (_: Exception) {
-        waiting.addresses.joinToString(", ")
+        addresses.joinToString(", ")
     }
 
     /** Its chat; worked out from who it's to if it was held before the chat had one. */

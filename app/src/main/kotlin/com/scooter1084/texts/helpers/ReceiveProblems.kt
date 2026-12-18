@@ -13,6 +13,7 @@ import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.notificationManager
 import com.scooter1084.texts.R
 import com.scooter1084.texts.activities.MainActivity
+import com.scooter1084.texts.extensions.config
 
 /**
  * A short note, kept on the phone only, each time something went wrong while a text was arriving: when, at
@@ -86,32 +87,72 @@ object ReceiveNotices {
         RESCUED_BASE + ((date xor address.hashCode().toLong()) and 0xFFFFL).toInt()
 
     /**
-     * Shows a text that arrived but couldn't be saved yet, so it can be read anyway. [hideWords] keeps who and what
-     * off the screen (a locked or hidden chat); [quiet] makes no sound (a muted chat or one in Spam).
+     * Shows a text that arrived but couldn't be saved yet, so it can be read anyway, by the same rules as a text's
+     * usual notification (NotificationHelper.showMessageNotification): a locked or hidden chat ([threadId]) never
+     * shows the words, and a hidden one not who it is from either; the pop-up banner and the lock screen show only
+     * what "On pop-ups and the lock screen, show" allows (and the chat's own "hide on the lock screen"). A text that
+     * would be kept out of sight ([filedAway]: a number not in contacts with that setting on, or one for Spam) shows
+     * neither who nor what, like the quiet Spam note. With the chat not known (0: the phone couldn't say), it could
+     * be a locked or hidden one, so it is taken as one while there are any. [quiet] makes no sound (a muted chat, or
+     * one kept out of sight); bedtime quiet counts too.
      */
-    fun textNotSaved(context: Context, id: Int, sender: String, body: String, hideWords: Boolean, quiet: Boolean) {
+    fun textNotSaved(
+        context: Context,
+        id: Int,
+        threadId: Long,
+        address: String,
+        sender: String,
+        body: String,
+        filedAway: Boolean,
+        quiet: Boolean,
+    ) {
+        val helper = NotificationHelper(context)
+        val flags = ChatFlags(context)
+        val chatKnown = threadId > 0L
+        val maybeHidden = if (chatKnown) flags.isHidden(threadId) else flags.hiddenThreads.isNotEmpty()
+        val maybeLocked = if (chatKnown) flags.isLocked(threadId) else flags.lockedThreads.isNotEmpty()
+        val isHidden = filedAway || maybeHidden
+        val hideWords = isHidden || maybeLocked
+        val newText = context.getString(R.string.text_not_saved_private_title)
         val note = context.getString(R.string.text_not_saved_note)
-        val title = if (hideWords) context.getString(R.string.text_not_saved_private_title) else sender
-        val words = if (hideWords) note else "$body\n\n$note"
-        val publicCopy = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_messenger)
-            .setContentTitle(context.getString(R.string.text_not_saved_private_title))
-            .setContentText(note)
-            .build()
+        // who it is from, named as on a text's usual notification (its nickname first); never for a hidden chat
+        val who = if (isHidden) null else Nicknames(context).get(address) ?: sender
+        val bannerShows = context.config.lockScreenVisibilitySetting
+        val lockShows = when {
+            isHidden -> LOCK_SCREEN_NOTHING
+            chatKnown -> helper.lockScreenShows(threadId, flags)
+            hideWords -> maxOf(bannerShows, LOCK_SCREEN_SENDER)
+            else -> bannerShows
+        }
+        val bedtime = try {
+            Bedtime.silences(context, threadId)
+        } catch (_: Exception) {
+            false
+        }
+        val silent = quiet || bedtime
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_messenger)
             .setColor(context.getProperPrimaryColor())
-            .setContentTitle(title)
+            .setContentTitle(if (who != null) helper.orangeName(who) else newText)
             .setContentText(if (hideWords) note else body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(words))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (hideWords) note else "$body\n\n$note"))
             .setContentIntent(openApp(context, id))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicCopy)
-            .setSilent(quiet)
+            .setSilent(silent)
             .setAutoCancel(true)
-        post(context, id, builder)
+            // its own group from the start, so the quiet re-post that ends the banner changes nothing else
+            .setGroup(helper.bannerGroup(id))
+        if (bannerShows != LOCK_SCREEN_SENDER_MESSAGE) {
+            // the banner that pops up: "Who only" shows who, "Nothing" (and a hidden chat) just "New text"
+            builder.setCustomHeadsUpContentView(helper.bannerView(bannerShows, who, newText, newText))
+        }
+        // with the app lock on, it stays off the watch (it can't ask for the lock)
+        if (context.config.isAppPasswordProtectionOn) builder.setLocalOnly(true)
+        // the lock screen's own copy, last: with "Who and text" it is the whole notification
+        helper.setLockScreenCopy(builder, CHANNEL_ID, lockShows, who ?: newText, newText, newText)
+        // the banner goes after about 2 seconds, as a text's usual one does (and then the pull-down shows it all)
+        if (post(context, id, builder)) helper.endBannerSoon(id, builder)
     }
 
     /** The download notices of picture texts still waiting, by number; null when the phone's store didn't answer. */
@@ -194,16 +235,19 @@ object ReceiveNotices {
         return PendingIntent.getActivity(context, requestCode, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun post(context: Context, id: Int, builder: NotificationCompat.Builder) {
-        try {
+    /** True when it was shown. */
+    private fun post(context: Context, id: Int, builder: NotificationCompat.Builder): Boolean {
+        return try {
             val manager = context.notificationManager
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, context.getString(R.string.receive_notice_channel), NotificationManager.IMPORTANCE_HIGH)
             )
             manager.notify(id, builder.build())
+            true
         } catch (e: Exception) {
             // notifications are switched off for the app, or the phone refused: noted, never a crash
             ReceiveProblems.note(context, "receive-notice", e)
+            false
         }
     }
 }

@@ -1391,22 +1391,43 @@ fun Context.getRecycledThreadMessages(threadId: Long): List<Message> {
     }
 }
 
+/**
+ * Once a day: texts in the recycle bin for over 30 days are deleted for good. Also with the bin switched off since:
+ * that setting only decides where texts deleted from now on go, and what is in the bin still goes after 30 days.
+ * Texts already in the bin before this app version get their 30 days counted from its first run (see
+ * [binCountedFrom]): with the bin switched off, the versions before it showed them in their chats again and never
+ * deleted them, so they still had them.
+ */
 fun Context.checkAndDeleteOldRecycleBinMessages(callback: (() -> Unit)? = null) {
-    if (
-        config.useRecycleBin
-        && config.lastRecycleBinCheck < System.currentTimeMillis() - DAY_SECONDS * 1000
-    ) {
+    val countedFrom = binCountedFrom()
+    if (config.lastRecycleBinCheck < System.currentTimeMillis() - DAY_SECONDS * 1000) {
         config.lastRecycleBinCheck = System.currentTimeMillis()
         ensureBackgroundThread {
             try {
                 val old = System.currentTimeMillis() - MONTH_SECONDS * 1000L
-                deleteRecycledForGood(messagesDB.getRecycleBinEntries().filter { it.deletedTS < old })
+                deleteRecycledForGood(messagesDB.getRecycleBinEntries().filter { maxOf(it.deletedTS, countedFrom) < old })
                 callback?.invoke()
             } catch (_: Exception) {
             }
         }
     }
 }
+
+/**
+ * When the recycle bin's 30 days start for texts put there before this app version: its first run, noted then.
+ * Their time in the bin itself stays as it was, so a newer text that got the same number never counts as put there.
+ */
+private fun Context.binCountedFrom(): Long {
+    val prefs = applicationContext.getSharedPreferences(BIN_PURGE_PREFS, Context.MODE_PRIVATE)
+    val noted = prefs.getLong(KEY_BIN_COUNTED_FROM, 0L)
+    if (noted > 0L) return noted
+    val now = System.currentTimeMillis()
+    prefs.edit().putLong(KEY_BIN_COUNTED_FROM, now).apply()
+    return now
+}
+
+private const val BIN_PURGE_PREFS = "recycle_bin_purge"
+private const val KEY_BIN_COUNTED_FROM = "counted_from"
 
 fun Context.emptyMessagesRecycleBin() {
     val entries = try {

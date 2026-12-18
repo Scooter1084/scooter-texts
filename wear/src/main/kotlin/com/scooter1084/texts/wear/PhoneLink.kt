@@ -46,6 +46,7 @@ class PhoneLink(private val context: Context) {
 
     companion object {
         const val APP_LOCK = "app_lock"
+        const val PARTLY_SENT = "partly_sent"
         private const val ANSWER_MILLIS = 15_000L
         const val PATH_CHATS = "/scooter/chats"
         const val PATH_THREAD = "/scooter/thread"

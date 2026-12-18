@@ -1109,4 +1109,15 @@
         <item>Cocoa</item>
         <item>Slate</item>
     </string-array>
+    <!-- Sending: only part of a text went -->
+    <string name="partly_sent_title">Part of your text to %s didn\'t go</string>
+    <string name="partly_sent_files_kept">Part of it didn\'t go. What didn\'t go is back in the message box.</string>
+    <string name="partly_sent_files_lost">Part of it didn\'t go: some photos or files (and the words, if any). Check the chat before sending again.</string>
+    <string name="partly_sent_not_to_one">Sent, but not to %s. Their own chat shows it as not sent, and you can try again there.</string>
+    <string name="partly_sent_not_to_many">Sent, but not to %s. Their own chats show it as not sent, and you can try again there.</string>
+    <string name="partly_sent_skipped_one">Not sent to %s: it isn\'t a phone number.</string>
+    <string name="partly_sent_skipped_many">Not sent to %s: they aren\'t phone numbers.</string>
+    <!-- Sending: Try again on a text that can't be tried again -->
+    <string name="resend_not_failed_any_more">Not sent: that text was already sent again (or is being sent), or it was deleted. Check the chat before sending it again.</string>
+    <string name="resend_group_not_known">Not sent: who already got this group text isn\'t known, so it can\'t be tried again here. Check each person\'s own chat, and try it again there if it didn\'t go.</string>
 </resources>

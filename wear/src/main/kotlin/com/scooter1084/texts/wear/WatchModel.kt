@@ -26,7 +26,7 @@ import java.util.UUID
 
 enum class Load { LOADING, READY, NO_PHONE, FAILED, APP_LOCK }
 
-enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE, APP_LOCK }
+enum class SendStage { REVIEW, COUNTDOWN, SENDING, SENT, NOT_SURE, APP_LOCK, PARTLY_SENT }
 
 data class Chat(
     val id: Long,
@@ -557,7 +557,8 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             }
             sendStage = SendStage.SENDING
             val result = withContext(NonCancellable) { deliver(request) }
-            if (result == SendStage.SENT) onSent()
+            // partly sent counts as sent here: the draft goes, so it can't be sent again to the people who got it
+            if (result == SendStage.SENT || result == SendStage.PARTLY_SENT) onSent()
             sendStage = result
         }
     }
@@ -702,6 +703,8 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             when {
                 answer.optBoolean("ok") -> SendStage.SENT
                 answer.optString("error") == PhoneLink.APP_LOCK -> SendStage.APP_LOCK
+                // a group text that went to some of the people: never offered again (they'd get it twice)
+                answer.optString("error") == PhoneLink.PARTLY_SENT -> SendStage.PARTLY_SENT
                 else -> SendStage.NOT_SURE
             }
         } catch (_: Exception) {

@@ -998,6 +998,10 @@ private fun SendingStatus(stage: SendStage, left: Int, emoji: String?, to: Strin
                 Note(stringResource(R.string.not_sure_sent))
                 BigChip(stringResource(R.string.ok), primary = true, onClick = onOk)
             }
+            SendStage.PARTLY_SENT -> {
+                Note(stringResource(R.string.partly_sent))
+                BigChip(stringResource(R.string.ok), primary = true, onClick = onOk)
+            }
             SendStage.REVIEW -> Unit
         }
     }
@@ -1253,6 +1257,10 @@ private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () ->
             }
             SendStage.NOT_SURE -> {
                 item { Note(stringResource(R.string.not_sure_sent)) }
+                item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }
+            }
+            SendStage.PARTLY_SENT -> {
+                item { Note(stringResource(R.string.partly_sent)) }
                 item { BigChip(stringResource(R.string.back_to_chat), primary = true, onClick = onDone) }
             }
         }

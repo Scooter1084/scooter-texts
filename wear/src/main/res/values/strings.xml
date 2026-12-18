@@ -30,6 +30,7 @@
     <string name="undo">Undo</string>
     <string name="sending">Sending…</string>
     <string name="sent">✓ Sent</string>
+    <string name="partly_sent">Sent, but it may not have gone to everyone. Your phone says who it missed.</string>
     <string name="not_sure_sent">Your phone didn\'t confirm it. Check the chat before sending again.</string>
     <string name="back_to_chat">Back to chat</string>
     <string name="find_person">Find a person</string>

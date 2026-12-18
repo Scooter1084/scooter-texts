@@ -51,6 +51,7 @@ import android.provider.Telephony.Sms.STATUS_NONE
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionInfo
+import android.text.InputType
 import android.text.TextUtils
 import android.text.format.DateUtils
 import android.text.format.DateUtils.FORMAT_NO_YEAR
@@ -514,6 +515,12 @@ open class ThreadActivity : SimpleActivity() {
     private var isLaunchedFromShortcut = false
 
     private var isScheduledMessage: Boolean = false
+
+    /** A scheduled text is being saved (its photos copied): another tap meanwhile doesn't schedule it twice. */
+    private var schedulingNow = false
+
+    /** Send does nothing until then (SystemClock.uptimeMillis), just after "sent while you were changing it". */
+    private var sendPausedUntil = 0L
     private var isGroupMessageConfirmationVisible = false
     private var messageToResend: Long? = null
     private var scheduledMessage: Message? = null
@@ -1014,12 +1021,10 @@ open class ThreadActivity : SimpleActivity() {
                 if (isRecycleBin) {
                     getRecycledThreadMessages(threadId)
                 } else {
-                    // only the newest texts are read (a long chat used to load every text it ever had)
-                    val newest = if (config.useRecycleBin) {
-                        messagesDB.getNewestNonRecycledThreadMessages(threadId, MESSAGES_LIMIT * 2)
-                    } else {
-                        messagesDB.getNewestThreadMessages(threadId, MESSAGES_LIMIT * 2)
-                    }
+                    // only the newest texts are read (a long chat used to load every text it ever had). Texts in the
+                    // recycle bin stay out of the chat whether the bin is on or off: the setting only decides where
+                    // new deletions go
+                    val newest = messagesDB.getNewestNonRecycledThreadMessages(threadId, MESSAGES_LIMIT * 2)
                     (newest + messagesDB.getScheduledThreadMessages(threadId)).distinctBy { it.id }
                 }
             } catch (e: Exception) {
@@ -1068,11 +1073,12 @@ open class ThreadActivity : SimpleActivity() {
             // the texts first (the privately stored contacts are read further down, and only if a name is missing)
             val cachedMessagesCode = messages.hashCode()
             if (!isRecycleBin) {
-                messages = getMessages(threadId)
-                if (config.useRecycleBin) {
-                    // only the very texts put in the bin (a newer text can get a deleted one's number)
-                    messages = withoutRecycled(messages)
-                }
+                // the chat's scheduled texts are added here, an overdue one too (getMessages leaves those out): it
+                // stays in the chat, to be sent, changed or deleted
+                messages = getMessages(threadId, includeScheduledMessages = false) + scheduledTexts()
+                // texts in the recycle bin stay out of the chat, whether the bin is on or off; only the very texts
+                // put in the bin (a newer text can get a deleted one's number)
+                messages = withoutRecycled(messages)
                 messages = messages.toSortedMessages()
             }
 
@@ -1129,6 +1135,8 @@ open class ThreadActivity : SimpleActivity() {
                     return@ensureBackgroundThread
                 }
 
+                // a list of its own (the empty one may be shared, e.g. with a text's people)
+                participants = ArrayList()
                 numbers.forEach { number ->
                     val phoneNumber = PhoneNumber(number, 0, "", number)
                     val contact = SimpleContact(
@@ -1163,6 +1171,16 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * This chat's scheduled texts, overdue ones too: one that couldn't go in time stays in the chat until it is sent
+     * or deleted (its notification says to open the chat for it). Off the screen's thread.
+     */
+    private fun scheduledTexts(): List<Message> = try {
+        messagesDB.getScheduledThreadMessages(threadId)
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun canReuseLoadedThread(
@@ -1649,6 +1667,8 @@ open class ThreadActivity : SimpleActivity() {
         when {
             any is Message && any.isScheduled -> showScheduledMessageInfo(any)
             any is Message && any.body.isNotBlank() -> offerReadIt(any)
+            // a chat that can't take a reply: a text that didn't go can't be sent again either
+            any is ThreadError && isSpecialNumber() -> toast(R.string.invalid_short_code)
             any is ThreadError -> {
                 // what's being typed is never replaced: the text that didn't go is put after it
                 val box = binding.messageHolder.threadTypeMessage
@@ -1789,18 +1809,33 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
+    /** Reads the texts before [cutoff] into the chat. The ones that were added; none when there are no more. */
     private fun fetchOlderMessages(cutoff: Int): List<Message> {
-        val olderFromProvider = getMessages(threadId, cutoff)
-        val messageSnapshot = messages.toSortedMessages()
-        val older = olderFromProvider.filterNotInByKey(messageSnapshot) { it.getStableId() }
-
-        if (older.isEmpty()) {
+        // the recycle bin shows only its own texts, all read when it opened
+        if (isRecycleBin) {
             allMessagesFetched = true
-            return older
+            return emptyList()
         }
-
-        messages = (older + messageSnapshot).toSortedMessages()
-        return older
+        val inBin = recycleBinCheck()
+        var from = cutoff
+        var more = true
+        while (more) {
+            val olderFromProvider = getMessages(threadId, from, includeScheduledMessages = false)
+            if (olderFromProvider.isEmpty()) break
+            val messageSnapshot = messages.toSortedMessages()
+            // texts in the recycle bin stay out of the chat here too, whether the bin is on or off
+            val older = olderFromProvider.filterNotInByKey(messageSnapshot) { it.getStableId() }.filterNot { inBin(it) }
+            if (older.isNotEmpty()) {
+                messages = (older + messageSnapshot).toSortedMessages()
+                return older
+            }
+            // every one of these is in the bin (or shown already): the ones before them are read next
+            val next = olderFromProvider.minOf { it.date }
+            more = next < from
+            from = next
+        }
+        allMessagesFetched = true
+        return emptyList()
     }
 
     private fun loadConversation() {
@@ -1877,28 +1912,44 @@ open class ThreadActivity : SimpleActivity() {
             }
 
             if (config.sendOnEnter) {
-                threadTypeMessage.inputType = EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+                // The keyboard is told this is a one-line text box with a Send key (a box of several lines gets a
+                // new-line key instead), with capitals at the start of sentences and corrections as usual. The box
+                // itself still shows a long text over several lines, so it can be read back before it goes.
+                // (Until December 2026 the keyboard was told no kind of text at all: one line, and some keyboards
+                // turned their suggestions off.)
+                threadTypeMessage.setRawInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                )
                 threadTypeMessage.imeOptions = EditorInfo.IME_ACTION_SEND
                 threadTypeMessage.setOnEditorActionListener { _, action, _ ->
-                    if (action == EditorInfo.IME_ACTION_SEND) {
-                        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-                        return@setOnEditorActionListener true
+                    when (action) {
+                        EditorInfo.IME_ACTION_SEND -> {
+                            sendOnEnter()
+                            true
+                        }
+                        // a keyboard that also says "Done" after "Send" for the same press: nothing more is sent, and
+                        // the keyboard stays up for the next text
+                        EditorInfo.IME_ACTION_DONE -> true
+                        else -> false
                     }
-                    false
                 }
 
+                // Enter from a keyboard that sends keys (or a keyboard plugged in): sent once, when the key comes up.
+                // Pressing it down only keeps it from starting a new line; Shift+Enter still starts one.
                 threadTypeMessage.setOnKeyListener { _, keyCode, event ->
-                    if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP) {
-                        sendWithUndo()
-                        return@setOnKeyListener true
-                    }
-                    false
+                    val isEnter = keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (!isEnter || event.isShiftPressed) return@setOnKeyListener false
+                    if (event.action == KeyEvent.ACTION_UP) sendOnEnter()
+                    true
                 }
             }
 
             confirmManageContacts.setOnClickListener {
                 hideKeyboard()
                 threadAddContacts.beGone()
+                // each change already brings up the chat with exactly those people (see goToPeopleChat): while it is
+                // on its way there, it isn't opened a second time
+                if (switchingChat) return@setOnClickListener
 
                 val numbers = HashSet<String>()
                 participants.forEach { contact ->
@@ -2335,12 +2386,17 @@ open class ThreadActivity : SimpleActivity() {
      * Someone was added to or taken off this chat: the chat with exactly those people comes up right away, with its
      * texts, or blank when there's no chat with them yet (nothing is sent). The "add people" box stays open there, and
      * what was typed goes along. A hidden chat asks for the fingerprint or screen lock first; without it, the change
-     * is undone.
+     * is undone. So is a change that leads to no other chat (the same people, or the phone can't say which chat):
+     * the people in the box are always the people of the chat on screen, and a text sent from it goes only to them.
+     * While the chat is changing, nothing can be sent from here (see [hasSomeoneToSendTo]).
      */
     private fun goToPeopleChat(before: ArrayList<SimpleContact>) {
         val numbers = LinkedHashSet<String>()
         participants.forEach { contact -> contact.phoneNumbers.forEach { numbers.add(it.normalizedNumber) } }
-        if (numbers.isEmpty()) return
+        if (numbers.isEmpty()) {
+            undoPeopleChange(before)
+            return
+        }
         switchingChat = true
         ensureBackgroundThread {
             val newThreadId = try {
@@ -2351,7 +2407,8 @@ open class ThreadActivity : SimpleActivity() {
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 if (newThreadId == 0L || newThreadId == threadId) {
-                    switchingChat = false
+                    if (newThreadId == 0L) toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    undoPeopleChange(before)
                     return@runOnUiThread
                 }
                 // a hidden or locked chat asks for the fingerprint or screen lock before it shows
@@ -2362,11 +2419,7 @@ open class ThreadActivity : SimpleActivity() {
                             ChatLock.markUnlocked(newThreadId)
                             openPeopleChat(newThreadId, numbers)
                         } else {
-                            switchingChat = false
-                            participants = before
-                            showSelectedContacts()
-                            showSuggestedPeople()
-                            updateMessageType()
+                            undoPeopleChange(before)
                         }
                     }
                 } else {
@@ -2374,6 +2427,15 @@ open class ThreadActivity : SimpleActivity() {
                 }
             }
         }
+    }
+
+    /** The chat stays as it is: the people in the box go back to its own people. */
+    private fun undoPeopleChange(before: ArrayList<SimpleContact>) {
+        switchingChat = false
+        participants = before
+        showSelectedContacts()
+        showSuggestedPeople()
+        updateMessageType()
     }
 
     private fun openPeopleChat(newThreadId: Long, numbers: Set<String>) {
@@ -2441,7 +2503,9 @@ open class ThreadActivity : SimpleActivity() {
         }
 
         val before = ArrayList(participants)
-        participants.add(contact)
+        // a new list, never the old one changed in place: that one may also be a scheduled text's people, or the
+        // chat's people kept for the next opening
+        participants = ArrayList(participants).apply { add(contact) }
         showSelectedContacts()
         showSuggestedPeople()
         updateMessageType()
@@ -2564,7 +2628,10 @@ open class ThreadActivity : SimpleActivity() {
                 items.add(
                     ThreadSent(
                         messageId = message.id,
-                        delivered = message.status == Telephony.Sms.STATUS_COMPLETE
+                        // a group text's copy in the group chat (sent to each person separately) never says Delivered
+                        // by itself: older ones were written as delivered before anything went
+                        delivered = message.status == Telephony.Sms.STATUS_COMPLETE &&
+                            (message.isMMS || message.participants.size <= 1)
                     )
                 )
             }
@@ -2904,6 +2971,9 @@ open class ThreadActivity : SimpleActivity() {
      * Exactly what was in the box when send was tapped is what goes out.
      */
     private fun sendWithUndo() {
+        // a scheduled text is being saved, or was just found sent while it was being changed: a quick second tap
+        // (or Enter arriving twice) neither schedules it twice nor sends the changes in the box
+        if (schedulingNow || android.os.SystemClock.uptimeMillis() < sendPausedUntil) return
         val box = binding.messageHolder.threadTypeMessage
         val typed = box.value
         val selections = getAttachmentSelections().toList()
@@ -2912,14 +2982,15 @@ open class ThreadActivity : SimpleActivity() {
             if (waitingId == null) sendMessage()
             return
         }
+        // photos still being made ready: send stays off until they are (a scheduled text too, so the smaller
+        // photo is the one kept for it)
+        if (selections.any { it.isPending }) return
         // a scheduled text goes its own way. With the Undo time Off a text still takes the road below, the same
         // one as a text whose Undo time is up: it shows in the chat at once, and one that can't go comes back
         if (isScheduledMessage) {
             sendMessage()
             return
         }
-        // photos still being made ready: send stays off until they are
-        if (selections.any { it.isPending }) return
         // who it's to isn't known yet: nothing is held or sent, and the text stays in the box
         val addresses = participants.getAddresses()
         if (!hasSomeoneToSendTo(addresses)) return
@@ -2952,11 +3023,28 @@ open class ThreadActivity : SimpleActivity() {
         startSendCountdown(waiting)
     }
 
-    /** False (with a short note) while the chat's people haven't loaded yet: then nothing may be held or sent. */
+    /**
+     * False (with a short note) while the chat's people haven't loaded yet, or while the chat is changing to the
+     * people just added or taken off (see [goToPeopleChat]): then nothing may be held or sent.
+     */
     private fun hasSomeoneToSendTo(addresses: List<String>): Boolean {
+        if (switchingChat) {
+            toast(R.string.chat_people_changing)
+            return false
+        }
         if (addresses.any { it.isNotBlank() }) return true
         toast(R.string.chat_people_still_loading)
         return false
+    }
+
+    /**
+     * Enter with Send on Enter on: the same as the Send button. With nothing in the box it does nothing, so a press
+     * that arrives twice (as the keyboard's Send and as an Enter key) can only send once: the first one empties the box.
+     */
+    private fun sendOnEnter() {
+        val box = binding.messageHolder.threadTypeMessage
+        if (box.value.isEmpty() && getAttachmentSelections().isEmpty()) return
+        sendWithUndo()
     }
 
     /** Undo: the text and its photos go back into the message box, ahead of anything typed since. */
@@ -3105,7 +3193,8 @@ open class ThreadActivity : SimpleActivity() {
         com.scooter1084.texts.helpers.ReadItVoice(applicationContext).voice.takeIf { it != com.scooter1084.texts.helpers.ReadItVoice.PHONE }
             ?.let { com.scooter1084.texts.helpers.BuiltInVoice.warmUp(applicationContext, it) }
         if (!message.isScheduled) {
-            add(R.string.react) { pickReaction(message) }
+            // no React in a chat that can't take a reply
+            if (!isSpecialNumber()) add(R.string.react) { pickReaction(message) }
             val starred = starStore.isStarred(message)
             add(if (starred) R.string.unstar_text else R.string.star_text) {
                 handleMessageTool(if (starred) R.id.cab_unstar else R.id.cab_star, listOf(message))
@@ -3470,9 +3559,15 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun pickReaction(message: Message) {
+        // a chat that can't take a reply (a sender with letters, or "Unknown sender"): a reaction is a reply too
+        if (isSpecialNumber()) {
+            toast(R.string.invalid_short_code)
+            return
+        }
         val emoji = Reactions.quickSet(config.quickReactions)
         pillSheet(getString(R.string.react), emoji) { choice ->
             val picked = emoji[choice]
+            if (isSpecialNumber()) return@pillSheet
             if (waitingId != null) {
                 toast(R.string.wait_for_sending)
                 return@pillSheet
@@ -3562,6 +3657,8 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun sendScheduledMessage(text: String, subscriptionId: Int) {
+        // already being scheduled (a quick second tap, or one press of Enter arriving twice): it is scheduled once
+        if (schedulingNow) return
         if (scheduledDateTime.millis < System.currentTimeMillis() + 1000L) {
             toast(R.string.must_pick_time_in_the_future)
             launchScheduleSendDialog(scheduledDateTime)
@@ -3572,41 +3669,131 @@ open class ThreadActivity : SimpleActivity() {
             return
         }
 
+        // exactly what is in the box now is what gets scheduled (read here, on the screen's thread)
+        val files = getAttachmentSelections().map { KeptFiles.Kept(it.uri.toString(), it.mimetype, it.filename) }
+        val isMms = isMmsMessage(text)
+        val editing = scheduledMessage
+        val app = applicationContext
+        schedulingNow = true
         refreshedSinceSent = false
         try {
             ensureBackgroundThread {
-                val messageId = scheduledMessage?.id ?: generateRandomId()
-                val message = buildScheduledMessage(text, subscriptionId, messageId)
-                if (messages.isEmpty()) {
-                    // create a temporary thread until a real message is sent
-                    threadId = message.threadId
-                    createTemporaryThread(message, message.threadId, conversation)
-                }
-                val conversation = conversationsDB.getConversationWithThreadId(threadId)
-                if (conversation != null) {
-                    val nowSeconds = (System.currentTimeMillis() / 1000).toInt()
-                    conversationsDB.insertOrUpdate(
-                        conversation.copy(
-                            date = nowSeconds,
-                            snippet = message.body
-                        )
-                    )
-                }
-                // scheduled (again) by the user: a claim left by the app stopping while sending it doesn't hold it back
-                ScheduledSends.forgetLeftover(applicationContext, messageId)
-                scheduleMessage(message)
-                insertOrUpdateMessage(message)
+                // when the text being changed was taken hold of (0: not held)
+                var heldSince = 0L
+                try {
+                    // Its photos, videos and files are copied into the app's own storage first (as for a text
+                    // waiting its Undo time), and the copies are what it keeps: a photo picked from the gallery
+                    // can't be read any more once this chat is closed, and the phone may clear a made-smaller photo
+                    // from the cache before the text's time comes. (Until December 2026 it kept only the picked
+                    // file's link: it then couldn't go at its time or with Send now, and changing it lost the photo.)
+                    val kept = KeptFiles.keep(app, files)
+                    if (kept.any { !KeptFiles.isKept(app, it.uri) }) {
+                        // one couldn't be copied: nothing is scheduled, and the text stays in the box
+                        runOnUiThread {
+                            schedulingNow = false
+                            toast(R.string.scheduled_file_not_kept, Toast.LENGTH_LONG)
+                        }
+                        return@ensureBackgroundThread
+                    }
+                    val messageId = editing?.id ?: generateRandomId()
+                    // A scheduled text being changed is held (claimed) while the change is saved, the same way its
+                    // own alarm and Send now hold it while they send it, so only one of them goes ahead. Held by one
+                    // of them, or gone (it went while it was being changed), it isn't saved again: it never goes twice.
+                    // An alarm that goes off meanwhile finds it held and leaves it; it is set again below.
+                    if (editing != null) {
+                        if (!ScheduledSends.claim(app, editing.id, takeLeftover = true)) {
+                            tellWentWhileChanging()
+                            return@ensureBackgroundThread
+                        }
+                        heldSince = System.currentTimeMillis()
+                    }
+                    var saved: Message? = null
+                    try {
+                        val stillThere = editing == null || messagesDB.getMessageWithId(editing.id)?.isScheduled == true
+                        if (stillThere) {
+                            val message = buildScheduledMessage(text, subscriptionId, messageId, kept, isMms)
+                            if (messages.isEmpty()) {
+                                // create a temporary thread until a real message is sent
+                                threadId = message.threadId
+                                createTemporaryThread(message, message.threadId, conversation)
+                            }
+                            val conversation = conversationsDB.getConversationWithThreadId(threadId)
+                            if (conversation != null) {
+                                val nowSeconds = (System.currentTimeMillis() / 1000).toInt()
+                                conversationsDB.insertOrUpdate(
+                                    conversation.copy(
+                                        date = nowSeconds,
+                                        snippet = message.body
+                                    )
+                                )
+                            }
+                            // saved before its alarm is set: an alarm that goes off at once (its time passed while the
+                            // photos were being copied) finds it, instead of finding nothing and being used up
+                            insertOrUpdateMessage(message)
+                            saved = message
+                        }
+                    } finally {
+                        // let go (this also lets go of a claim left by the app stopping while sending it: the user
+                        // scheduled it again)
+                        if (editing != null) ScheduledSends.release(app, editing.id)
+                    }
+                    val message = saved
+                    if (message == null) {
+                        tellWentWhileChanging()
+                        return@ensureBackgroundThread
+                    }
+                    // set to go at its time once it is saved and no longer held (a held text's alarm isn't set).
+                    // It is saved now: if this fails, its alarm is set when the app next starts, and it isn't kept in
+                    // the box (scheduling it again would make a second one)
+                    try {
+                        scheduleMessage(message)
+                    } catch (_: Exception) {
+                    }
 
-                runOnUiThread {
-                    clearCurrentMessage()
-                    hideScheduleSendUi()
-                    scheduledMessage = null
+                    runOnUiThread {
+                        schedulingNow = false
+                        clearCurrentMessage()
+                        hideScheduleSendUi()
+                        scheduledMessage = null
+                    }
+                } catch (e: Exception) {
+                    // the text being changed stays as it was. Its alarm, if it went off while the text was held (and so
+                    // left it alone), is set again; one whose time had passed before is left as it was, so a text
+                    // that couldn't be sent then isn't sent now by itself
+                    if (editing != null && heldSince > 0L) {
+                        try {
+                            messagesDB.getMessageWithId(editing.id)
+                                ?.takeIf { it.isScheduled && it.millis() >= heldSince }
+                                ?.let { scheduleMessage(it) }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    runOnUiThread {
+                        schedulingNow = false
+                        showErrorToast(e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred))
+                    }
                 }
             }
         } catch (e: Exception) {
+            schedulingNow = false
             showErrorToast(
                 e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred)
             )
+        }
+    }
+
+    /**
+     * The scheduled text being changed went meanwhile, or is being sent right now: the change isn't scheduled, so it
+     * can't go a second time. The changed words and photos stay in the box, to send or not. Sending stays off for a
+     * moment after the note, so a quick second tap on Send (meant for the scheduling) doesn't send them straight away.
+     */
+    private fun tellWentWhileChanging() {
+        runOnUiThread {
+            sendPausedUntil = android.os.SystemClock.uptimeMillis() + SEND_PAUSE_AFTER_NOTE_MILLIS
+            schedulingNow = false
+            hideScheduleSendUi()
+            scheduledMessage = null
+            toast(R.string.scheduled_sent_while_changing, Toast.LENGTH_LONG)
         }
     }
 
@@ -3642,7 +3829,8 @@ open class ThreadActivity : SimpleActivity() {
             }
             try {
                 val existingMessages = messages.toSortedMessages()
-                val messages = getMessages(threadId, limit = maxOf(1, attachments.size))
+                // the text just sent: never a scheduled text (a later one would be read instead) or one in the bin
+                val messages = withoutRecycled(getMessages(threadId, includeScheduledMessages = false, limit = maxOf(1, attachments.size)))
                     .filterNotInByKey(existingMessages) { it.getStableId() }
                 for (message in messages) {
                     insertOrUpdateMessage(message)
@@ -3886,13 +4074,12 @@ open class ThreadActivity : SimpleActivity() {
         }
 
         messages = newMessages.apply {
-            val scheduledMessages = messagesDB.getScheduledThreadMessages(threadId)
-                .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
-            addAll(scheduledMessages)
-            if (config.useRecycleBin) {
-                val inBin = this@ThreadActivity.recycleBinCheck()
-                removeAll { inBin(it) }
-            }
+            // the chat's scheduled texts, an overdue one too: it stays in the chat until it is sent or deleted
+            // (until December 2026 the next refresh hid it, though its notification says to open the chat for it)
+            addAll(scheduledTexts())
+            // texts in the recycle bin stay out of the chat, whether the bin is on or off
+            val inBin = this@ThreadActivity.recycleBinCheck()
+            removeAll { inBin(it) }
         }.toSortedMessages()
 
         messages.filter { !it.isScheduled && !it.isReceivedMessage() && it.id > lastMaxId }
@@ -3926,6 +4113,11 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun showScheduledMessageInfo(message: Message) {
+        // a scheduled text is being saved: it can't be changed, sent or deleted halfway (the save would put it back)
+        if (schedulingNow) {
+            toast(R.string.scheduled_saving)
+            return
+        }
         val types = listOf(TYPE_EDIT, TYPE_SEND, TYPE_DELETE)
         val labels = listOf(getString(R.string.update_message), getString(R.string.send_now), getString(org.fossify.commons.R.string.delete))
         pillSheet(getString(R.string.scheduled_message), labels) { index ->
@@ -3937,7 +4129,16 @@ open class ThreadActivity : SimpleActivity() {
                         box, ui,
                         main = getString(org.fossify.commons.R.string.delete),
                         other = getString(org.fossify.commons.R.string.cancel),
-                        onMain = { close(); cancelScheduledMessageAndRefresh(message.id) },
+                        onMain = {
+                            close()
+                            if (schedulingNow) {
+                                toast(R.string.scheduled_saving)
+                            } else {
+                                // deleted while it was being changed: what's in the box is scheduled as a new text, if wanted
+                                if (scheduledMessage?.id == message.id) scheduledMessage = null
+                                cancelScheduledMessageAndRefresh(message.id)
+                            }
+                        },
                         onOther = close,
                     )
                 }
@@ -3970,7 +4171,8 @@ open class ThreadActivity : SimpleActivity() {
             ensureBackgroundThread {
                 try {
                     val existingMessages = messages.toSortedMessages()
-                    getMessages(threadId, limit = maxOf(1, attachments.size))
+                    // the text just sent: never a scheduled text (a later one would be read instead) or one in the bin
+                    withoutRecycled(getMessages(threadId, includeScheduledMessages = false, limit = maxOf(1, attachments.size)))
                         .filterNotInByKey(existingMessages) { it.getStableId() }
                         .forEach { insertOrUpdateMessage(it) }
                 } catch (_: Exception) {
@@ -3985,13 +4187,10 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
+    /** A scheduled text's photos and files go in the box to be changed: its own kept copies, with their names. */
     private fun extractAttachments(message: Message) {
-        val messageAttachment = message.attachment
-        if (messageAttachment != null) {
-            for (attachment in messageAttachment.attachments) {
-                addAttachment(attachment.getUri())
-            }
-        }
+        val files = message.attachment?.attachments.orEmpty().map { KeptFiles.Kept(it.uriString, it.mimetype, it.filename) }
+        if (files.isNotEmpty()) putFilesInBox(files)
     }
 
     private fun editScheduledMessage(message: Message) {
@@ -4008,11 +4207,20 @@ open class ThreadActivity : SimpleActivity() {
             AudioPlayerManager.release(it.getUri())
         }
         val app = applicationContext
+        // what is in the box now (it may be this very text, being changed): its photos stay
+        val shown = getAttachmentSelections().map { it.uri.toString() }
         ensureBackgroundThread {
+            val files: List<String> = try {
+                messagesDB.getMessageWithId(messageId)?.takeIf { it.isScheduled }?.attachment?.attachments.orEmpty().map { it.uriString }
+            } catch (_: Exception) {
+                emptyList()
+            }
             deleteScheduledMessage(messageId)
             cancelScheduleSendPendingIntent(messageId)
             // gone: nothing can send it any more, so its claim (if any) is let go
             ScheduledSends.release(app, messageId)
+            // and the copies of its photos and files go too, unless something still uses them
+            if (files.isNotEmpty()) DraftFiles.later { KeptFiles.letGo(app, files, shown) }
             refreshMessages()
         }
     }
@@ -4042,6 +4250,12 @@ open class ThreadActivity : SimpleActivity() {
         discardScheduledMessage.apply {
             applyColorFilter(textColor)
             setOnClickListener {
+                // being saved: it can't be taken back halfway (the save would put it back). It shows in the chat in a
+                // moment, to delete from there
+                if (schedulingNow) {
+                    toast(R.string.scheduled_saving)
+                    return@setOnClickListener
+                }
                 hideScheduleSendUi()
                 if (scheduledMessage != null) {
                     cancelScheduledMessageAndRefresh(scheduledMessage!!.id)
@@ -4087,19 +4301,28 @@ open class ThreadActivity : SimpleActivity() {
         }
     }
 
-    private fun buildScheduledMessage(text: String, subscriptionId: Int, messageId: Long): Message {
+    /** [files]: the copies kept for it in the app's own storage (see [sendScheduledMessage]). */
+    private fun buildScheduledMessage(
+        text: String,
+        subscriptionId: Int,
+        messageId: Long,
+        files: List<KeptFiles.Kept>,
+        isMms: Boolean,
+    ): Message {
         val threadId = if (messages.isEmpty()) messageId else threadId
+        val attachments = ArrayList(files.map { Attachment(null, messageId, it.uri, it.mimetype, 0, 0, it.filename) })
         return Message(
             id = messageId,
             body = text,
             type = MESSAGE_TYPE_QUEUED,
             status = STATUS_NONE,
-            participants = participants,
+            // its own copy of the chat's people: nothing done on this screen afterwards changes who it goes to
+            participants = participants.deepCopyContacts(),
             date = (scheduledDateTime.millis / 1000).toInt(),
             read = false,
             threadId = threadId,
-            isMMS = isMmsMessage(text),
-            attachment = MessageAttachment(messageId, text, buildMessageAttachments(messageId)),
+            isMMS = isMms,
+            attachment = MessageAttachment(messageId, text, attachments),
             senderPhoneNumber = "",
             senderName = "",
             senderPhotoUri = "",
@@ -4247,6 +4470,8 @@ open class ThreadActivity : SimpleActivity() {
         private const val GROUP_TITLE_SP = 18f
         /** At most this many one-tap people under the "add people" box. */
         private const val MOST_SUGGESTED_PEOPLE = 10
+        /** After "sent while you were changing it", Send does nothing for this long (a quick second tap is ignored). */
+        private const val SEND_PAUSE_AFTER_NOTE_MILLIS = 1_000L
         private val SEND_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()
         // marking drawn texts read, and marking a chat unread: one at a time, in the order asked
         private val MARK_READ_QUEUE = java.util.concurrent.Executors.newSingleThreadExecutor()

@@ -29,6 +29,7 @@ import com.scooter1084.texts.extensions.getThreadId
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.markThreadMessagesRead
 import com.scooter1084.texts.extensions.messagesDB
+import com.scooter1084.texts.extensions.messagingUtils
 import com.scooter1084.texts.extensions.notificationHelper
 import com.scooter1084.texts.extensions.removeDiacriticsIfNeeded
 import com.scooter1084.texts.extensions.subscriptionManagerCompat
@@ -44,8 +45,10 @@ import com.scooter1084.texts.helpers.NotificationLooks
 import com.scooter1084.texts.helpers.ReadItVoice
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
+import com.scooter1084.texts.messaging.SendOutcome
 import com.scooter1084.texts.messaging.isShortCodeWithLetters
-import com.scooter1084.texts.messaging.sendMessageCompat
+import com.scooter1084.texts.messaging.partlySentNote
+import com.scooter1084.texts.messaging.sendMessageForReport
 import com.scooter1084.texts.models.Conversation
 import com.scooter1084.texts.models.Message
 import java.util.concurrent.CountDownLatch
@@ -344,37 +347,48 @@ class WatchBridgeService : WearableListenerService() {
             if (chat > 0) ChatSends.waitingIn(this, chat)?.let { ChatSends.sendNow(this, it.id, onScreen = false) }
         } catch (_: Throwable) {
         }
-        // a text that didn't go, tried again from the watch: sent in its own place when it's still a failed plain text here
-        val resend = json.optLong("resend").takeIf { it > 0 && threadId > 0 }?.let { id ->
-            getMessages(threadId, includeScheduledMessages = false, limit = MAX_MESSAGES)
-                .firstOrNull { it.id == id && !it.isMMS && it.type == Telephony.Sms.MESSAGE_TYPE_FAILED }?.id
-        }
-        try {
-            sendMessageCompat(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), messageId = resend, throwOnError = true)
+        // A text that didn't go, tried again from the watch: sent in its own place, and only while it still shows as
+        // not sent here. Tried again on the phone meanwhile (or deleted), nothing goes, not even as a new text.
+        val resend = json.optLong("resend").takeIf { it > 0 }
+        if (resend != null && (threadId <= 0 || !messagingUtils.isFailedText(resend, threadId))) return failed(ALREADY_SENT)
+        // A group text tried again from the watch (its copy in the group chat) only goes to the people whose own
+        // copy didn't go, so nobody gets it twice.
+        val report = try {
+            sendMessageForReport(removeDiacriticsIfNeeded(text), addresses, subscriptionId, emptyList(), messageId = resend, throwOnError = true)
         } catch (e: Exception) {
             // not remembered as handled: the watch says it could not confirm, and nothing was sent
             return failed("send failed")
         }
+        if (report.outcome != SendOutcome.HANDED_OFF) return failed("send failed")
 
         if (threadId <= 0) threadId = getThreadId(addresses.toSet())
-        if (threadId > 0) {
-            getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
-            updateLastConversationMessage(threadId)
-            // sent from the chat's draft on the watch: the draft is gone on both
-            if (json.optBoolean("clearDraft")) {
-                deleteSmsDraft(threadId)
-                WatchDrafts.changed(this, threadId)
-            }
-        }
-        refreshMessages()
-        refreshConversations()
-        val answer = ok().put("thread", threadId)
+        // Only part of a group text went: it is handled all the same, and the watch is told it may not have gone to
+        // everyone (an older watch app says it couldn't confirm it), never to send it again.
+        val answer = if (report.partly) failed(PARTLY_SENT).put("thread", threadId) else ok().put("thread", threadId)
+        // remembered as handled as soon as it went: asked again, it is never sent again, even if what follows fails
         if (request.isNotEmpty()) {
             synchronized(handled) {
                 if (handled.size >= MAX_HANDLED) handled.remove(handled.keys.first())
                 handled[request] = answer.toString()
             }
         }
+        try {
+            if (threadId > 0) {
+                getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
+                updateLastConversationMessage(threadId)
+                // sent from the chat's draft on the watch: the draft is gone on both
+                if (json.optBoolean("clearDraft")) {
+                    deleteSmsDraft(threadId)
+                    WatchDrafts.changed(this, threadId)
+                }
+            }
+            // the phone says who it didn't go to
+            if (report.partly) ChatSends.tellPartlySent(this, addresses, threadId, partlySentNote(report, filesKept = false))
+        } catch (_: Exception) {
+            // it went: the chat catches up the next time it's read
+        }
+        refreshMessages()
+        refreshConversations()
         return answer
     }
 
@@ -474,6 +488,10 @@ class WatchBridgeService : WearableListenerService() {
     companion object {
         private const val MAX_CHATS = 40
         private const val APP_LOCK = "app_lock"
+        /** The answer to a send that only reached some of a group (the watch must not send it again). */
+        private const val PARTLY_SENT = "partly_sent"
+        /** The answer to Try again on a text that went, or is going, from the phone meanwhile (or was deleted): nothing went. */
+        private const val ALREADY_SENT = "already sent"
         private const val KEY_WRAPPED = "scooterWrapped"
         private const val MAX_HANDLED = 50
 

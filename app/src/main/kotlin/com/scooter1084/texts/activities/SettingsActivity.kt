@@ -252,7 +252,8 @@ class SettingsActivity : SimpleActivity() {
                 }
                 ui.caption(card, getString(R.string.default_buzz))
                 val buzzes = PersonSounds.choices(this)
-                // tapping a buzz plays it, so you can feel it, and picks it
+                // tapping a buzz plays it, so you can feel it, and picks it. Its channel is made straight away, with the
+                // sound and the rest picked in "Sound, vibration and pop-ups", and the old one goes (see PersonSounds)
                 ui.choices(card, buzzes.map { it.second }, buzzes.indexOfFirst { it.first == config.defaultBuzz }) {
                     PersonSounds.tryOut(this, buzzes[it].first)
                     config.defaultBuzz = buzzes[it].first
@@ -343,7 +344,8 @@ class SettingsActivity : SimpleActivity() {
                     config.keepConversationsArchived = it
                 }
                 onOff(card, R.string.recycle_bin_short, R.string.recycle_bin_detail, config.useRecycleBin) { config.useRecycleBin = it }
-                if (config.useRecycleBin) {
+                // switched off, the bin only stops taking texts deleted from now on: what is in it can still be emptied
+                if (config.useRecycleBin || recycleBinMessages > 0) {
                     val count = if (recycleBinMessages < 0) null else recycleBinMessages.toString()
                     ui.row(card, getString(R.string.empty_bin), value = count) { emptyRecycleBin() }
                 }
@@ -394,10 +396,14 @@ class SettingsActivity : SimpleActivity() {
         ).show()
     }
 
+    /** Counts what is in the recycle bin, also with the bin switched off (its Empty row shows while it has anything). */
     private fun countRecycleBin() {
-        if (!config.useRecycleBin) return
         ensureBackgroundThread {
-            val count = messagesDB.getRecycleBinCount()
+            val count = try {
+                messagesDB.getRecycleBinCount()
+            } catch (_: Exception) {
+                return@ensureBackgroundThread
+            }
             runOnUiThread {
                 if (isDestroyed || count == recycleBinMessages) return@runOnUiThread
                 recycleBinMessages = count

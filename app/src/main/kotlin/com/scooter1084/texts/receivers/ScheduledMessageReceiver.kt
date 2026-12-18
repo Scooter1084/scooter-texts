@@ -20,6 +20,7 @@ import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.messaging.ScheduledSends
 import com.scooter1084.texts.messaging.SendOutcome
+import com.scooter1084.texts.messaging.scheduleMessage
 import com.scooter1084.texts.messaging.sendMessageForOutcome
 import com.scooter1084.texts.models.Message
 import java.util.concurrent.CountDownLatch
@@ -31,6 +32,8 @@ import kotlin.time.Duration.Companion.minutes
 class ScheduledMessageReceiver : BroadcastReceiver() {
     private companion object {
         const val SEND_WAIT_SECONDS = 30L
+        /** An alarm this much before the text's time is an old one (its time was changed): it isn't sent yet. */
+        const val EARLY_LIMIT_MILLIS = 60_000L
         const val NOBODY_YET = 0
         const val RECEIVER_FINISHES = 1
         const val SEND_FINISHES = 2
@@ -66,13 +69,24 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         val messageId = intent.getLongExtra(SCHEDULED_MESSAGE_ID, 0L)
         // Claimed before anything else, in one step: the same text's alarm set again when the app starts (its own
         // alarm may be what started the app), or Send now in the chat, can't send it a second time meanwhile.
+        // (Held by the chat screen while a change to it is saved, it is left alone here: the screen sets it to go
+        // again at its time once the change is saved.)
         if (!ScheduledSends.claim(context, messageId)) return
         var release = true
+        var notYet: Message? = null
         try {
-            release = sendIt(context, threadId, messageId)
+            val message = scheduledMessage(context, threadId, messageId)
+            if (message != null && message.millis() - System.currentTimeMillis() > EARLY_LIMIT_MILLIS) {
+                // changed to a later time just as its old alarm went off: it goes at its new time, not now
+                notYet = message
+            } else {
+                release = sendIt(context, threadId, messageId)
+            }
         } finally {
             if (release) ScheduledSends.release(context, messageId)
         }
+        // set again once let go (a held text's alarm isn't set)
+        notYet?.let { context.scheduleMessage(it) }
     }
 
     /**
