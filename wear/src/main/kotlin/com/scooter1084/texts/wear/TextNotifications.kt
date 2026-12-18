@@ -394,9 +394,11 @@ object TextNotifications {
         val words = app.getString(R.string.not_sent_card, name)
         val id = notSentId(thread)
         val open = openChat(app, thread, name, locked, canReply = !locked, reply = false, kind = REQUEST_NOT_SENT)
-        val lines = listOf(Line(0L, name, words, time, mine = false, media = "", picture = false))
+        // Scooter Alerts shows the person's name at the top, so "⚠️ Not sent" leads the words
+        val cardWords = "$title. $words"
+        val lines = listOf(Line(0L, name, cardWords, time, mine = false, media = "", picture = false))
         val shown = ScooterAlerts.show(
-            app, id, title, name, words, false, time, false, LongArray(0),
+            app, id, title, name, cardWords, false, time, false, LongArray(0),
             open, null, null, null, lines, emptyMap(), null, false,
         )
         if (shown) return true

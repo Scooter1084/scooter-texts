@@ -25,6 +25,7 @@ dump_ui() {
     adb pull /sdcard/ui.xml "$OUT/current.xml" > /dev/null 2>&1 || return 1
 }
 screen_has() { grep -q -F "$1" "$OUT/current.xml"; }
+# The screen dump writes emoji such as 👍 📌 🔕 as number codes (&#128077;): look for them that way.
 wait_for() {
     local needle="$1" seconds="${2:-20}" i
     for i in $(seq 1 "$seconds"); do
@@ -143,7 +144,7 @@ scroll_down_to() {
 # Scrolls the chat up (older) a bit at a time until something shows.
 scroll_up_to() {
     local i
-    for i in 1 2 3 4 5 6; do
+    for i in $(seq 1 "${2:-6}"); do
         wait_for "$1" 1 && return 0
         adb shell input swipe 225 190 225 300 600
         sleep 1
@@ -257,7 +258,7 @@ fi
 snap "new-line"
 
 # touch and hold a text: reactions, each with the Undo countdown
-if hold_with "Dinner on Sunday?" && wait_for 'text="❤️"' 5 && screen_has 'text="👍"'; then
+if hold_with "Dinner on Sunday?" && wait_for 'text="❤️"' 5 && { screen_has 'text="&#128077;"' || screen_has 'text="👍"'; }; then
     pass "holding a text offers reactions"
 else
     fail "holding a text did not offer reactions"
@@ -285,7 +286,7 @@ fi
 snap "reaction-sent"
 
 # a text that didn't go: Try again puts it back in the draft (nothing is sent)
-if scroll_up_to "Not sent" && screen_has "Running 10 min late"; then
+if scroll_up_to "Running 10 min late" && screen_has "Not sent"; then
     pass "a text that didn't go shows Not sent"
     tap_with "Not sent" || true
     sleep 3
@@ -352,7 +353,7 @@ still_running "the chat's draft"
 
 # Aa: bigger words, kept for next time, and back to the usual size
 open_screen thread
-if scroll_up_to "Aa Size" && tap_with "Aa Size" && wait_for "Bigger" 5 && tap_with "Bigger"; then
+if scroll_up_to "Aa Size" 16 && tap_with "Aa Size" && wait_for "Bigger" 5 && tap_with "Bigger"; then
     sleep 2
     if adb shell run-as "$PKG" cat shared_prefs/word_size.xml 2>/dev/null | grep -q 'value="1.15"'; then
         pass "Aa makes the chat's words bigger, and keeps the size"
@@ -392,10 +393,12 @@ else
     fail "holding a chat in the list did not show its menu"
 fi
 snap "chat-menu"
-if screen_has "📞 Call"; then pass "the chat menu has Call"; else fail "the chat menu has no Call"; fi
-if tap_with "Pin to the top" && wait_for "📌 Mom" 5; then pass "Pin puts the chat at the top with 📌"; else fail "Pin did not mark the chat"; fi
+if scroll_down_to "Call"; then pass "the chat menu has Call"; else fail "the chat menu has no Call"; fi
 dump_ui || true
-if hold_with "Mom" && wait_for "Quiet for a while" 5 && tap_with "Quiet for a while" && wait_for "For 1 hour" 3 && tap_with "For 1 hour" && wait_for "Mom 🔕" 5; then
+scroll_up_to "Pin to the top" > /dev/null 2>&1 || true
+if tap_with "Pin to the top" && wait_for "&#128204; Mom" 5; then pass "Pin puts the chat at the top with 📌"; else fail "Pin did not mark the chat"; fi
+dump_ui || true
+if hold_with "Mom" && wait_for "Quiet for a while" 5 && tap_with "Quiet for a while" && scroll_down_to "For 1 hour" && tap_with "For 1 hour" && wait_for "Mom &#128277;" 5; then
     pass "Quiet for a while marks the chat with 🔕"
 else
     fail "Quiet for a while did not mark the chat"
@@ -412,6 +415,7 @@ still_running "reply"
 
 # ---------------------------------------------------------------- send only after Send, and Undo stops it
 open_screen confirm
+SENT_BEFORE=$(sent_count)
 if wait_for "Yes, see you at six" 30 && screen_has "Send"; then
     pass "the text is shown with a Send button before anything goes"
 else
@@ -422,7 +426,7 @@ if tap_text "Send" && wait_for "Undo" 5; then
     pass "after Send, the watch counts down with an Undo button"
     snap "countdown"
     # tap Undo, then wait longer than the countdown to be sure nothing goes out afterwards
-    if tap_text "Undo" && sleep 8 && wait_for "Yes, see you at six" 5 && [ "$(sent_count)" = "0" ]; then
+    if tap_text "Undo" && sleep 8 && wait_for "Yes, see you at six" 5 && [ "$(sent_count)" = "$SENT_BEFORE" ]; then
         pass "Undo stops the text: nothing was sent, and it is shown again"
     else
         fail "Undo did not stop the text"
@@ -433,12 +437,12 @@ fi
 dump_ui || true
 if tap_text "Send"; then
     sleep 2
-    if [ "$(sent_count)" = "0" ]; then pass "nothing is sent while the countdown runs"; else fail "the text went out before the countdown finished"; fi
+    if [ "$(sent_count)" = "$SENT_BEFORE" ]; then pass "nothing is sent while the countdown runs"; else fail "the text went out before the countdown finished"; fi
     sleep 10
-    if [ "$(sent_count)" = "1" ]; then
+    if [ "$(sent_count)" = "$((SENT_BEFORE + 1))" ]; then
         pass "letting the countdown finish sends the text, once"
     else
-        fail "after the countdown the text was sent $(sent_count) times"
+        fail "after the countdown the text was sent $(( $(sent_count) - SENT_BEFORE )) times"
     fi
 else
     fail "could not tap Send the second time"
@@ -558,7 +562,7 @@ fi
 
 SENT_BEFORE=$(sent_count)
 open_from_notification --el thread 1 --es title Mom --ez canReply true --ez reply true
-if wait_for "Talk" 30 && screen_has "Mom" && [ "$(draft_text)" != "(no draft box)" ]; then
+if wait_for "Talk" 30 && screen_has "Dinner on Sunday?" && [ "$(draft_text)" != "(no draft box)" ]; then
     pass "Reply on a new text's notification opens its chat at the draft, so their texts stay in view"
 else
     fail "Reply on the notification did not open its chat at the draft"
