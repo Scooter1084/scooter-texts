@@ -426,7 +426,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         draftScrolls++
     }
 
-    fun setChatDraft(text: String) {
+    fun changeChatDraft(text: String) {
         val chat = openChat ?: return
         if (chat.locked || threadLocked || chatSendRunning()) return
         chatDraft = text
@@ -445,7 +445,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
     /** Words talked in the chat (or a quick reply) go on the end of the draft. */
     fun addToDraft(words: String) {
         val now = chatDraft.trimEnd()
-        setChatDraft(if (now.isEmpty()) words else "$now $words")
+        changeChatDraft(if (now.isEmpty()) words else "$now $words")
     }
 
     /** Try again on a text that didn't go: its words go into the draft (after anything being written), to send again. */
@@ -458,7 +458,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             failed.isEmpty() || now == failed || now.endsWith(" $failed") -> now
             else -> "$now $failed"
         }
-        if (combined != chatDraft) setChatDraft(combined)
+        if (combined != chatDraft) changeChatDraft(combined)
         // sent in its own place only when the draft is just that text
         resendId = if (combined == failed && message.resend > 0) message.resend else 0L
         resendBody = if (resendId > 0) failed else ""

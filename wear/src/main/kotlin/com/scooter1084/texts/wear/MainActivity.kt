@@ -830,7 +830,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                     value = boxWords,
                     onValueChange = {
                         typed = it
-                        if (it.text != model.chatDraft) model.setChatDraft(it.text)
+                        if (it.text != model.chatDraft) model.changeChatDraft(it.text)
                     },
                     enabled = stage == SendStage.REVIEW || model.reactionFor != null,
                     textStyle = MaterialTheme.typography.body1.scaled(scale).copy(color = Color.White),
@@ -920,7 +920,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                             if (clearAsked) {
                                 clearAsked = false
                                 listener.release()
-                                model.setChatDraft("")
+                                model.changeChatDraft("")
                             } else {
                                 clearAsked = true
                             }
