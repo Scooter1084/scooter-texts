@@ -142,6 +142,14 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
     private var countdown: Job? = null
     private var threadJob: Job? = null
 
+    /**
+     * The texts of the last few chats opened, so a chat shows at once while the phone sends what's new. Forgotten when
+     * the app lock comes on or the watch app is closed; never kept for a locked chat.
+     */
+    private val lastTexts = object : LinkedHashMap<Long, List<Msg>>(KEPT_CHATS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<Msg>>?) = size > KEPT_CHATS
+    }
+
     fun start(demo: Boolean) {
         started = true
         this.demo = demo
@@ -176,6 +184,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                 if (it == Load.APP_LOCK) {
                     chats = emptyList()
                     messages = emptyList()
+                    lastTexts.clear()
                 }
             }) {
                 val json = link.ask(PhoneLink.PATH_CHATS)
@@ -230,12 +239,16 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) { TextNotifications.cancelNow(app, chat.id) }
         if (demo) return
-        messages = emptyList()
         if (chat.locked) {
+            messages = emptyList()
+            lastTexts.remove(chat.id)
             threadLoad = Load.READY
             return
         }
-        threadLoad = Load.LOADING
+        // what was there last time shows at once; the phone's answer replaces it a moment later
+        val kept = lastTexts[chat.id]
+        messages = kept ?: emptyList()
+        threadLoad = if (kept != null) Load.READY else Load.LOADING
         reloadThread()
     }
 
@@ -248,7 +261,10 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             load({
                 if (openChat?.id == chat.id) {
                     threadLoad = it
-                    if (it == Load.APP_LOCK) messages = emptyList()
+                    if (it == Load.APP_LOCK) {
+                        messages = emptyList()
+                        lastTexts.clear()
+                    }
                 }
             }) {
                 val json = link.ask(PhoneLink.PATH_THREAD, chat.id.toString())
@@ -270,6 +286,8 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                         badge = it.optString("badge"),
                     )
                 }
+                // kept for next time, already read (the phone marks them read as it answers)
+                if (threadLocked) lastTexts.remove(chat.id) else lastTexts[chat.id] = messages.map { it.copy(unread = false) }
                 if (json.has("draftTime") && !threadLocked) mergeDraft(chat.id, json.optString("draft"), json.optLong("draftTime"))
             }
         }
@@ -292,6 +310,20 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         }
         if (got != null) pictures[key] = got
         return got
+    }
+
+    /** A text's video to play here, from the phone (or kept from before). */
+    suspend fun video(thread: Long, id: Long): VideoState {
+        if (demo) return VideoState.Missing
+        return try {
+            VideoState.Ready(PhoneMedia.video(getApplication<Application>(), thread, id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PhoneMedia.NoVideo) {
+            if (e.tooBig) VideoState.TooBig else VideoState.Missing
+        } catch (_: Exception) {
+            VideoState.Missing
+        }
     }
 
     /** A text's voice note, from here or the phone; null if it can't be had. */
@@ -746,6 +778,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         private const val DEMO_SEND_MILLIS = 600L
         private const val MILLIS = 1000L
         private const val KEEP_PICTURES = 6
+        private const val KEPT_CHATS = 8
         private const val DRAFT_PUSH_MILLIS = 1500L
     }
 }

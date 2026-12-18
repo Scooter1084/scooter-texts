@@ -21,6 +21,7 @@ import android.speech.SpeechRecognizer
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -59,6 +60,10 @@ class ListenActivity : Activity() {
     private var wrapping = false
     /** Showing "I didn't catch that" with Try again. */
     private var caughtNothing = false
+    /** A finger is held on the mic: it listens until it comes off, through any pause. */
+    private var holding = false
+    /** Stopped by ⌫ (or the keyboard): the words stay, and a tap on the mic listens again. */
+    private var paused = false
     private var demo = false
     private lateinit var mic: View
     private lateinit var halo: View
@@ -93,16 +98,25 @@ class ListenActivity : Activity() {
         val doneHeight = RoundFit.tapAtLeast(this, part(0.13f))
         val grown = (cancelSize - part(0.13f)) + (doneHeight - part(0.13f))
 
-        val cancel = TextView(this).apply {
-            text = "✕"
+        // ✕ cancel, ⌫ take off the last word, ⌨ carry on with the keyboard: each one stops the listening at once
+        fun roundButton(symbol: String, description: Int, onTap: () -> Unit) = TextView(this).apply {
+            text = symbol
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_PX, size * 0.06f)
             background = circle(0x1FFFFFFF)
-            contentDescription = getString(R.string.cancel)
-            setOnClickListener { giveUp() }
+            contentDescription = getString(description)
+            setOnClickListener { onTap() }
         }
-        page.addView(cancel, LinearLayout.LayoutParams(cancelSize, cancelSize).apply { bottomMargin = part(0.03f) })
+        val cancel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            val gap = part(0.025f)
+            addView(roundButton("✕", R.string.cancel) { giveUp() }, LinearLayout.LayoutParams(cancelSize, cancelSize))
+            addView(roundButton("⌫", R.string.remove_word) { removeLastWord() }, LinearLayout.LayoutParams(cancelSize, cancelSize).apply { marginStart = gap })
+            addView(roundButton("⌨", R.string.keyboard) { openKeyboard() }, LinearLayout.LayoutParams(cancelSize, cancelSize).apply { marginStart = gap })
+        }
+        page.addView(cancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, cancelSize).apply { bottomMargin = part(0.03f) })
 
         // the mic: an orange circle with a soft orange halo; both grow a little with your voice
         val micBox = FrameLayout(this)
@@ -116,8 +130,9 @@ class ListenActivity : Activity() {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_PX, micSize * 0.425f)
             background = circle(ORANGE)
-            // after "I didn't catch that", a tap on the mic tries again (so does the button under it)
-            setOnClickListener { if (caughtNothing) tryAgain() }
+            // a tap: after "I didn't catch that" (or ⌫) it listens again. Held down: it listens only while your finger
+            // is on it, the best way to keep other people's voices out.
+            setOnTouchListener(micTouch)
         }
         micBox.addView(mic, FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER))
         page.addView(micBox, LinearLayout.LayoutParams(part(0.36f), micBoxHeight))
@@ -324,23 +339,23 @@ class ListenActivity : Activity() {
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, GUESSES)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, PAUSE_MS)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, PAUSE_MS)
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             if (finished || recognizer == null) return
-            if (!heardAnything) heard.text = prompt
+            if (!heardAnything && words.isEmpty()) heard.text = prompt
             // a short buzz the first time it's ready, so you know to start talking
             if (!buzzed) {
                 buzzed = true
                 buzz()
             }
-            if (!wrapping) watchFor(quietWatch, QUIET_MS)
+            if (!wrapping) waitForQuiet()
         }
 
         override fun onBeginningOfSpeech() {
-            if (!finished && recognizer != null && !wrapping) watchFor(quietWatch, QUIET_MS)
+            if (!finished && recognizer != null && !wrapping) waitForQuiet()
         }
 
         override fun onRmsChanged(rmsdB: Float) {
@@ -387,7 +402,8 @@ class ListenActivity : Activity() {
                 return
             }
             // stopped on "to", "and"…: a pause, not the end. Keep listening (twice at most) and add what comes next.
-            if (!doneTapped && rounds < 2 && unfinished(total)) {
+            // With the mic held down it always goes on, until the finger comes off.
+            if (!doneTapped && (holding || (rounds < 2 && unfinished(total)))) {
                 kept = total
                 words = total
                 rounds++
@@ -409,7 +425,7 @@ class ListenActivity : Activity() {
             heardAnything = true
             words = join(kept, first)
             showWords(words, prompt)
-            if (!wrapping) watchFor(quietWatch, QUIET_MS)
+            if (!wrapping) waitForQuiet()
         }
 
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -437,6 +453,11 @@ class ListenActivity : Activity() {
             return
         }
         doneTapped = true
+        if (recognizer == null && words.isNotBlank()) {
+            // paused by ⌫: the words on screen are the text
+            deliver(words.trim())
+            return
+        }
         if (recognizer == null || (words.isEmpty() && !heardAnything)) {
             giveUp()
             return
@@ -449,6 +470,95 @@ class ListenActivity : Activity() {
         } catch (_: RuntimeException) {
             deliver(words)
         }
+    }
+
+    /** The quiet that ends it: a moment after words (longer after "to", "and"…), longer before anything is said. */
+    private fun waitForQuiet() {
+        if (holding) {
+            main.removeCallbacks(quietWatch)
+            return
+        }
+        watchFor(quietWatch, if (!heardAnything) NOTHING_SAID_MS else if (unfinished(words)) UNFINISHED_PAUSE_MS else PAUSE_MS)
+    }
+
+    private val micTouch = View.OnTouchListener { view, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                holding = true
+                main.removeCallbacks(quietWatch)
+                // not listening (after ⌫, or "I didn't catch that"): the press starts it
+                if (caughtNothing) tryAgain() else if (paused) listenAgain()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val long = event.eventTime - event.downTime >= HOLD_MILLIS
+                holding = false
+                if (long && event.actionMasked == MotionEvent.ACTION_UP) {
+                    stop()
+                } else if (!finished && recognizer != null && !wrapping) {
+                    waitForQuiet()
+                }
+                if (event.actionMasked == MotionEvent.ACTION_UP && !long) view.performClick()
+            }
+        }
+        true
+    }
+
+    /** Stops listening now, keeping the words on screen (minus nothing): the mic or Done carries on from here. */
+    private fun pauseHere(): Boolean {
+        if (finished) return false
+        stopWatching()
+        destroyRecognizer()
+        wanted = false
+        paused = true
+        wrapping = false
+        kept = words
+        listOf(mic, halo).forEach {
+            it.scaleX = 1f
+            it.scaleY = 1f
+        }
+        return true
+    }
+
+    /** ⌫: stop listening and take off the last word. A tap on the mic listens again and adds on. */
+    private fun removeLastWord() {
+        if (caughtNothing || !pauseHere()) return
+        words = words.trimEnd().let { if (' ' in it) it.substringBeforeLast(' ') else "" }
+        kept = words
+        showWords(words.ifEmpty { prompt }, getString(R.string.tap_mic_to_go_on))
+    }
+
+    /** ⌨: stop listening and open the keyboard; what's typed goes after what was said. */
+    private fun openKeyboard() {
+        if (caughtNothing) {
+            main.removeCallbacks(closeMissed)
+            caughtNothing = false
+            words = ""
+            done.text = getString(R.string.done)
+        }
+        if (!pauseHere()) return
+        showWords(words.ifEmpty { prompt }, getString(R.string.tap_mic_to_go_on))
+        try {
+            val input = android.app.RemoteInput.Builder(KEY_TYPED).build()
+            val intent = androidx.wear.input.RemoteInputIntentHelper.createActionRemoteInputIntent()
+            androidx.wear.input.RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
+            if (words.isNotBlank()) androidx.wear.input.RemoteInputIntentHelper.putTitleExtra(intent, words)
+            startActivityForResult(intent, KEYBOARD)
+        } catch (_: ActivityNotFoundException) {
+            // no keyboard on this watch: the words stay, with the mic and Done
+        }
+    }
+
+    /** After ⌫ or the keyboard: listen again, adding to the words on screen. */
+    private fun listenAgain() {
+        paused = false
+        doneTapped = false
+        // nothing new heard yet: it waits for you to start talking before a pause can end it
+        heardAnything = false
+        buzzed = false
+        rounds = 0
+        wanted = true
+        showWords(words.ifEmpty { getString(R.string.getting_ready) }, "")
+        if (resumed && recognizer == null) start()
     }
 
     /** Hands the words back to the reply screen, which shows them with Send. Nothing is sent from here. */
@@ -487,6 +597,12 @@ class ListenActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == KEYBOARD) {
+            val typed = data?.let { android.app.RemoteInput.getResultsFromIntent(it)?.getCharSequence(KEY_TYPED)?.toString() }?.trim()
+            // typed words go after the spoken ones, and that's the text (it goes to the screen with Send)
+            if (!typed.isNullOrEmpty()) deliver(join(words.trim(), typed))
+            return
+        }
         if (requestCode != POPUP) return
         finished = true
         setResult(resultCode, data)
@@ -540,7 +656,16 @@ class ListenActivity : Activity() {
         private const val POPUP = 62
         private const val READY_MS = 6000L
         private const val READY_REGULAR_MS = 8000L
-        private const val QUIET_MS = 12000L
+        /** Nothing said at all: it stops after this. */
+        private const val NOTHING_SAID_MS = 6000L
+        /** Quiet this long after words ends it (it used to be 12 seconds, long enough to catch people nearby). */
+        private const val PAUSE_MS = 1300L
+        /** After a sentence that stopped on "to", "and"…, a little longer. */
+        private const val UNFINISHED_PAUSE_MS = 3000L
+        /** A press on the mic this long or longer is "hold to talk". */
+        private const val HOLD_MILLIS = 400L
+        private const val KEYBOARD = 63
+        private const val KEY_TYPED = "typed"
         private const val FINAL_MS = 6000L
         private const val GUESSES = 5
         private const val MISSED_MS = 8000L

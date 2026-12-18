@@ -8,6 +8,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.util.Base64
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -21,6 +23,13 @@ import java.io.File
 object PhoneMedia {
     const val PATH_MEDIA = "/scooter/media"
     const val PATH_SAY = "/scooter/say"
+    const val PATH_VIDEO = "/scooter/video"
+    const val PATH_VIDEO_FILE = "/scooter/video-file/"
+    /** The phone says no to anything bigger (videos sent by text are almost always far smaller). */
+    private const val MAX_VIDEO_BYTES = 15L * 1024 * 1024
+    /** Only the last couple of videos are kept on the watch. */
+    private const val KEEP_VIDEOS = 2
+    private const val BUFFER = 64 * 1024
 
     /** Never more pieces than this (about 3 MB). */
     private const val MOST_PARTS = 64
@@ -59,6 +68,62 @@ object PhoneMedia {
         val got = media(context, thread, id, card) ?: return null
         if (!got.mime.startsWith("image/")) return null
         return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(got.file.path) }
+    }
+
+    /** Why a video couldn't be had: too big to send to the watch, or the phone said no. */
+    class NoVideo(val tooBig: Boolean) : Exception("no video")
+
+    /**
+     * A text's video to play on the watch: the phone gives a one-time ticket, then streams it over a channel (much
+     * quicker than pieces). Kept for a while, so playing it again is instant. Throws [NoVideo] when the phone says no,
+     * [NoPhoneException] when it can't be reached.
+     */
+    suspend fun video(context: Context, thread: Long, id: Long): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "video").apply { mkdirs() }
+        val name = "${thread}_$id"
+        dir.listFiles()?.firstOrNull { it.nameWithoutExtension == name && it.length() > 0 }?.let { kept ->
+            kept.setLastModified(System.currentTimeMillis())
+            return@withContext kept
+        }
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(KEEP_VIDEOS - 1)?.forEach { it.delete() }
+        val answer = PhoneLink(context).ask(PATH_VIDEO, JSONObject().put("thread", thread).put("id", id).toString())
+        if (!answer.optBoolean("ok")) throw NoVideo(answer.optString("error") == "too_big")
+        val ticket = answer.optString("token")
+        if (ticket.isEmpty()) throw NoVideo(false)
+        val file = File(dir, "$name.mp4")
+        val part = File(dir, "$name.part")
+        val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+        val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhoneException()
+        val channels = Wearable.getChannelClient(context)
+        val channel = channels.openChannel(phone.id, PATH_VIDEO_FILE + ticket).await()
+        try {
+            channels.getInputStream(channel).await().use { source ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(BUFFER)
+                    var total = 0L
+                    while (true) {
+                        val read = source.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_VIDEO_BYTES) throw NoVideo(true)
+                        out.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        } finally {
+            try {
+                channels.close(channel)
+            } catch (_: Exception) {
+            }
+        }
+        if (part.length() == 0L || !part.renameTo(file)) {
+            part.delete()
+            throw NoVideo(false)
+        }
+        file
     }
 
     /**

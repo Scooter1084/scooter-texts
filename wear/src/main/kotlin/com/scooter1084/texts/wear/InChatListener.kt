@@ -18,8 +18,9 @@ import androidx.compose.runtime.setValue
 
 /**
  * Listening right in the chat: the words show as they're heard and go on the end of the draft, while the texts above
- * can still be scrolled. It keeps listening sentence after sentence until Pause (or a while of quiet), and 🎤 goes on
- * again later. It only ever fills the draft: nothing is sent from here.
+ * can still be scrolled. It stops a moment after you stop talking (a little longer when a sentence stops on "to",
+ * "and"…), or at Pause; held down, Talk listens only while your finger is on it. It used to wait 15 seconds of quiet,
+ * which let it pick up other people talking nearby. It only ever fills the draft: nothing is sent from here.
  */
 class InChatListener(context: Context) {
     private val app = context.applicationContext
@@ -47,6 +48,13 @@ class InChatListener(context: Context) {
     private var buzzed = false
     private var onWords: (String) -> Unit = {}
     private var demo = false
+
+    /** A finger is held on Talk: it listens until it comes off, through any pause. */
+    var holding = false
+        private set
+
+    /** Something has been said since Talk was tapped. */
+    private var saidSomething = false
 
     // without these an engine that stops answering would leave it "listening" for good
     private val readyWatch = Runnable { engineStuck() }
@@ -80,7 +88,8 @@ class InChatListener(context: Context) {
             recognizer?.setRecognitionListener(listener)
             listening = true
             buzzed = false
-            main.postDelayed(quietWatch, QUIET_MS)
+            saidSomething = false
+            waitForQuiet(NOTHING_SAID_MS)
             hear()
             true
         } catch (_: RuntimeException) {
@@ -94,8 +103,25 @@ class InChatListener(context: Context) {
         demo = true
     }
 
+    /** Talk is being held down: keep listening until [letGo]. */
+    fun hold() {
+        holding = true
+        main.removeCallbacks(quietWatch)
+    }
+
+    /**
+     * The finger came off Talk. After a long press it stops (the words go into the draft); after a quick tap it keeps
+     * listening until you stop talking.
+     */
+    fun letGo(wasLongPress: Boolean) {
+        holding = false
+        if (!listening) return
+        if (wasLongPress) pause() else waitForQuiet(if (saidSomething) pauseFor(heard) else NOTHING_SAID_MS)
+    }
+
     /** Pause: the words heard so far go into the draft, and the microphone is let go. */
     fun pause() {
+        holding = false
         if (!listening) return
         val words = heard.trim()
         stopEngine()
@@ -146,11 +172,19 @@ class InChatListener(context: Context) {
         }
     }
 
-    /** Still saying things: it waits longer before pausing by itself. */
+    /** Still saying things: the quiet that ends it starts again from now. */
     private fun stillTalking() {
-        main.removeCallbacks(quietWatch)
-        main.postDelayed(quietWatch, QUIET_MS)
+        saidSomething = true
+        waitForQuiet(pauseFor(heard))
     }
+
+    private fun waitForQuiet(millis: Long) {
+        main.removeCallbacks(quietWatch)
+        if (!holding) main.postDelayed(quietWatch, millis)
+    }
+
+    /** A short pause ends it; a sentence that stopped on "to", "and"… gets a little longer to go on. */
+    private fun pauseFor(words: String) = if (ListenActivity.unfinished(words)) UNFINISHED_PAUSE_MS else PAUSE_MS
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
@@ -164,7 +198,8 @@ class InChatListener(context: Context) {
         }
 
         override fun onBeginningOfSpeech() {
-            if (listening) stillTalking()
+            // a sound, not words yet (it may be people nearby): only words count as you talking
+            if (listening) waitForQuiet(if (saidSomething) pauseFor(heard) else NOTHING_SAID_MS)
         }
 
         override fun onRmsChanged(rmsdB: Float) {
@@ -222,8 +257,9 @@ class InChatListener(context: Context) {
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
-    /** The sentence is in the draft: listen for the next one. */
+    /** The sentence is in the draft: listen for the next one, but only for a moment unless Talk is held. */
     private fun nextSentence() {
+        waitForQuiet(if (saidSomething) AFTER_SENTENCE_MS else NOTHING_SAID_MS)
         try {
             hear()
         } catch (_: RuntimeException) {
@@ -241,7 +277,7 @@ class InChatListener(context: Context) {
             onDevice = false
             listening = true
             heard = words
-            main.postDelayed(quietWatch, QUIET_MS)
+            waitForQuiet(if (saidSomething) pauseFor(words) else NOTHING_SAID_MS)
             hear()
         } catch (_: RuntimeException) {
             stopEngine()
@@ -262,9 +298,17 @@ class InChatListener(context: Context) {
         const val READY_MS = 6000L
         const val READY_REGULAR_MS = 8000L
         // a long quiet pauses listening by itself, keeping what was heard
-        const val QUIET_MS = 15000L
+        /** Nothing said at all since Talk: it stops after this. */
+        const val NOTHING_SAID_MS = 6000L
+
+        /** Quiet this long after words ends it. */
+        const val PAUSE_MS = 1300L
+        const val UNFINISHED_PAUSE_MS = 3000L
+
+        /** After a sentence is in the draft, how long it listens for more. */
+        const val AFTER_SENTENCE_MS = 1500L
         const val FINAL_MS = 6000L
-        const val SILENCE_MS = 2000L
+        const val SILENCE_MS = 1300L
         const val BUZZ_MS = 70L
         const val DEMO_WORDS = "See you soon"
     }

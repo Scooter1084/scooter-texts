@@ -1,6 +1,28 @@
 # Changelog
 
 ## Unreleased
+- Scooter Keyboard stickers (and other keyboard pictures and GIFs) can be sent from the message box, and pasted
+  pictures go in as attachments.
+- React shows the Scooter stickers (the same 23 as Scooter Keyboard). A sticker reaction goes out as the sticker
+  itself, a small picture, so everyone sees the real sticker; here it shows under the text it is about.
+- Reactions to pictures, videos and other attachments, sent the way other phones write them (Loved an image). Theirs
+  show under the newest picture or video of that kind; yours under the one you picked.
+- Watch: a picture opened big zooms with the crown or a double-tap (up to 5x) and pans when zoomed. A video's ▶ asks
+  the phone for it (up to 15 MB; never from locked, hidden or Spam chats); it is streamed over the watch's own
+  connection with a one-time ticket and plays on the watch. The last two are kept so playing again is instant.
+- Watch listening: Talk in a chat and the full listening screen stop about 1.3 s after you stop talking (3 s after
+  "to", "and"…; it used to wait 12-15 s of quiet). Press and hold Talk or the mic to listen only while your finger is
+  on it. Tapping the draft box stops listening. The listening screen has ⌫ (remove the last word) and ⌨ (keyboard).
+- Watch speed: a quick watch app (built for speed, same pairing) alongside the test build; a chat opened before shows
+  its texts straight away while the newest come; the phone answers before marking a chat read; name searches reuse the
+  address book for 5 minutes.
+- After a send clears the message box, the keyboard is told the box starts over (so a keyboard can stop voice typing).
+- Fix: pictures in a chat show whole instead of having their right side cut off.
+- Fix: a scheduled text to someone new is sent even after their chat gets its real thread.
+- Fix: a scheduled text that didn't go out stays in the chat (Send now, Change, Delete) instead of disappearing.
+- Fix: the weekly backup fails instead of "saving" an empty backup when texts can't be read, and keeps the older
+  backups when a new one is much smaller.
+- Fix: Copy code picks the number nearest the word "code" (not "card ending 4321"), and finds codes like "G-582914".
 - The texting-app link for Scooter Household: a text said to Hey Scooter on the watch or the locked phone is saved as
   a draft in that person's conversation (never over a draft you typed), and sent after you say "yes" to "Send it?".
   Only Scooter Household may use it, only while Scooter Texts is your default texting app.

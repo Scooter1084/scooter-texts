@@ -52,13 +52,13 @@ jobs:
         # All are built in one go so they are signed the same way, which the phone-to-watch link needs (and Scooter
         # Alerts only takes texts from the watch app signed with its own key).
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
-        # The fast build (the same app without its test extras) is the one to install on the phone.
-        run: bash scripts/gradle-with-retry.sh assembleFossDebug assembleFossFast :wear:assembleDebug :wear-alerts:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        # The fast builds (the same apps without their test extras) are the ones to install on the phone and watch.
+        run: bash scripts/gradle-with-retry.sh assembleFossDebug assembleFossFast :wear:assembleDebug :wear:assembleFast :wear-alerts:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Check that no app asks for internet access
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-          for apk in app/build/outputs/apk/foss/debug/*.apk app/build/outputs/apk/foss/fast/*.apk wear/build/outputs/apk/debug/*.apk wear-alerts/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/foss/debug/*.apk app/build/outputs/apk/foss/fast/*.apk wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/fast/*.apk wear-alerts/build/outputs/apk/debug/*.apk; do
             echo "== $apk"
             "$AAPT" dump permissions "$apk"
             if "$AAPT" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
@@ -74,12 +74,14 @@ jobs:
           PHONE=$(print app/build/outputs/apk/foss/debug/*.apk)
           FAST=$(print app/build/outputs/apk/foss/fast/*.apk)
           WATCH=$(print wear/build/outputs/apk/debug/*.apk)
+          WATCH_FAST=$(print wear/build/outputs/apk/fast/*.apk)
           ALERTS=$(print wear-alerts/build/outputs/apk/debug/*.apk)
           echo "phone:  $PHONE"
           echo "fast:   $FAST"
           echo "watch:  $WATCH"
+          echo "quick watch: $WATCH_FAST"
           echo "alerts: $ALERTS"
-          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$FAST" != "$WATCH" ] || [ "$ALERTS" != "$WATCH" ]; then
+          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$FAST" != "$WATCH" ] || [ "$WATCH_FAST" != "$WATCH" ] || [ "$ALERTS" != "$WATCH" ]; then
             echo "::error::The phone apps and the watch apps are not signed with the same key"
             exit 1
           fi
@@ -105,6 +107,16 @@ jobs:
         with:
           name: scooter-texts-watch-debug
           path: wear/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # The same watch app built for speed: install this one on the watch for everyday use
+      # (it replaces the test build; both pair with the same phone app).
+      - name: Upload the quick watch app
+        uses: actions/upload-artifact@v5
+        with:
+          name: scooter-texts-watch-quick
+          path: wear/build/outputs/apk/fast/*.apk
           if-no-files-found: error
           retention-days: 14
 

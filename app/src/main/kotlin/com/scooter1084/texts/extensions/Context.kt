@@ -328,7 +328,8 @@ fun Context.getMessages(
 
     messages = messages
         .filter { it.participants.isNotEmpty() }
-        .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
+        // a scheduled text whose time has passed is still shown: it was not sent (phone off, or sending failed),
+        // and tapping it offers Send now, Change and Delete. Once it really goes out its scheduled copy is removed.
         .sortedWith(compareBy<Message> { it.date }.thenBy { it.id })
         .takeLast(limit)
         .toMutableList() as ArrayList<Message>

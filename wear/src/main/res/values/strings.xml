@@ -56,7 +56,7 @@
     <string name="close">Close</string>
     <string name="picture">Picture</string>
     <string name="picture_big">Picture, full size</string>
-    <string name="video_on_phone">Video · play it on your phone</string>
+    <string name="video_on_phone">Video · tap to play</string>
     <string name="play_voice_note">▶ Play voice note</string>
     <string name="getting_voice_note">Getting it…</string>
     <string name="voice_note_missing">Couldn\'t get it here. Play it on your phone.</string>
@@ -110,4 +110,11 @@
     <string name="not_sent_title">⚠️ Not sent</string>
     <string name="not_sent_card">Your text to %s didn\'t go. Tap to open the chat and try again.</string>
     <string name="allow_notifications_note">Tap to let Scooter Texts show your new texts on this watch</string>
+    <string name="remove_word">Remove last word</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="tap_mic_to_go_on">Tap the mic to keep talking</string>
+    <string name="play">Play</string>
+    <string name="video_cant_play">This video can\'t play on the watch. See it on your phone.</string>
+    <string name="video_too_big">This video is too big for the watch. See it on your phone.</string>
+    <string name="video_cant_get">Couldn\'t get the video from your phone. Tap ▶ to try again.</string>
 </resources>

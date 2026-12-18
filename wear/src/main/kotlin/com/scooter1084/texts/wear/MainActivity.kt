@@ -1,5 +1,22 @@
 package com.scooter1084.texts.wear
 
+import kotlin.math.exp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableFloatStateOf
+import android.widget.VideoView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.shape.CircleShape
+import java.io.File
+import android.os.SystemClock
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.onClick
 import android.Manifest
 import android.content.Context
 import android.net.Uri
@@ -130,6 +147,15 @@ private const val MEDIA_VOICE = "voice"
 private const val KEY_TEXT = "text"
 private const val MILLIS = 1000L
 private const val SENT_SHOWN_MILLIS = 1500L
+
+/** Picture zoom: up to 5x; a double-tap goes to 2.5x; a crown turn of this many pixels doubles or halves it (about). */
+private const val MAX_ZOOM = 5f
+private const val DOUBLE_TAP_ZOOM = 2.5f
+private const val NOT_ZOOMED = 1.01f
+private const val CROWN_PIXELS_PER_ZOOM = 400f
+
+/** A press on Talk this long or longer is "hold to talk"; shorter is a tap. */
+private const val HOLD_TO_TALK_MILLIS = 400L
 
 private object Screens {
     const val CHATS = "chats"
@@ -840,6 +866,8 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(draftBox)
+                        // typing (or deleting) in the box stops the listening, keeping what was heard
+                        .onFocusChanged { if (it.isFocused) listener.pause() }
                         .semantics { contentDescription = draftWords },
                     decorationBox = { box ->
                         Box(
@@ -888,10 +916,10 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                                 label = { Text(stringResource(R.string.pause), color = Color.Black) },
                             )
                         } else {
-                            CompactChip(
-                                onClick = talk,
-                                colors = ChipDefaults.primaryChipColors(),
-                                label = { Text(stringResource(R.string.talk), color = Color.Black) },
+                            TalkButton(
+                                onTalk = talk,
+                                onHold = { listener.hold() },
+                                onLetGo = { long -> listener.letGo(long) },
                             )
                         }
                         CompactChip(onClick = type, label = { Text(stringResource(R.string.type_short)) })
@@ -1044,6 +1072,42 @@ private sealed interface Pic {
     class Ready(val bitmap: Bitmap) : Pic
 }
 
+/**
+ * Talk: a tap listens until you stop talking; pressed and held, it listens only while your finger is on it (the
+ * best way to keep other people's voices out). It looks like the other chips.
+ */
+@Composable
+private fun TalkButton(onTalk: () -> Unit, onHold: () -> Unit, onLetGo: (Boolean) -> Unit) {
+    val label = stringResource(R.string.talk)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(ChipDefaults.CompactChipHeight)
+            .clip(RoundedCornerShape(50))
+            .background(Orange)
+            .semantics(mergeDescendants = true) {
+                onClick(label) {
+                    onTalk()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        val pressedAt = SystemClock.uptimeMillis()
+                        onTalk()
+                        onHold()
+                        tryAwaitRelease()
+                        onLetGo(SystemClock.uptimeMillis() - pressedAt >= HOLD_TO_TALK_MILLIS)
+                    },
+                )
+            }
+            .padding(horizontal = 14.dp),
+    ) {
+        Text(label, color = Color.Black, style = MaterialTheme.typography.button)
+    }
+}
+
 /** A text's picture (or a still of its video) in its bubble. Tap it to see it big. */
 @Composable
 private fun ChatPicture(model: WatchModel, thread: Long, message: Msg, ink: Color, onOpen: () -> Unit) {
@@ -1084,25 +1148,210 @@ private fun ChatPicture(model: WatchModel, thread: Long, message: Msg, ink: Colo
     }
 }
 
-/** A picture on the whole screen. Swipe right to go back to the chat. */
+/**
+ * A picture on the whole screen: turn the crown or double-tap to zoom in, then drag to look around. Swipe right to go
+ * back to the chat (while it isn't zoomed; zoomed, a drag moves the picture). A video shows its still with ▶, which
+ * gets the video from the phone and plays it here.
+ */
 @Composable
 private fun PictureScreen(model: WatchModel) {
     val chat = model.openChat
     val id = model.shownPicture
+    val isVideo = model.messages.firstOrNull { it.id == id }?.media == MEDIA_VIDEO
     val picture by produceState<Bitmap?>(null, chat?.id, id) {
         value = if (chat != null && id != null) model.picture(chat.id, id) else null
     }
+    var video by remember(id) { mutableStateOf<VideoState>(VideoState.Still) }
+    val scope = rememberCoroutineScope()
+    val shownVideo = video
+    if (shownVideo is VideoState.Ready) {
+        VideoPlayer(shownVideo.file)
+        return
+    }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val shown = picture
-        if (shown == null) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-        } else {
-            Image(
-                bitmap = shown.asImageBitmap(),
-                contentDescription = stringResource(R.string.picture_big),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+        when {
+            shown == null && !isVideo -> CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            isVideo -> {
+                if (shown != null) {
+                    Image(
+                        bitmap = shown.asImageBitmap(),
+                        contentDescription = stringResource(R.string.picture_big),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (shownVideo) {
+                        VideoState.Getting -> CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        else -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(Orange)
+                                    .clickable {
+                                        if (chat == null || id == null) return@clickable
+                                        video = VideoState.Getting
+                                        scope.launch { video = model.video(chat.id, id) }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("▶", color = Color.Black)
+                            }
+                        }
+                    }
+                    val why = when (shownVideo) {
+                        VideoState.TooBig -> R.string.video_too_big
+                        VideoState.Missing -> R.string.video_cant_get
+                        else -> null
+                    }
+                    if (why != null) Note(stringResource(why))
+                }
+            }
+            else -> ZoomablePicture(shown!!)
+        }
+    }
+}
+
+/** Where a video is: its still, being fetched from the phone, ready to play, or not to be had. */
+sealed interface VideoState {
+    data object Still : VideoState
+    data object Getting : VideoState
+    data class Ready(val file: File) : VideoState
+    data object TooBig : VideoState
+    data object Missing : VideoState
+}
+
+/** The picture, as big as fits. Turn the crown or double-tap to zoom in, then drag to look around. */
+@Composable
+private fun ZoomablePicture(shown: Bitmap) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val focus = remember { FocusRequester() }
+
+    // keeps the picture's edges from moving past the screen's edges
+    fun limited(wanted: Offset, zoom: Float): Offset {
+        val maxX = size.width * (zoom - 1f) / 2f
+        val maxY = size.height * (zoom - 1f) / 2f
+        return Offset(wanted.x.coerceIn(-maxX, maxX), wanted.y.coerceIn(-maxY, maxY))
+    }
+
+    fun zoomTo(wanted: Float) {
+        scale = wanted.coerceIn(1f, MAX_ZOOM)
+        offset = limited(offset, scale)
+    }
+
+    val zoomed = scale > NOT_ZOOMED
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { size = it }
+            .onRotaryScrollEvent {
+                zoomTo(scale * exp(it.verticalScrollPixels / CROWN_PIXELS_PER_ZOOM))
+                true
+            }
+            .focusRequester(focus)
+            .focusable()
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { zoomTo(if (scale > NOT_ZOOMED) 1f else DOUBLE_TAP_ZOOM) })
+            }
+            .then(
+                if (zoomed) {
+                    Modifier.pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            zoomTo(scale * zoom)
+                            offset = limited(offset + pan, scale)
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = shown.asImageBitmap(),
+            contentDescription = stringResource(R.string.picture_big),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        )
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+/** The video, paused on its first frame. Tap to play or pause; swipe right to go back. */
+@Composable
+private fun VideoPlayer(file: File) {
+    var player by remember { mutableStateOf<VideoView?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var broken by remember { mutableStateOf(false) }
+    DisposableEffect(file) { onDispose { player?.stopPlayback() } }
+
+    if (broken) {
+        WatchList { item { Note(stringResource(R.string.video_cant_play)) } }
+        return
+    }
+    val playLabel = stringResource(if (playing) R.string.pause else R.string.play)
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            factory = { context ->
+                VideoView(context).apply {
+                    keepScreenOn = true
+                    setOnPreparedListener {
+                        ready = true
+                        // it starts at once: the ▶ was already tapped to get here
+                        start()
+                        playing = true
+                    }
+                    setOnCompletionListener { playing = false }
+                    setOnErrorListener { _, _, _ ->
+                        broken = true
+                        true
+                    }
+                    setVideoPath(file.path)
+                    player = this
+                }
+            },
+        )
+        // taps anywhere play or pause; swipes still go back
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .semantics { contentDescription = playLabel }
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        val shown = player ?: return@detectTapGestures
+                        if (!ready) return@detectTapGestures
+                        if (shown.isPlaying) {
+                            shown.pause()
+                            playing = false
+                        } else {
+                            shown.start()
+                            playing = true
+                        }
+                    }
+                },
+        )
+        if (!playing) {
+            Box(
+                modifier = Modifier.size(56.dp).clip(CircleShape).background(if (ready) Orange else Surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (ready) Text("▶", color = Color.Black) else CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            }
         }
     }
 }

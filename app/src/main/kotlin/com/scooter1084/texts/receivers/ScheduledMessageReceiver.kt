@@ -175,7 +175,8 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
     /** The scheduled text, or null when it isn't there (any more). */
     private fun scheduledMessage(context: Context, threadId: Long, messageId: Long): Message? {
         val found: Message? = try {
-            context.messagesDB.getScheduledMessageWithId(threadId, messageId)
+            // by its own id: it still goes out after moving from a new chat's stand-in thread to the real one
+            context.messagesDB.getScheduledMessageWithId(messageId)
         } catch (_: Exception) {
             null
         }

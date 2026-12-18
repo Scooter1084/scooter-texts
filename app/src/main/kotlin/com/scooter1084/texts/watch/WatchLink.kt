@@ -35,6 +35,8 @@ object WatchLink {
     const val PATH_MEDIA = "/scooter/media"
     /** The watch asks for Read it's voice saying some words, a piece at a time (WatchSound). */
     const val PATH_SAY = "/scooter/say"
+    /** The watch asks to play a text's video: the phone answers with a ticket, then streams it (WatchVideo). */
+    const val PATH_VIDEO = "/scooter/video"
     /** The watch hands over a chat's draft (typed there), and gets back whichever is newest. */
     const val PATH_DRAFT = "/scooter/draft"
     /** The watch's chat list menu: mark read or unread, pin, quiet. Nothing there sends or deletes. */
