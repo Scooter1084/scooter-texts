@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="compressed_files" path="compressed/"/>
     <cache-path name="attachment_files" path="attachments/"/>
+    <files-path name="kept_files" path="kept/"/>
 </paths>

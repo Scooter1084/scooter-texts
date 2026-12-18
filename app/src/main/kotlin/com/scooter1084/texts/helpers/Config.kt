@@ -7,6 +7,7 @@ import com.scooter1084.texts.models.Conversation
 
 class Config(context: Context) : BaseConfig(context) {
     companion object {
+        const val DEFAULT_UNDO_SEND_SECONDS = 5
         fun newInstance(context: Context) = Config(context)
     }
 
@@ -15,6 +16,29 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun getUseSIMIdAtNumber(number: String) = prefs.getInt(USE_SIM_ID_PREFIX + number, 0)
+
+    /** Bedtime quiet (see Bedtime): off until switched on. Times are minutes after midnight. */
+    var bedtimeQuiet: Boolean
+        get() = prefs.getBoolean("scooter_bedtime_quiet", false)
+        set(on) = prefs.edit().putBoolean("scooter_bedtime_quiet", on).apply()
+
+    var bedtimeStart: Int
+        get() = prefs.getInt("scooter_bedtime_start", Bedtime.DEFAULT_START)
+        set(minute) = prefs.edit().putInt("scooter_bedtime_start", minute).apply()
+
+    var bedtimeEnd: Int
+        get() = prefs.getInt("scooter_bedtime_end", Bedtime.DEFAULT_END)
+        set(minute) = prefs.edit().putInt("scooter_bedtime_end", minute).apply()
+
+    /** At bedtime, pinned chats (the Favorites) still ring. On unless switched off. */
+    var bedtimePinnedRing: Boolean
+        get() = prefs.getBoolean("scooter_bedtime_pinned_ring", true)
+        set(on) = prefs.edit().putBoolean("scooter_bedtime_pinned_ring", on).apply()
+
+    /** The chat list's pills: Unread only (true) or All chats; the app opens on the one last chosen. */
+    var chatListUnreadOnly: Boolean
+        get() = prefs.getBoolean("chat_list_unread_only", false)
+        set(unreadOnly) = prefs.edit().putBoolean("chat_list_unread_only", unreadOnly).apply()
 
     var showCharacterCounter: Boolean
         get() = prefs.getBoolean(SHOW_CHARACTER_COUNTER, false)
@@ -116,7 +140,7 @@ class Config(context: Context) : BaseConfig(context) {
         set(keyboardHeight) = prefs.edit().putInt(SOFT_KEYBOARD_HEIGHT, keyboardHeight).apply()
 
     var useRecycleBin: Boolean
-        get() = prefs.getBoolean(USE_RECYCLE_BIN, false)
+        get() = prefs.getBoolean(USE_RECYCLE_BIN, true)
         set(useRecycleBin) = prefs.edit().putBoolean(USE_RECYCLE_BIN, useRecycleBin).apply()
 
     var lastRecycleBinCheck: Long
@@ -153,9 +177,88 @@ class Config(context: Context) : BaseConfig(context) {
             .putBoolean(KEEP_CONVERSATIONS_ARCHIVED, keepConversationsArchived).apply()
 
     // Scooter look (see ScooterLook.kt)
+    /** Which version of the starting colours has been put on (see ColorThemes.applyDefaultOnce). */
+    var colorLookVersion: Int
+        get() = prefs.getInt("scooter_color_look_version", 0)
+        set(value) = prefs.edit().putInt("scooter_color_look_version", value).apply()
+
     var scooterLookApplied: Boolean
         get() = prefs.getBoolean("scooter_look_applied", false)
         set(value) = prefs.edit().putBoolean("scooter_look_applied", value).apply()
+
+    /** Seconds a text waits before it is sent, so it can be taken back. 0 switches this off. */
+    /** The "tap the photo to crop or turn it" tip has been shown once. */
+    var photoEditHintShown: Boolean
+        get() = prefs.getBoolean("scooter_photo_edit_hint_shown", false)
+        set(value) = prefs.edit().putBoolean("scooter_photo_edit_hint_shown", value).apply()
+
+    /** Tapping a text's notification opens the chat in a pop-up window instead of the whole app. */
+    /** The buzz for chats without their own: one of PersonSounds' BUZZ_ values. */
+    var defaultBuzz: Int
+        get() = prefs.getInt("scooter_default_buzz", 0)
+        set(value) = prefs.edit().putInt("scooter_default_buzz", value).apply()
+
+    var openTextsInPopup: Boolean
+        get() = prefs.getBoolean("scooter_open_texts_in_popup", true)
+        set(value) = prefs.edit().putBoolean("scooter_open_texts_in_popup", value).apply()
+
+    var undoSendSeconds: Int
+        get() = prefs.getInt("scooter_undo_send_seconds", DEFAULT_UNDO_SEND_SECONDS)
+        set(value) = prefs.edit().putInt("scooter_undo_send_seconds", value).apply()
+
+    /** The emoji offered when reacting to a text, with a space between each. */
+    var quickReactions: String
+        get() = prefs.getString("scooter_quick_reactions", Reactions.DEFAULT_QUICK_SET)!!
+        set(value) = prefs.edit().putString("scooter_quick_reactions", value).apply()
+
+    /** When a text with a sign-in code arrives, put the code on the clipboard straight away. */
+    /** A row of favourite people as big round photos above the chat list. Off until switched on. */
+    /** Scooter Household may send texts after a spoken "yes" (it can always save drafts). */
+    var householdMaySend: Boolean
+        get() = prefs.getBoolean("scooter_household_may_send", true)
+        set(value) = prefs.edit().putBoolean("scooter_household_may_send", value).apply()
+
+    var showFavourites: Boolean
+        get() = prefs.getBoolean("scooter_show_favourites", false)
+        set(value) = prefs.edit().putBoolean("scooter_show_favourites", value).apply()
+
+    /** Favourites row: #1 on the left (left hand) instead of on the right. */
+    var favouritesLeftHand: Boolean
+        get() = prefs.getBoolean("scooter_favourites_left_hand", false)
+        set(value) = prefs.edit().putBoolean("scooter_favourites_left_hand", value).apply()
+
+    var autoCopyCodes: Boolean
+        get() = prefs.getBoolean("scooter_auto_copy_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_auto_copy_codes", value).apply()
+
+    /** Texts from strangers that look like junk go to the Spam folder without a notification. */
+    var filterSpam: Boolean
+        get() = prefs.getBoolean("scooter_filter_spam", true)
+        set(value) = prefs.edit().putBoolean("scooter_filter_spam", value).apply()
+
+    /** Sign-in code texts delete themselves a day after they arrive (starred ones are kept). */
+    var cleanUpCodes: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_codes", true)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_codes", value).apply()
+
+    /** The keyboard is asked not to learn what is typed in every chat, not just locked and hidden ones. */
+    var privateTypingEverywhere: Boolean
+        get() = prefs.getBoolean("scooter_private_typing_everywhere", false)
+        set(value) = prefs.edit().putBoolean("scooter_private_typing_everywhere", value).apply()
+
+    /** Offer to delete texts older than [cleanUpOldMonths] (never on its own: the user always says yes first). */
+    var cleanUpOld: Boolean
+        get() = prefs.getBoolean("scooter_clean_up_old", false)
+        set(value) = prefs.edit().putBoolean("scooter_clean_up_old", value).apply()
+
+    var cleanUpOldMonths: Int
+        get() = prefs.getInt("scooter_clean_up_old_months", 12)
+        set(value) = prefs.edit().putInt("scooter_clean_up_old_months", value).apply()
+
+    /** A stamp of the What's new notes last checked; a changed page means there may be new notes. */
+    var whatsNewSeenNotes: String
+        get() = prefs.getString("scooter_whats_new_seen_notes", "").orEmpty()
+        set(value) = prefs.edit().putString("scooter_whats_new_seen_notes", value).apply()
 
     var whatsNewSeenVersion: Int
         get() = prefs.getInt("scooter_whats_new_seen_version", 0)

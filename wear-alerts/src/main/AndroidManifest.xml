@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+
+    <!-- Scooter Alerts never uses the internet. This also stops any library from adding the permission. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+    <!-- Shows the new-text cards. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The Scooter Texts watch app, which hands each new text over. -->
+    <queries>
+        <package android:name="com.scooter1084.texts" />
+        <package android:name="com.scooter1084.texts.debug" />
+    </queries>
+
+    <!-- No launcher icon: Scooter Alerts has no screens of its own. -->
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <!-- Works with the Scooter Texts watch app, which needs the phone. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false" />
+
+        <!-- Asks for the watch's OK to show cards (the Scooter Texts watch app opens this; nothing shows on screen). -->
+        <activity
+            android:name=".AllowActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Takes new texts from the Scooter Texts watch app (only from an app signed with the same key). -->
+        <provider
+            android:name=".CardsProvider"
+            android:authorities="${applicationId}.cards"
+            android:exported="true" />
+    </application>
+</manifest>

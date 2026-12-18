@@ -28,6 +28,31 @@
         android:title="@string/delete"
         app:showAsAction="always" />
     <item
+        android:id="@+id/cab_react"
+        android:showAsAction="never"
+        android:title="@string/react"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_star"
+        android:showAsAction="never"
+        android:title="@string/star_text"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_unstar"
+        android:showAsAction="never"
+        android:title="@string/unstar_text"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_copy_code"
+        android:showAsAction="never"
+        android:title="@string/copy_code"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_remind"
+        android:showAsAction="never"
+        android:title="@string/remind_me_later"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_forward_message"
         android:showAsAction="never"
         android:title="@string/forward_message"

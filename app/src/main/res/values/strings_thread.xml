@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A chat: changing who's in it, and scheduled texts -->
+    <string name="chat_people_changing">One moment: the chat is changing to the people you picked. Your text is still in the box.</string>
+    <string name="scheduled_file_not_kept">Not scheduled: a photo or file couldn\'t be saved for later. Your text is still in the box.</string>
+    <string name="scheduled_saving">One moment: the scheduled text is being saved.</string>
+    <string name="scheduled_sent_while_changing">That scheduled text was sent while you were changing it, so it won\'t be sent again. Your changes are still in the box.</string>
+</resources>

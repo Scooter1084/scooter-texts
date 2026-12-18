@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+
+    <!-- The watch app never uses the internet. This also stops any library from adding the permission. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+    <!-- Shows new texts in the watch app's own notifications. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Call in a chat (after "Call …?"): the watch's phone app calls through the phone. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <!-- Scooter's own listening screen hears what you say (on the watch itself when it can). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
+    <queries>
+        <!-- Wear OS's own app, which keeps the phone's copy of a text off the watch while this app shows it. -->
+        <package android:name="com.google.android.wearable.app" />
+        <!-- Scooter Alerts, which shows the new-text cards (see ScooterAlerts.kt). -->
+        <package android:name="com.scooter1084.texts.alerts" />
+        <package android:name="com.scooter1084.texts.alerts.debug" />
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <!-- The watch app needs the phone app: all texts live on the phone. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Read it on a new-text card: reads its texts out loud, with Stop. -->
+        <activity
+            android:name=".ReadItActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault" />
+
+        <!-- The pictures on new-text cards, shown by the watch (and Scooter Alerts, which is let read them). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/card_pictures" />
+        </provider>
+
+        <!-- Scooter's own listening screen for Speak (like Scooter Household's). -->
+        <activity
+            android:name=".ListenActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault" />
+
+        <!-- Hears from the phone: the number of unread chats, new texts, and chats read on the phone. -->
+        <service
+            android:name=".StateListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/state"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/text"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/was_read"
+                    android:scheme="wear" />
+                <!-- one of the user's texts didn't go: its card -->
+                <data
+                    android:host="*"
+                    android:pathPrefix="/scooter/not_sent"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- Mark as read on a new text's notification (asks the phone). -->
+        <receiver
+            android:name=".MarkReadReceiver"
+            android:exported="false" />
+
+        <!-- The "unread texts" tile. -->
+        <service
+            android:name=".UnreadTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_scooter_chat"
+            android:label="@string/app_name"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+        </service>
+
+        <!-- The watch face shortcut: shows unread chats, and a tap opens the app. -->
+        <service
+            android:name=".UnreadComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_scooter_chat"
+            android:label="@string/app_name"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+    </application>
+</manifest>

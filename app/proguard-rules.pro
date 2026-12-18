@@ -1,3 +1,7 @@
+# The built-in Read it voice calls these from machine code
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class com.github.csukuangfj.piper.phonemize.** { *; }
+
 # EventBus
 -keepattributes *Annotation*
 -keepclassmembers class ** {

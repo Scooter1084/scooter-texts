@@ -3,7 +3,9 @@ package com.scooter1084.texts.activities
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.RelativeLayout
 import android.widget.Toast
 import com.google.gson.Gson
 import com.reddit.indicatorfastscroll.FastScrollItemIndicator
@@ -39,6 +41,8 @@ import com.scooter1084.texts.databinding.ActivityNewConversationBinding
 import com.scooter1084.texts.databinding.ItemSuggestedContactBinding
 import com.scooter1084.texts.extensions.getSuggestedContacts
 import com.scooter1084.texts.extensions.getThreadId
+import com.scooter1084.texts.helpers.KEEP_ADDING_PEOPLE
+import com.scooter1084.texts.helpers.PillUi
 import com.scooter1084.texts.helpers.SmsIntentParser
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URI
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URIS
@@ -53,6 +57,8 @@ import java.util.Locale
 class NewConversationActivity : SimpleActivity() {
     private var allContacts = ArrayList<SimpleContact>()
     private var privateContacts = ArrayList<SimpleContact>()
+    /** Group text was tapped: the first person picked opens their chat with the "add people" box open. */
+    private var startingGroup = false
 
     private val binding by viewBinding(ActivityNewConversationBinding::inflate)
 
@@ -90,6 +96,7 @@ class NewConversationActivity : SimpleActivity() {
             return
         }
 
+        addPills()
         fetchContacts()
         binding.newConversationAddress.onTextChangeListener { searchString ->
             val filteredContacts = ArrayList<SimpleContact>()
@@ -133,6 +140,59 @@ class NewConversationActivity : SimpleActivity() {
         binding.contactsLetterFastscrollerThumb.setupWithFastScroller(binding.contactsLetterFastscroller)
         binding.contactsLetterFastscrollerThumb.textColor = properPrimaryColor.getContrastColor()
         binding.contactsLetterFastscrollerThumb.thumbColor = properPrimaryColor.getColorStateList()
+    }
+
+    /**
+     * Under the box: "Group text" (the first person picked opens with the "add people" box open, so more can be added
+     * at once), and "Text several people, each on their own" (opens that screen). The second not while sharing from
+     * another app.
+     */
+    private fun addPills() {
+        if (findViewById<android.view.View>(R.id.new_conversation_group) != null) return
+        val ui = PillUi(this)
+        val side = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val group = ui.bigPill(getString(R.string.group_text_pill), filled = false).apply {
+            id = R.id.new_conversation_group
+            setOnClickListener { setStartingGroup(!startingGroup) }
+        }
+        binding.newConversationHolder.addView(
+            group,
+            RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                addRule(RelativeLayout.BELOW, R.id.add_contact_divider)
+                marginStart = side
+                marginEnd = side
+                topMargin = side / 2
+            },
+        )
+        var last = group.id
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
+            val separately = ui.bigPill(getString(R.string.send_separately_pill), filled = false).apply {
+                id = R.id.new_conversation_separately
+                setOnClickListener { startActivity(Intent(this@NewConversationActivity, SendSeparatelyActivity::class.java)) }
+            }
+            binding.newConversationHolder.addView(
+                separately,
+                RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    addRule(RelativeLayout.BELOW, group.id)
+                    marginStart = side
+                    marginEnd = side
+                    topMargin = side / 3
+                },
+            )
+            last = separately.id
+        }
+        (binding.suggestionsLabel.layoutParams as? RelativeLayout.LayoutParams)?.addRule(RelativeLayout.BELOW, last)
+    }
+
+    /** Group text on or off: the pill fills in and says to tap the first person. */
+    private fun setStartingGroup(on: Boolean) {
+        startingGroup = on
+        val old = findViewById<android.widget.TextView>(R.id.new_conversation_group) ?: return
+        val label = getString(if (on) R.string.group_text_pill_first else R.string.group_text_pill)
+        val fresh = PillUi(this).bigPill(label, filled = on)
+        old.text = label
+        old.setTextColor(fresh.currentTextColor)
+        old.background = fresh.background
     }
 
     private fun isThirdPartyIntent(): Boolean {
@@ -274,6 +334,8 @@ class NewConversationActivity : SimpleActivity() {
             putExtra(THREAD_TITLE, name)
             putExtra(THREAD_TEXT, body.ifEmpty { intent.getStringExtra(Intent.EXTRA_TEXT) })
             putExtra(THREAD_NUMBER, number)
+            // Group text: the chat opens with the "add people" box open
+            if (startingGroup) putExtra(KEEP_ADDING_PEOPLE, true)
 
             if (intent.action == Intent.ACTION_SEND && intent.extras?.containsKey(Intent.EXTRA_STREAM) == true) {
                 val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)

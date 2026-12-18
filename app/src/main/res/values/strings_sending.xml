@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sending: a text that can't go yet, couldn't go, or may not have gone -->
+    <string name="chat_people_still_loading">One moment: still finding who this chat is with. Your text is still in the box.</string>
+    <string name="chat_send_kept_in_box">Not sent: it waited too long, so it\'s back in the box</string>
+    <string name="send_check_channel">Texts that may not have gone</string>
+    <string name="send_check_title">Text to %s may not have been sent</string>
+    <string name="send_check_body">Scooter Texts stopped while it was sending this text. It\'s saved as a draft in the chat. Check the chat before sending it again.</string>
+    <string name="scheduled_check_title">Scheduled text to %s may not have been sent</string>
+    <string name="scheduled_check_body">Scooter Texts stopped while it was sending this scheduled text, so it won\'t be sent again by itself. It\'s still in the chat. Check the chat, then send it now, change it, or delete it.</string>
+    <string name="scheduled_already_sending">This text is being sent right now</string>
+</resources>
