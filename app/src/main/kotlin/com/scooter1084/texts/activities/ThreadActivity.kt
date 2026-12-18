@@ -27,6 +27,9 @@ import com.scooter1084.texts.helpers.Transcripts
 import com.scooter1084.texts.helpers.VoiceRecorder
 import com.scooter1084.texts.helpers.VoiceTranscriber
 import com.scooter1084.texts.helpers.Reactions
+import com.scooter1084.texts.helpers.ReactionTargets
+import com.scooter1084.texts.helpers.LateScheduledText
+import com.scooter1084.texts.helpers.Stickers
 import com.scooter1084.texts.helpers.Reminders
 import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.VerificationCodes
@@ -42,7 +45,10 @@ import android.provider.Telephony.Sms.STATUS_NONE
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionInfo
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ImageSpan
 import android.text.format.DateUtils
 import android.text.format.DateUtils.FORMAT_NO_YEAR
 import android.text.format.DateUtils.FORMAT_SHOW_DATE
@@ -424,6 +430,10 @@ open class ThreadActivity : SimpleActivity() {
 
     @Volatile
     private var reactionBadges: Map<Long, String> = emptyMap()
+
+    @Volatile
+    private var myReactions: Map<Long, String> = emptyMap()
+    private val reactionTargets by lazy { ReactionTargets(this) }
 
     @Volatile
     private var badgeVersion = 0
@@ -953,14 +963,22 @@ open class ThreadActivity : SimpleActivity() {
             currAdapter.onShowWords = { audio, show -> showWordsFor(audio, show) }
             currAdapter.onUndoSend = { cancelPendingSend() }
             currAdapter.badgeVersion = { badgeVersion }
-            currAdapter.badgeFor = { message ->
-                listOfNotNull(
-                    reactionBadges[message.getStableId()],
-                    if (starStore.isStarred(message)) STAR else null,
-                ).joinToString(" ")
-            }
+            currAdapter.badgeFor = { message -> badgeFor(message) }
         }
         return currAdapter as ThreadAdapter
+    }
+
+    /** The line under a bubble: its reactions (your own sticker reactions as the sticker) and a star. */
+    private fun badgeFor(message: Message): CharSequence {
+        val id = message.getStableId()
+        val text = listOfNotNull(reactionBadges[id], if (starStore.isStarred(message)) STAR else null).joinToString(" ")
+        val emoji = myReactions[id] ?: return text
+        val sticker = Stickers.forEmoji(emoji) ?: return text
+        val start = text.indexOf(emoji).takeIf { it >= 0 } ?: return text
+        val picture = Stickers.drawable(this, sticker, (getTextSize() * STICKER_BADGE_SCALE).toInt()) ?: return text
+        return SpannableString(text).apply {
+            setSpan(ImageSpan(picture, ImageSpan.ALIGN_BOTTOM), start, start + emoji.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     /** Draws this chat's own look: background colour or photo here, bubbles and text in the adapter. */
@@ -1285,6 +1303,7 @@ open class ThreadActivity : SimpleActivity() {
             }
 
             threadSendMessage.isClickable = false
+            acceptKeyboardPictures()
             threadTypeMessage.onTextChangeListener {
                 messageToResend = null
                 checkSendMessageAvailability()
@@ -1740,9 +1759,14 @@ open class ThreadActivity : SimpleActivity() {
         val items = ArrayList<ThreadItem>()
 
         // texts such as: Loved “see you at 6” are shown as an emoji under the text they are about
-        val reactions = Reactions.collect(messageSnapshot)
-        if (reactions.badges != reactionBadges) {
+        val reactions = Reactions.collect(
+            messageSnapshot,
+            ownTarget = { reactionTargets.targetOf(it) },
+            stickerReactions = reactionTargets.stickerReactions(messageSnapshot),
+        )
+        if (reactions.badges != reactionBadges || reactions.mine != myReactions) {
             reactionBadges = reactions.badges
+            myReactions = reactions.mine
             badgeVersion++
         }
 
@@ -1902,6 +1926,49 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun getAttachmentSelections() = getAttachmentsAdapter()?.attachments ?: emptyList()
+
+    /**
+     * Stickers and GIFs sent from the keyboard (like Scooter Keyboard's stickers), and pictures pasted into the
+     * message box, go in as attachments. Telling Android which kinds the box takes is what lets keyboards send them.
+     */
+    private fun acceptKeyboardPictures() {
+        ViewCompat.setOnReceiveContentListener(binding.messageHolder.threadTypeMessage, KEYBOARD_PICTURE_TYPES) { _, payload ->
+            val split = payload.partition { it.uri != null }
+            val pictures = split.first ?: return@setOnReceiveContentListener split.second
+            val clipType = pictures.clip.description.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0)
+            val uris = (0 until pictures.clip.itemCount).mapNotNull { pictures.clip.getItemAt(it).uri }
+            ensureBackgroundThread {
+                // copied into the app straight away: the keyboard's permission to read its picture doesn't last.
+                // [pictures] is used here so it stays alive (and the permission with it) until the copy is done.
+                val copies = uris.mapNotNull { uri -> copyKeyboardPicture(uri, contentResolver.getType(uri) ?: clipType) }
+                pictures.linkUri
+                runOnUiThread {
+                    if (copies.isEmpty()) toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    copies.forEach { addAttachment(it) }
+                }
+            }
+            split.second
+        }
+        // a keyboard that is already open learns about pictures only when the box is set up again for it
+        val box = binding.messageHolder.threadTypeMessage
+        if (box.hasFocus()) getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(box)
+    }
+
+    private fun copyKeyboardPicture(uri: Uri, mimeType: String?): Uri? = try {
+        val extension = when {
+            mimeType == null -> ".png"
+            mimeType.isGifMimeType() -> ".gif"
+            mimeType.endsWith("webp") -> ".webp"
+            mimeType.endsWith("jpeg") || mimeType.endsWith("jpg") -> ".jpg"
+            else -> ".png"
+        }
+        val file = File(getAttachmentsDir(), "keyboard_${System.currentTimeMillis()}_${uri.hashCode().toUInt()}$extension")
+        contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("can't open")
+        getMyFileUri(file)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
 
     private fun addAttachment(uri: Uri) {
         val id = uri.toString()
@@ -2504,26 +2571,59 @@ open class ThreadActivity : SimpleActivity() {
         (binding.threadMessagesList.adapter as? ThreadAdapter)?.refreshBadges()
     }
 
+    /** Your Scooter stickers first (the same ones as in Scooter Keyboard), then your quick emoji from Settings. */
     private fun pickReaction(message: Message) {
         val emoji = Reactions.quickSet(config.quickReactions)
-        pillSheet(getString(R.string.react), emoji) { choice ->
-            val picked = emoji[choice]
-            if (pendingSend != null) {
-                toast(R.string.wait_for_sending)
-                return@pillSheet
+        PillSheet.show(this) { box, ui, close ->
+            ui.note(box, getString(R.string.react))
+            var done = false // a fast double tap picks only once, so nothing is sent twice
+            val pick = { preview: String, send: () -> Unit ->
+                if (!done) {
+                    done = true
+                    close()
+                    if (pendingSend != null) {
+                        toast(R.string.wait_for_sending)
+                    } else {
+                        startSendCountdown(preview, send = send)
+                    }
+                }
             }
-            startSendCountdown(picked) { sendReaction(message, picked) }
+            // a sticker goes out as the sticker picture itself, so the other phone sees the real thing
+            box.addView(Stickers.grid(this) { sticker ->
+                pick(sticker.name) { sendStickerReaction(message, sticker) }
+            })
+            ui.choices(box, emoji, -1) { index -> pick(emoji[index]) { sendReaction(message, emoji[index]) } }
         }
     }
 
     /** A reaction goes out as a short text every phone can read, and shows here as an emoji under the bubble. */
     private fun sendReaction(message: Message, emoji: String) {
-        val text = Reactions.textFor(emoji, message.body)
+        // a picture or video has no words to quote: the text names the kind, and this phone notes which one it was
+        val media = Reactions.mediaOf(message)
+        val text = Reactions.textFor(emoji, message.body, media)
+        if (media != null) reactionTargets.remember(threadId, text, message.getStableId())
+        sendReactionMessage(text, emptyList())
+    }
+
+    /** A sticker reaction is the sticker picture itself; here it shows under [message] instead of as its own bubble. */
+    private fun sendStickerReaction(message: Message, sticker: Stickers.Sticker) {
+        val file = try {
+            Stickers.fileForSending(this, sticker)
+        } catch (e: Exception) {
+            showErrorToast(e)
+            return
+        }
+        val picture = Attachment(null, -1L, getMyFileUri(file).toString(), "image/png", 0, 0, file.name)
+        reactionTargets.rememberSticker(threadId, sticker, message.getStableId())
+        sendReactionMessage("", listOf(picture))
+    }
+
+    private fun sendReactionMessage(text: String, attachments: List<Attachment>) {
         val subscriptionId = availableSIMCards.getOrNull(currentSIMCardIndex)?.subscriptionId
             ?: SmsManager.getDefaultSmsSubscriptionId()
         try {
             refreshedSinceSent = false
-            sendMessageCompat(text, participants.getAddresses(), subscriptionId, emptyList())
+            sendMessageCompat(text, participants.getAddresses(), subscriptionId, attachments)
             ensureBackgroundThread {
                 val existingMessages = messages.toSortedMessages()
                 getMessages(threadId, limit = 1)
@@ -2679,7 +2779,15 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun clearCurrentMessage() {
-        binding.messageHolder.threadTypeMessage.setText("")
+        val box = binding.messageHolder.threadTypeMessage
+        val hadText = !box.text.isNullOrEmpty()
+        box.setText("")
+        // Tell the keyboard this box starts over (the text was sent). That is Android's usual way to
+        // say so: keyboards end voice typing, half-typed words and suggestions for the old text,
+        // instead of carrying on into the empty box.
+        if (hadText && box.hasFocus()) {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(box)
+        }
         getAttachmentsAdapter()?.clear()
         checkSendMessageAvailability()
     }
@@ -2862,9 +2970,8 @@ open class ThreadActivity : SimpleActivity() {
         }
 
         messages = newMessages.apply {
-            val scheduledMessages = messagesDB.getScheduledThreadMessages(threadId)
-                .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
-            addAll(scheduledMessages)
+            // overdue ones stay too: they were not sent, and tapping one offers Send now, Change and Delete
+            addAll(messagesDB.getScheduledThreadMessages(threadId))
             if (config.useRecycleBin) {
                 val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId).toSet()
                 removeAll(recycledMessages)
@@ -2904,7 +3011,8 @@ open class ThreadActivity : SimpleActivity() {
     private fun showScheduledMessageInfo(message: Message) {
         val types = listOf(TYPE_EDIT, TYPE_SEND, TYPE_DELETE)
         val labels = listOf(getString(R.string.update_message), getString(R.string.send_now), getString(org.fossify.commons.R.string.delete))
-        pillSheet(getString(R.string.scheduled_message), labels) { index ->
+        val title = if (LateScheduledText.isTooLate(message)) R.string.scheduled_not_sent else R.string.scheduled_message
+        pillSheet(getString(title), labels) { index ->
             when (types[index]) {
                 // deleting a scheduled text asks first, like deleting anything else
                 TYPE_DELETE -> PillSheet.show(this) { box, ui, close ->
@@ -3243,5 +3351,11 @@ open class ThreadActivity : SimpleActivity() {
         private const val MIN_DATE_TIME_DIFF_SECS = 300
         private const val SCROLL_TO_BOTTOM_FAB_LIMIT = 20
         private const val PREFETCH_THRESHOLD = 45
+
+        /** A sticker reaction is drawn a bit bigger than the text, like a large emoji. */
+        private const val STICKER_BADGE_SCALE = 1.6f
+
+        /** Kinds of picture the message box takes from keyboards and pasting. */
+        private val KEYBOARD_PICTURE_TYPES = arrayOf("image/*")
     }
 }

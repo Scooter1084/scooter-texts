@@ -2,6 +2,7 @@ package com.scooter1084.texts.watch
 
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.WearableListenerService
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SimpleContactsHelper
@@ -70,6 +71,7 @@ class WatchBridgeService : WearableListenerService() {
         WatchLink.PATH_THREAD -> thread(body.toLongOrNull() ?: 0L)
         WatchLink.PATH_SEND -> send(JSONObject(body))
         WatchLink.PATH_CONTACTS -> contacts(body)
+        WatchMedia.PATH_MEDIA -> media(JSONObject(body))
         else -> failed("unknown request")
     }
 
@@ -123,15 +125,49 @@ class WatchBridgeService : WearableListenerService() {
                         .put("mine", !it.isReceivedMessage())
                         .put("date", it.date.toLong())
                         .put("extra", attachmentName(it))
+                        .put("media", WatchMedia.kindOf(it) ?: "")
                         .put("sender", if (it.isReceivedMessage() && it.participants.size > 1) it.senderName else "")
                 )
             }
 
-        markThreadMessagesRead(threadId)
-        notificationManager.cancel(threadId.hashCode())
-        refreshMessages()
-        refreshConversations()
+        // answer the watch first; marking it read and updating the phone's screens comes right after
+        executor.execute {
+            try {
+                markThreadMessagesRead(threadId)
+                notificationManager.cancel(threadId.hashCode())
+                refreshMessages()
+                refreshConversations()
+                WatchLink.unreadChanged(this)
+            } catch (_: Exception) {
+            }
+        }
         return ok().put("locked", false).put("messages", messages)
+    }
+
+    /**
+     * A watch-sized copy of the picture or video in one text, asked for by "See picture" or
+     * "Play video" on the watch. The text is found by its id in the watch's list, or by the
+     * picture text's own id when the watch's alert asked. The same rules as for the chat apply.
+     */
+    private fun media(json: JSONObject): JSONObject {
+        val threadId = json.optLong("thread")
+        val messageId = json.optLong("message")
+        val mmsId = json.optLong("mms")
+        if (threadId <= 0) return failed("no chat")
+        if (chatFlags.isLocked(threadId)) return failed("locked")
+        if (chatFlags.isSpam(threadId) || chatFlags.isHidden(threadId)) return failed("not available")
+        val message = getMessages(threadId, includeScheduledMessages = false, limit = MAX_MEDIA_LOOK_BACK)
+            .firstOrNull { (messageId != 0L && it.getStableId() == messageId) || (mmsId > 0 && it.isMMS && it.id == mmsId) }
+            ?: return failed(WatchMedia.GONE)
+        return WatchMedia.prepare(this, message)
+    }
+
+    override fun onChannelOpened(channel: ChannelClient.Channel) {
+        if (channel.path.startsWith(WatchMedia.PATH_MEDIA_FILE)) {
+            WatchMedia.send(this, channel)
+        } else {
+            super.onChannelOpened(channel)
+        }
     }
 
     /** Photos and other attachments stay on the phone; the watch only says what is there. */
@@ -210,13 +246,7 @@ class WatchBridgeService : WearableListenerService() {
     private fun contacts(query: String): JSONObject {
         val wanted = query.trim()
         val wantedDigits = wanted.filter { it.isDigit() }
-        val latch = CountDownLatch(1)
-        var found: List<SimpleContact> = emptyList()
-        SimpleContactsHelper(this).getAvailableContacts(false) {
-            found = it
-            latch.countDown()
-        }
-        latch.await(CONTACTS_WAIT_SECONDS, TimeUnit.SECONDS)
+        val found = addressBook()
 
         val people = JSONArray()
         found.asSequence()
@@ -232,7 +262,35 @@ class WatchBridgeService : WearableListenerService() {
         return ok().put("contacts", people)
     }
 
+    /**
+     * The address book, read once and kept for a few minutes: reading all of it takes a second
+     * or two, and a search on the watch often comes right after another.
+     */
+    private fun addressBook(): List<SimpleContact> {
+        synchronized(contactsLock) {
+            val now = System.currentTimeMillis()
+            cachedContacts?.let { if (now - cachedAt < CONTACTS_KEEP_MILLIS) return it }
+            val latch = CountDownLatch(1)
+            var found: List<SimpleContact> = emptyList()
+            SimpleContactsHelper(this).getAvailableContacts(false) {
+                found = it
+                latch.countDown()
+            }
+            val done = latch.await(CONTACTS_WAIT_SECONDS, TimeUnit.SECONDS)
+            // only keep a complete list
+            if (done && found.isNotEmpty()) {
+                cachedContacts = found
+                cachedAt = now
+            }
+            return found
+        }
+    }
+
     companion object {
+        private val contactsLock = Any()
+        private var cachedContacts: List<SimpleContact>? = null
+        private var cachedAt = 0L
+        private val CONTACTS_KEEP_MILLIS = TimeUnit.MINUTES.toMillis(5)
         private const val MAX_CHATS = 40
         private const val APP_LOCK = "app_lock"
         private const val KEY_WRAPPED = "scooterWrapped"
@@ -241,6 +299,7 @@ class WatchBridgeService : WearableListenerService() {
         /** Send requests already carried out, by their id, with the answer that was given. */
         private val handled = LinkedHashMap<String, String>()
         private const val MAX_MESSAGES = 30
+        private const val MAX_MEDIA_LOOK_BACK = 100
         private const val MAX_SNIPPET = 120
         private const val MAX_CONTACTS = 40
         private const val MIN_DIGITS = 3

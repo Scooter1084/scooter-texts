@@ -172,6 +172,7 @@ dependencies {
     implementation(project(":commons"))
     implementation(libs.androidx.biometric.ktx)
     implementation(libs.play.services.wearable)
+    implementation(libs.wear.remote.interactions)
     implementation(libs.sherpa.onnx)
     implementation(libs.piper.phonemize)
     testImplementation(libs.junit)

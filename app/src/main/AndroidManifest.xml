@@ -423,12 +423,19 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <!-- the watch fetching a picture or video it asked for -->
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
                 <data
                     android:host="*"
                     android:pathPrefix="/scooter/"
                     android:scheme="wear" />
             </intent-filter>
         </service>
+
+        <!-- "See picture" / "Play video" on a text's alert on the watch: opens it in the watch app -->
+        <receiver
+            android:name=".watch.WatchMediaReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".receivers.DirectReplyReceiver"

@@ -50,6 +50,17 @@ android {
                 signingConfig = signingConfigs.getByName("permanent")
             }
         }
+        // The quick watch app: the same app ID and key as the test build (so it pairs with the
+        // same phone app and installs over it), but built for speed. Not debuggable, which lets
+        // the watch use the "warm-up" lists that come with Compose, and slimmed down by R8.
+        // The made-up "demo" chats only open in the test build.
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
         }

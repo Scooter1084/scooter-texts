@@ -14,7 +14,6 @@ import com.scooter1084.texts.extensions.getAddresses
 import com.scooter1084.texts.extensions.messagesDB
 import com.scooter1084.texts.helpers.LateScheduledText
 import com.scooter1084.texts.helpers.SCHEDULED_MESSAGE_ID
-import com.scooter1084.texts.helpers.THREAD_ID
 import com.scooter1084.texts.helpers.refreshConversations
 import com.scooter1084.texts.helpers.refreshMessages
 import com.scooter1084.texts.messaging.sendMessageCompat
@@ -49,14 +48,14 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
     }
 
     private fun handleIntent(context: Context, intent: Intent) {
-        val threadId = intent.getLongExtra(THREAD_ID, 0L)
         val messageId = intent.getLongExtra(SCHEDULED_MESSAGE_ID, 0L)
         val message = try {
-            context.messagesDB.getScheduledMessageWithId(threadId, messageId)
+            // found by its own id, so it still goes out after moving from a new chat's stand-in thread to the real one
+            context.messagesDB.getScheduledMessageWithId(messageId)
         } catch (e: Exception) {
             e.printStackTrace()
-            return
-        }
+            null
+        } ?: return
 
         if (LateScheduledText.isTooLate(message)) {
             // the phone was off or asleep when it was due: keep it in the chat and tell the user

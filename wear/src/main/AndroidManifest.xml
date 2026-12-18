@@ -9,6 +9,11 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <!-- Scooter Texts' own listening: the mic only while its listening screen is open, and a buzz
+         when listening starts and stops. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
     <queries>
         <intent>
@@ -16,6 +21,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -39,6 +47,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "See picture" / "Play video" on a text's alert: the phone opens the picture here.
+                 The picture itself still comes only from the phone, with its lock rules. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="watch"
+                    android:path="/media"
+                    android:scheme="scootertexts" />
             </intent-filter>
         </activity>
 

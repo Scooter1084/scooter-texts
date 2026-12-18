@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.BaseColumns
+import android.provider.Telephony
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -166,6 +168,7 @@ class AutoBackup(private val context: Context) {
         }
         prefs.edit().putLong(KEY_LAST_TRY, System.currentTimeMillis()).apply()
         var saved = false
+        var savedCount = 0
         var problem: String? = null
         try {
             val password = password()
@@ -184,19 +187,32 @@ class AutoBackup(private val context: Context) {
                             if (output == null) {
                                 problem = "the folder wouldn't open for saving"
                             } else {
+                                var count = 0
                                 output.use {
                                     BackupCrypto.encrypt(it.buffered(), password).buffered().use { stream ->
-                                        BackupWriter.write(context, stream) { count -> savedSoFar = count }
+                                        count = BackupWriter.write(context, stream) { soFar -> savedSoFar = soFar }
                                     }
                                 }
-                                saved = true
+                                // An empty backup from a phone that has texts means the texts couldn't be read
+                                // (for example Scooter Texts is no longer the texting app). It must not count as good.
+                                if (count == 0 && phoneHasTexts()) {
+                                    problem = "no texts could be read. Is Scooter Texts still your texting app?"
+                                } else {
+                                    saved = true
+                                    savedCount = count
+                                }
                             }
                         } catch (e: java.io.IOException) {
                             problem = "saving stopped partway (${e.message ?: "write error"}). Is the phone's storage full?"
                         } finally {
                             if (!saved) file.delete()
                         }
-                        if (saved) removeOldBackups(dir)
+                        if (saved) {
+                            // a backup with far fewer texts than the last one might be cut short: keep the older ones too
+                            val lastCount = prefs.getInt(KEY_LAST_COUNT, 0)
+                            if (savedCount >= lastCount / 2) removeOldBackups(dir)
+                            prefs.edit().putInt(KEY_LAST_COUNT, savedCount).apply()
+                        }
                     }
                 }
             }
@@ -219,6 +235,15 @@ class AutoBackup(private val context: Context) {
         return saved
     }
 
+    /** True when the phone has texts, or when that can't even be checked (which is just as bad for a backup). */
+    private fun phoneHasTexts(): Boolean = listOf(Telephony.Sms.CONTENT_URI, Telephony.Mms.CONTENT_URI).any { uri ->
+        try {
+            context.contentResolver.query(uri, arrayOf(BaseColumns._ID), null, null, null)?.use { it.count > 0 } ?: true
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     /** Keeps the newest [KEEP] automatic backups; the user's own backups in the folder are never touched. */
     private fun removeOldBackups(dir: DocumentFile) {
         dir.listFiles()
@@ -235,6 +260,7 @@ class AutoBackup(private val context: Context) {
         private const val KEY_PASSWORD = "password"
         private const val KEY_LAST = "last"
         private const val KEY_LAST_TRY = "last_try"
+        private const val KEY_LAST_COUNT = "last_count"
         private const val RETRY_HOURS = 20L
         private const val KEY_LAST_FAILED = "last_failed"
         private const val KEY_PROBLEM = "problem"

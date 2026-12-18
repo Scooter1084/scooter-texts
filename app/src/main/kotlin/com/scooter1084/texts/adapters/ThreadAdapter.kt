@@ -127,7 +127,7 @@ class ThreadAdapter(
     var onShowWords: ((audio: Uri, show: (String) -> Unit) -> Unit)? = null
 
     /** The small line under a bubble: its reactions and a star. */
-    var badgeFor: (Message) -> String = { "" }
+    var badgeFor: (Message) -> CharSequence = { "" }
 
     /** Undo under a text that is still waiting to go out. */
     var onUndoSend: (() -> Unit)? = null
@@ -193,7 +193,9 @@ class ThreadAdapter(
             val stars = activity.stars
             val one = selectedMessages.singleOrNull()
             val canUseTools = !isRecycleBin && selectedMessages.none { it.isScheduled }
-            findItem(R.id.cab_react).isVisible = canUseTools && one != null && one.body.isNotBlank()
+            // pictures and videos can be reacted to as well as words
+            findItem(R.id.cab_react).isVisible = canUseTools && one != null &&
+                (one.body.isNotBlank() || one.attachment?.attachments?.isNotEmpty() == true)
             findItem(R.id.cab_star).isVisible = canUseTools && selectedMessages.any { !stars.isStarred(it) }
             findItem(R.id.cab_unstar).isVisible = canUseTools && selectedMessages.isNotEmpty() &&
                 selectedMessages.all { stars.isStarred(it) }
@@ -469,7 +471,9 @@ class ThreadAdapter(
                     removeRule(RelativeLayout.ALIGN_START)
                     removeRule(RelativeLayout.ALIGN_END)
                     val side = if (message.isReceivedMessage()) RelativeLayout.ALIGN_START else RelativeLayout.ALIGN_END
-                    addRule(side, R.id.thread_message_body)
+                    // a picture or video with no words: the reaction sits under the picture's own side
+                    val anchor = if (message.body.isNotEmpty()) R.id.thread_message_body else R.id.thread_message_attachments_holder
+                    addRule(side, anchor)
                 }
             }
 
@@ -654,8 +658,10 @@ class ThreadAdapter(
             })
             .into(imageView.attachmentImage)
 
+        // as wide as the bubble's space really is (it is narrower than 80% of the screen once the
+        // side margins and the sender's photo are taken off), so the whole picture shows, never clipped
         imageView.attachmentImage.updateLayoutParams<ViewGroup.LayoutParams> {
-            width = maxChatBubbleWidth
+            width = ViewGroup.LayoutParams.MATCH_PARENT
             height = ViewGroup.LayoutParams.WRAP_CONTENT
         }
 

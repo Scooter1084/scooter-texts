@@ -222,6 +222,8 @@ class NotificationHelper(private val context: Context) {
         }
 
         builder.setChannelId(notificationChannelId)
+        // every button, kept so the watch can be given the same ones (see below)
+        val shownActions = mutableListOf<NotificationCompat.Action>()
         // the first button: copy a sign-in code when there is one, otherwise "remind me" (picks when)
         val code = VerificationCodes.find(if (hideText) "" else body)
         if (code == null && !isNoReplySms) {
@@ -232,7 +234,10 @@ class NotificationHelper(private val context: Context) {
                 laterIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(org.fossify.commons.R.drawable.ic_clock_vector, context.getString(R.string.remind_me_short), laterPendingIntent)
+            builder.addAction(
+                NotificationCompat.Action(org.fossify.commons.R.drawable.ic_clock_vector, context.getString(R.string.remind_me_short), laterPendingIntent)
+                    .also { shownActions += it }
+            )
         }
         // a sign-in code gets its own button, so it can be pasted without opening the text
         code?.let { code ->
@@ -248,25 +253,40 @@ class NotificationHelper(private val context: Context) {
             } else {
                 context.getString(R.string.copy_code)
             }
-            builder.addAction(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent)
+            builder.addAction(NotificationCompat.Action(org.fossify.commons.R.drawable.ic_copy_vector, label, copyPendingIntent).also { shownActions += it })
         }
 
         builder.addAction(
-            org.fossify.commons.R.drawable.ic_check_vector,
-            context.getString(R.string.mark_as_read),
-            markAsReadPendingIntent
+            NotificationCompat.Action(
+                org.fossify.commons.R.drawable.ic_check_vector,
+                context.getString(R.string.mark_as_read),
+                markAsReadPendingIntent
+            ).also { shownActions += it }
         )
 
         if (replyAction != null) {
             builder.addAction(replyAction)
+            shownActions += replyAction
         }
 
         if (isNoReplySms) {
             builder.addAction(
-                org.fossify.commons.R.drawable.ic_delete_vector,
-                context.getString(org.fossify.commons.R.string.delete),
-                deleteSmsPendingIntent
+                NotificationCompat.Action(
+                    org.fossify.commons.R.drawable.ic_delete_vector,
+                    context.getString(org.fossify.commons.R.string.delete),
+                    deleteSmsPendingIntent
+                ).also { shownActions += it }
             ).setChannelId(notificationChannelId)
+        }
+
+        // On the watch, a picture or video text also gets "See picture" / "Play video", which opens
+        // it in the watch app. Buttons given to the watch replace the phone's there, so the phone's
+        // come along too. The phone itself never shows this button.
+        if (isMms && photosAllowed) {
+            val kind = com.scooter1084.texts.watch.WatchMedia.kindOfMms(context, messageId)
+            com.scooter1084.texts.watch.WatchMediaReceiver.action(context, notificationId, threadId, messageId, kind)?.let { watchAction ->
+                builder.extend(NotificationCompat.WearableExtender().addAction(watchAction).addActions(shownActions))
+            }
         }
 
         UnreadWidget.update(context)

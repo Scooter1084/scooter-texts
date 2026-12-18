@@ -51,12 +51,12 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
         # Both are built in one go so they are signed the same way, which the phone-to-watch link needs.
         # 4 GB keeps the build within the memory of GitHub's smaller private-repo machines too.
-        run: ./gradlew assembleFossDebug :wear:assembleDebug testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew assembleFossDebug :wear:assembleDebug :wear:assembleFast testFossDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Check that neither app asks for internet access
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-          for apk in app/build/outputs/apk/foss/debug/*.apk wear/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/foss/debug/*.apk wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/fast/*.apk; do
             echo "== $apk"
             "$AAPT" dump permissions "$apk"
             if "$AAPT" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
@@ -71,9 +71,11 @@ jobs:
           print() { "$SIGNER" verify --print-certs "$1" | grep "certificate SHA-256"; }
           PHONE=$(print app/build/outputs/apk/foss/debug/*.apk)
           WATCH=$(print wear/build/outputs/apk/debug/*.apk)
+          FAST=$(print wear/build/outputs/apk/fast/*.apk)
           echo "phone: $PHONE"
           echo "watch: $WATCH"
-          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ]; then
+          echo "quick watch: $FAST"
+          if [ -z "$PHONE" ] || [ "$PHONE" != "$WATCH" ] || [ "$PHONE" != "$FAST" ]; then
             echo "::error::The phone app and the watch app are not signed with the same key"
             exit 1
           fi
@@ -91,5 +93,15 @@ jobs:
         with:
           name: scooter-texts-watch-debug
           path: wear/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # The same watch app built for speed: install this one on the watch for everyday use
+      # (it replaces the test build; both pair with the same phone app).
+      - name: Upload the quick watch app
+        uses: actions/upload-artifact@v5
+        with:
+          name: scooter-texts-watch-quick
+          path: wear/build/outputs/apk/fast/*.apk
           if-no-files-found: error
           retention-days: 14

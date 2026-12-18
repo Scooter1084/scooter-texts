@@ -61,6 +61,7 @@ wearTiles = "1.4.1"
 wearProtolayout = "1.2.1"
 wearComplications = "1.2.1"
 wearInput = "1.1.0"
+wearRemoteInteractions = "1.1.0"
 guava = "33.4.0-android"
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
@@ -94,6 +95,7 @@ wear-tiles = { module = "androidx.wear.tiles:tiles", version.ref = "wearTiles" }
 wear-protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = "wearProtolayout" }
 wear-complications = { module = "androidx.wear.watchface:watchface-complications-data-source-ktx", version.ref = "wearComplications" }
 wear-input = { module = "androidx.wear:wear-input", version.ref = "wearInput" }
+wear-remote-interactions = { module = "androidx.wear:wear-remote-interactions", version.ref = "wearRemoteInteractions" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 #Kotlin
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }

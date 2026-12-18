@@ -44,4 +44,25 @@
         <item quantity="other">%d chats with new texts</item>
     </plurals>
     <string name="open">Open</string>
+    <string name="listening">Listening…</string>
+    <string name="tap_mic_to_talk">Tap the mic and talk</string>
+    <string name="hold_mic_to_talk">Hold the mic while you talk</string>
+    <string name="tap_or_hold">Tap, or hold while you talk</string>
+    <string name="mic">Microphone</string>
+    <string name="cancel">Cancel</string>
+    <string name="remove_word">Remove last word</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="done">Done</string>
+    <string name="speech_trouble">The watch\'s speech didn\'t work just now. Try again.</string>
+    <string name="mic_not_allowed">Scooter Texts isn\'t allowed to use the mic.</string>
+    <string name="use_watch_voice_typing">Use the watch\'s voice typing</string>
+    <string name="see_picture">See picture</string>
+    <string name="play_video">Play video</string>
+    <string name="getting_media">Getting it from your phone…</string>
+    <string name="media_too_big">Too big for the watch. See it on your phone.</string>
+    <string name="media_gone">That text isn\'t on your phone anymore.</string>
+    <string name="video_cant_play">This video can\'t play on the watch. See it on your phone.</string>
+    <string name="picture_description">Picture from the text. Turn the crown or double-tap to zoom.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
 </resources>
