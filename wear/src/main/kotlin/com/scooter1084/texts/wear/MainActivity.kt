@@ -1,5 +1,7 @@
 package com.scooter1084.texts.wear
 
+import androidx.wear.compose.foundation.pager.HorizontalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
 import kotlin.math.exp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
@@ -1149,59 +1151,122 @@ private fun ChatPicture(model: WatchModel, thread: Long, message: Msg, ink: Colo
 }
 
 /**
- * A picture on the whole screen: turn the crown or double-tap to zoom in, then drag to look around. Swipe right to go
- * back to the chat (while it isn't zoomed; zoomed, a drag moves the picture). A video shows its still with ▶, which
- * gets the video from the phone and plays it here.
+ * The chat's pictures on the whole screen: swipe left or right for the chat's other pictures and videos, turn the
+ * crown or double-tap to zoom in, then drag to look around (zoomed, a swipe moves the picture instead). One tap hides
+ * the "2 / 5" counter; another brings it back. A swipe right on the first one goes back to the chat. A video shows
+ * its still with ▶, which gets the video from the phone and plays it here.
  */
 @Composable
 private fun PictureScreen(model: WatchModel) {
     val chat = model.openChat
-    val id = model.shownPicture
-    val isVideo = model.messages.firstOrNull { it.id == id }?.media == MEDIA_VIDEO
-    val picture by produceState<Bitmap?>(null, chat?.id, id) {
-        value = if (chat != null && id != null) model.picture(chat.id, id) else null
-    }
-    var video by remember(id) { mutableStateOf<VideoState>(VideoState.Still) }
-    val scope = rememberCoroutineScope()
-    val shownVideo = video
-    if (shownVideo is VideoState.Ready) {
-        VideoPlayer(shownVideo.file)
+    val tapped = model.shownPicture
+    if (chat == null || tapped == null) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black))
         return
     }
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        val shown = picture
+    val inChat = model.messages.filter { it.media == MEDIA_PHOTO || it.media == MEDIA_VIDEO }
+    // the one tapped is always there, even if the chat changed under it
+    val shown = if (inChat.any { it.id == tapped }) inChat else listOfNotNull(model.messages.firstOrNull { it.id == tapped })
+    if (shown.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    val pages = rememberPagerState(initialPage = shown.indexOfFirst { it.id == tapped }.coerceAtLeast(0)) { shown.size }
+    var zoomed by remember { mutableStateOf(false) }
+    var showCount by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf<File?>(null) }
+    val video = playing
+    if (video != null) {
+        VideoPlayer(video)
+        return
+    }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(
+            state = pages,
+            modifier = Modifier.fillMaxSize(),
+            // zoomed in, a drag moves the picture; the crown zooms rather than turning pages
+            userScrollEnabled = !zoomed,
+            rotaryScrollableBehavior = null,
+        ) { page ->
+            val message = shown[page]
+            val active = page == pages.currentPage
+            ChatPicturePage(
+                model = model,
+                thread = chat.id,
+                message = message,
+                active = active,
+                onZoomed = { if (active) zoomed = it },
+                onTap = { showCount = !showCount },
+                onPlay = { playing = it },
+            )
+        }
+        if (showCount && shown.size > 1) {
+            Text(
+                text = "${pages.currentPage + 1} / ${shown.size}",
+                color = Color.White,
+                style = MaterialTheme.typography.caption2,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 14.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** One page: a picture to zoom, or a video's still with ▶. */
+@Composable
+private fun ChatPicturePage(
+    model: WatchModel,
+    thread: Long,
+    message: Msg,
+    active: Boolean,
+    onZoomed: (Boolean) -> Unit,
+    onTap: () -> Unit,
+    onPlay: (File) -> Unit,
+) {
+    val isVideo = message.media == MEDIA_VIDEO
+    val picture by produceState<Bitmap?>(null, thread, message.id) { value = model.picture(thread, message.id) }
+    var video by remember(message.id) { mutableStateOf<VideoState>(VideoState.Still) }
+    val scope = rememberCoroutineScope()
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val still = picture
         when {
-            shown == null && !isVideo -> CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            still == null && !isVideo -> CircularProgressIndicator(modifier = Modifier.size(28.dp))
             isVideo -> {
-                if (shown != null) {
+                if (still != null) {
                     Image(
-                        bitmap = shown.asImageBitmap(),
+                        bitmap = still.asImageBitmap(),
                         contentDescription = stringResource(R.string.picture_big),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    when (shownVideo) {
-                        VideoState.Getting -> CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Orange)
-                                    .clickable {
-                                        if (chat == null || id == null) return@clickable
-                                        video = VideoState.Getting
-                                        scope.launch { video = model.video(chat.id, id) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("▶", color = Color.Black)
-                            }
+                    if (video == VideoState.Getting) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(Orange)
+                                .clickable {
+                                    video = VideoState.Getting
+                                    scope.launch {
+                                        val got = model.video(thread, message.id)
+                                        video = got
+                                        if (got is VideoState.Ready) onPlay(got.file)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("▶", color = Color.Black)
                         }
                     }
-                    val why = when (shownVideo) {
+                    val why = when (video) {
                         VideoState.TooBig -> R.string.video_too_big
                         VideoState.Missing -> R.string.video_cant_get
                         else -> null
@@ -1209,7 +1274,7 @@ private fun PictureScreen(model: WatchModel) {
                     if (why != null) Note(stringResource(why))
                 }
             }
-            else -> ZoomablePicture(shown!!)
+            else -> ZoomablePicture(still!!, active, onZoomed, onTap)
         }
     }
 }
@@ -1225,7 +1290,7 @@ sealed interface VideoState {
 
 /** The picture, as big as fits. Turn the crown or double-tap to zoom in, then drag to look around. */
 @Composable
-private fun ZoomablePicture(shown: Bitmap) {
+private fun ZoomablePicture(shown: Bitmap, active: Boolean, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -1241,6 +1306,7 @@ private fun ZoomablePicture(shown: Bitmap) {
     fun zoomTo(wanted: Float) {
         scale = wanted.coerceIn(1f, MAX_ZOOM)
         offset = limited(offset, scale)
+        onZoomed(scale > NOT_ZOOMED)
     }
 
     val zoomed = scale > NOT_ZOOMED
@@ -1255,7 +1321,10 @@ private fun ZoomablePicture(shown: Bitmap) {
             .focusRequester(focus)
             .focusable()
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { zoomTo(if (scale > NOT_ZOOMED) 1f else DOUBLE_TAP_ZOOM) })
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { zoomTo(if (scale > NOT_ZOOMED) 1f else DOUBLE_TAP_ZOOM) },
+                )
             }
             .then(
                 if (zoomed) {
@@ -1285,7 +1354,15 @@ private fun ZoomablePicture(shown: Bitmap) {
                 },
         )
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // the picture on screen gets the crown; one swiped away goes back to its normal size
+    LaunchedEffect(active) {
+        if (active) {
+            focus.requestFocus()
+        } else {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
 }
 
 /** The video, paused on its first frame. Tap to play or pause; swipe right to go back. */

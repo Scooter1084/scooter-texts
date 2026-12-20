@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Picture viewer (phone): one tap hides Close, the counter, Open with and the system bars (a swipe from the edge
+  shows the bars for a moment); another tap brings them back. The chat hands the viewer the pictures and videos it is
+  showing, in order, so swiping between them works at once; the chat's older ones are added only when the full list
+  has all of those in it.
+- Watch: the big picture screen swipes between the chat's pictures and videos (a watch pager, so a swipe right on the
+  first one still goes back), with a 2 / 5 counter that a tap hides. Zoomed in, a swipe moves the picture instead.
 - Scooter Keyboard stickers (and other keyboard pictures and GIFs) can be sent from the message box, and pasted
   pictures go in as attachments.
 - React shows the Scooter stickers (the same 23 as Scooter Keyboard). A sticker reaction goes out as the sticker

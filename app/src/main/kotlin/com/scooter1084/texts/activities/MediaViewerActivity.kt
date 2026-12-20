@@ -21,7 +21,9 @@ import android.widget.MediaController
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -36,15 +38,21 @@ import com.scooter1084.texts.helpers.ChatFlags
 
 /**
  * A chat's pictures and videos, full screen. Swipe sideways for the others in the same chat
- * (oldest on the left, newest on the right); pinch or double-tap a picture to zoom.
+ * (oldest on the left, newest on the right); pinch or double-tap a picture to zoom. One tap on a
+ * picture hides Close, the counter, Open with and the phone's own bars; another tap brings them back.
  */
 class MediaViewerActivity : SimpleActivity() {
     private class Item(val uri: Uri, val mimetype: String, val filename: String) {
         val isVideo get() = mimetype.isVideoMimeType()
     }
 
+    /** A picture or video shown in the chat, handed over when one is tapped. */
+    class Shown(val uri: Uri, val mimetype: String, val filename: String)
+
     private lateinit var list: RecyclerView
     private lateinit var counter: TextView
+    private lateinit var bar: View
+    private var barsShown = true
     private var items: List<Item> = emptyList()
     private var playing: VideoView? = null
     private var shownIndex = -1
@@ -64,6 +72,7 @@ class MediaViewerActivity : SimpleActivity() {
         root.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val bar = FrameLayout(this)
+        this.bar = bar
         val close = pill(getString(R.string.media_close)) { finish() }
         val open = pill(getString(R.string.media_open_with)) { current()?.let { launchViewIntent(it.uri, it.mimetype, it.filename) } }
         counter = TextView(this).apply {
@@ -97,8 +106,14 @@ class MediaViewerActivity : SimpleActivity() {
             }
         })
 
-        // the picture tapped shows straight away; the chat's other pictures join once they are found
-        show(emptyList(), start)
+        // the picture tapped shows straight away, with the ones the chat was showing a swipe away;
+        // the chat's older pictures join once they are found
+        val given = intent.getStringArrayListExtra(EXTRA_URIS).orEmpty()
+        val givenTypes = intent.getStringArrayListExtra(EXTRA_MIMES).orEmpty()
+        val givenNames = intent.getStringArrayListExtra(EXTRA_NAMES).orEmpty()
+        val inChat = given.indices.filter { it < givenTypes.size && it < givenNames.size }
+            .map { Item(Uri.parse(given[it]), givenTypes[it], givenNames[it]) }
+        show(inChat, start)
         ensureBackgroundThread {
             val found = try {
                 getMessages(threadId, includeScheduledMessages = false, limit = MESSAGE_LIMIT)
@@ -131,6 +146,9 @@ class MediaViewerActivity : SimpleActivity() {
             index = all.lastIndex
         }
         if (index < 0) return
+        // the chat's own list is kept unless the full one has everything in it and more
+        val have = all.map { it.uri.toString() }.toHashSet()
+        if (all.size <= items.size || items.any { it.uri.toString() !in have }) return
         items = all
         shownIndex = index
         list.adapter?.notifyDataSetChanged()
@@ -218,6 +236,8 @@ class MediaViewerActivity : SimpleActivity() {
             // sharp enough to zoom in on, without loading a huge photo at full size
             Glide.with(this@MediaViewerActivity).load(item.uri).override(VIEW_MAX_PX).fitCenter().into(picture)
             picture.contentDescription = getString(if (item.isVideo) R.string.media_video else R.string.media_picture)
+            // one tap: the buttons and the phone's bars go away for a clean view, and come back with another
+            if (!item.isVideo) picture.setOnClickListener { toggleBars() }
             if (item.isVideo) {
                 picture.zoomable = false
                 val play = TextView(page.context).apply {
@@ -232,6 +252,22 @@ class MediaViewerActivity : SimpleActivity() {
                 play.setOnClickListener(start)
                 picture.setOnClickListener(start)
             }
+        }
+    }
+
+    private fun toggleBars() {
+        barsShown = !barsShown
+        bar.animate().alpha(if (barsShown) 1f else 0f).setDuration(BAR_FADE_MS).withEndAction {
+            bar.visibility = if (barsShown) View.VISIBLE else View.INVISIBLE
+        }.start()
+        if (barsShown) bar.visibility = View.VISIBLE
+        val window = WindowCompat.getInsetsController(window, window.decorView)
+        if (barsShown) {
+            window.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            // a swipe from the edge shows the phone's bars for a moment
+            window.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            window.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -257,6 +293,12 @@ class MediaViewerActivity : SimpleActivity() {
         private const val EXTRA_URI = "uri"
         private const val EXTRA_MIME = "mime"
         private const val EXTRA_NAME = "name"
+        private const val EXTRA_URIS = "uris"
+        private const val EXTRA_MIMES = "mimes"
+        private const val EXTRA_NAMES = "names"
+        /** At most this many of the chat's pictures go along (the nearest to the tapped one). */
+        private const val MOST_GIVEN = 400
+        private const val BAR_FADE_MS = 150L
         private const val MESSAGE_LIMIT = 5000
         private const val VIEW_MAX_PX = 2560
         private const val COUNTER_SP = 16f
@@ -268,13 +310,19 @@ class MediaViewerActivity : SimpleActivity() {
         private const val PILL_PAD_V_DP = 8
         private const val PILL_COLOR = 0x99000000.toInt()
 
-        fun open(context: Context, threadId: Long, uri: Uri, mimetype: String, filename: String) {
+        fun open(context: Context, threadId: Long, uri: Uri, mimetype: String, filename: String, inChat: List<Shown> = emptyList()) {
+            val at = inChat.indexOfFirst { it.uri == uri }.coerceAtLeast(0)
+            val from = (at - MOST_GIVEN / 2).coerceAtLeast(0)
+            val given = inChat.subList(from, (from + MOST_GIVEN).coerceAtMost(inChat.size))
             context.startActivity(
                 Intent(context, MediaViewerActivity::class.java)
                     .putExtra(EXTRA_THREAD, threadId)
                     .putExtra(EXTRA_URI, uri.toString())
                     .putExtra(EXTRA_MIME, mimetype)
                     .putExtra(EXTRA_NAME, filename)
+                    .putStringArrayListExtra(EXTRA_URIS, ArrayList(given.map { it.uri.toString() }))
+                    .putStringArrayListExtra(EXTRA_MIMES, ArrayList(given.map { it.mimetype }))
+                    .putStringArrayListExtra(EXTRA_NAMES, ArrayList(given.map { it.filename }))
             )
         }
     }

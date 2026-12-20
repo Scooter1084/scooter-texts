@@ -823,8 +823,13 @@ class ThreadAdapter(
             if (actModeCallback.isSelectable) {
                 holder.viewClicked(message)
             } else {
-                // full screen, with the chat's other pictures and videos a swipe away
-                com.scooter1084.texts.activities.MediaViewerActivity.open(activity, message.threadId, uri, mimetype, attachment.filename)
+                // full screen, with the chat's other pictures and videos a swipe away: the ones shown in the chat,
+                // in the chat's order, go along so swiping works at once (older ones are added when they're found)
+                val inChat = currentList.filterIsInstance<Message>()
+                    .flatMap { it.attachment?.attachments.orEmpty() }
+                    .filter { it.mimetype.isImageMimeType() || it.mimetype.isVideoMimeType() }
+                    .map { com.scooter1084.texts.activities.MediaViewerActivity.Shown(it.getUri(), it.mimetype, it.filename) }
+                com.scooter1084.texts.activities.MediaViewerActivity.open(activity, message.threadId, uri, mimetype, attachment.filename, inChat)
             }
         }
         imageView.root.setOnLongClickListener {
