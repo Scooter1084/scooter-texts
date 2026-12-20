@@ -178,6 +178,10 @@
     <string name="pause">Pause</string>
     <!-- Everyday tools -->
     <string name="react">React</string>
+    <string name="comment">Comment</string>
+    <string name="commenting_on">Commenting on %s</string>
+    <string name="stop_commenting">Don\'t comment</string>
+    <string name="comment_target_not_found">That text isn\'t in this chat anymore</string>
     <string name="star_text">Star</string>
     <string name="unstar_text">Remove star</string>
     <string name="starred_texts">Starred texts</string>
@@ -965,9 +969,11 @@
     <string name="chat_more_reminders">⏰  Reminders</string>
     <string name="chat_more_privacy">🔒  Privacy</string>
     <string name="chat_more_save">💾  Save</string>
-    <string name="send_separately_pill">👥  Text several people, each on their own</string>
-    <string name="group_text_pill">💬  Group text: everyone in one chat</string>
-    <string name="group_text_pill_first">💬  Group text: tap the first person</string>
+    <string name="new_chat_group_title">💬 Group text</string>
+    <string name="new_chat_group_detail">everyone in one chat</string>
+    <string name="new_chat_group_detail_first">tap the first person</string>
+    <string name="new_chat_several_title">👥 Several people</string>
+    <string name="new_chat_several_detail">each on their own</string>
     <string name="add_suggested_person">＋ %s</string>
     <string name="add_suggested_person_description">Add %s to this chat</string>
     <string name="send_separately_title">Text several people</string>

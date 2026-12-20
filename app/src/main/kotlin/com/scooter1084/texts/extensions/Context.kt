@@ -1095,14 +1095,18 @@ fun Context.getSuggestedContacts(
     val contacts = ArrayList<SimpleContact>()
     val uri = Sms.CONTENT_URI
     val projection = arrayOf(
-        Sms.ADDRESS
+        Sms.ADDRESS,
+        Sms.THREAD_ID,
     )
 
     val sortOrder = "${Sms.DATE} DESC LIMIT 50"
     val blockedNumbers = getBlockedNumbers()
+    // people whose chat is hidden are never suggested: a suggestion would give the hidden chat away
+    val flags = com.scooter1084.texts.helpers.ChatFlags(applicationContext)
 
     queryCursor(uri, projection, null, null, sortOrder, showErrors = true) { cursor ->
         val senderNumber = cursor.getStringValue(Sms.ADDRESS) ?: return@queryCursor
+        if (flags.isHidden(cursor.getLongValue(Sms.THREAD_ID))) return@queryCursor
         val namePhoto = getNameAndPhotoFromPhoneNumber(senderNumber)
         var senderName = namePhoto.name
         var photoUri = namePhoto.photoUri ?: ""

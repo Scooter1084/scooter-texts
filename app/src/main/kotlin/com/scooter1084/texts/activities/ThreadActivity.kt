@@ -226,6 +226,7 @@ import com.scooter1084.texts.helpers.PICK_SAVE_DIR_INTENT
 import com.scooter1084.texts.helpers.PICK_SAVE_FILE_INTENT
 import com.scooter1084.texts.helpers.PICK_VIDEO_INTENT
 import com.scooter1084.texts.helpers.SEARCHED_MESSAGE_ID
+import com.scooter1084.texts.helpers.Comments
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URI
 import com.scooter1084.texts.helpers.THREAD_ATTACHMENT_URIS
 import com.scooter1084.texts.helpers.THREAD_ID
@@ -746,7 +747,8 @@ open class ThreadActivity : SimpleActivity() {
         val typed = result.waiting.typed
         val box = binding.messageHolder.threadTypeMessage.value
         // already back in the box (the draft was read into it meanwhile): the words aren't put there twice
-        val wordsInBox = typed.isEmpty() || box == typed || box.startsWith("$typed ")
+        val words = Comments.parse(typed)?.words ?: typed
+        val wordsInBox = words.isEmpty() || box == words || box.startsWith("$words ")
         putBackInBox(if (wordsInBox) "" else typed, result.waiting.files, result.waiting.resend)
         // not showing: the next pause won't come before it's closed, so the box is kept as the draft now
         if (!isActivityVisible) saveDraftMessage()
@@ -1227,6 +1229,7 @@ open class ThreadActivity : SimpleActivity() {
             currAdapter.onMessageTool = { menuId, selected -> handleMessageTool(menuId, selected) }
             currAdapter.onShowWords = { audio, show -> showWordsFor(audio, show) }
             currAdapter.onUndoSend = { cancelPendingSend() }
+            currAdapter.onQuoteTap = { comment -> goToQuoted(comment) }
             currAdapter.badgeVersion = { badgeVersion }
             currAdapter.badgeFor = { message -> badgeFor(message) }
         }
@@ -2022,6 +2025,7 @@ open class ThreadActivity : SimpleActivity() {
         }
 
         setupScheduleSendUi()
+        setupCommentUi()
     }
 
     private fun askForExactAlarmPermissionIfNeeded(callback: () -> Unit = {}) {
@@ -3042,8 +3046,8 @@ open class ThreadActivity : SimpleActivity() {
         // (or Enter arriving twice) neither schedules it twice nor sends the changes in the box
         if (schedulingNow || android.os.SystemClock.uptimeMillis() < sendPausedUntil) return
         val box = binding.messageHolder.threadTypeMessage
-        val typed = box.value
         val selections = getAttachmentSelections().toList()
+        val typed = withComment(box.value, hasFiles = selections.isNotEmpty())
         if (typed.isEmpty() && selections.isEmpty()) {
             // a second tap on send, after the text already moved into the chat, does nothing
             if (waitingId == null) sendMessage()
@@ -3115,9 +3119,13 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     /** Undo: the text and its photos go back into the message box, ahead of anything typed since. */
-    private fun putBackInBox(typed: String, files: List<KeptFiles.Kept>, resend: Long?) {
+    private fun putBackInBox(text: String, files: List<KeptFiles.Kept>, resend: Long?) {
         val box = binding.messageHolder.threadTypeMessage
         val now = box.value
+        // a comment comes back as a comment: its quote over the box again, and only its words in the box
+        val comment = Comments.parse(text)
+        if (comment != null) showComment(comment.quoteLine)
+        val typed = comment?.words ?: text
         if (typed.isNotEmpty()) {
             box.setText(if (now.isEmpty()) typed else "$typed $now")
             box.setSelection(box.text?.length ?: 0)
@@ -3604,6 +3612,7 @@ open class ThreadActivity : SimpleActivity() {
         val first = selected.firstOrNull() ?: return
         when (menuId) {
             R.id.cab_react -> pickReaction(first)
+            R.id.cab_comment -> startComment(first)
             R.id.cab_star -> {
                 val who = conversation?.title ?: participants.firstOrNull()?.name.orEmpty()
                 selected.forEach { starStore.star(it, if (it.isReceivedMessage()) who else getString(R.string.me)) }
@@ -3617,6 +3626,71 @@ open class ThreadActivity : SimpleActivity() {
 
             R.id.cab_copy_code -> VerificationCodes.find(first.body)?.let { copyCode(it) }
             R.id.cab_remind -> pickReminderTime(first)
+        }
+    }
+
+    /** The first line of the comment being written (see [Comments]); null when the box isn't a comment. */
+    private var commentQuote: String? = null
+
+    /** Comment: what's typed next goes out under a short quote of [message], so anyone can tell what it answers. */
+    private fun startComment(message: Message) {
+        // a chat that can't take a reply (a sender with letters, or "Unknown sender")
+        if (isSpecialNumber()) {
+            toast(R.string.invalid_short_code)
+            return
+        }
+        val firstName = message.senderName.trim().substringBefore(' ').takeIf { it.isNotEmpty() }
+        showComment(Comments.quoteLine(message, isGroup = participants.size > 1, writerFirstName = firstName))
+        val box = binding.messageHolder.threadTypeMessage
+        box.requestFocus()
+        showKeyboard(box)
+    }
+
+    private fun showComment(quoteLine: String?) {
+        commentQuote = quoteLine
+        binding.messageHolder.apply {
+            commentHolder.beVisibleIf(quoteLine != null)
+            if (quoteLine != null) {
+                commentText.text = getString(R.string.commenting_on, quoteLine.removePrefix(Comments.MARK).trim())
+            }
+        }
+    }
+
+    /** What goes out for [typed]: with the comment's quote line on top while a comment is being written. */
+    private fun withComment(typed: String, hasFiles: Boolean): String {
+        val quote = commentQuote ?: return typed
+        if (typed.isEmpty() && !hasFiles) return typed
+        if (typed.startsWith(quote)) return typed
+        return Comments.textFor(quote, typed)
+    }
+
+    /** A comment's quote was tapped: the chat goes up to the text it quotes, which blinks so it's easy to spot. */
+    private fun goToQuoted(comment: Message) {
+        val shown = threadItems.filterIsInstance<Message>()
+        val target = Comments.findTarget(shown, comment)
+        val index = target?.let { found -> threadItems.indexOfFirst { (it as? Message)?.getStableId() == found.getStableId() } } ?: -1
+        if (index < 0) {
+            toast(R.string.comment_target_not_found)
+            return
+        }
+        val list = binding.threadMessagesList
+        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, list.height / QUOTED_OFFSET_PARTS)
+        list.post {
+            val view = list.findViewHolderForAdapterPosition(index)?.itemView ?: return@post
+            view.animate().cancel()
+            view.alpha = QUOTED_BLINK_ALPHA
+            view.animate().alpha(1f).setDuration(QUOTED_BLINK_MILLIS).start()
+        }
+    }
+
+    private fun setupCommentUi() = binding.messageHolder.apply {
+        val textColor = getProperTextColor()
+        commentHolder.background = commentHolder.background?.mutate()
+        commentHolder.background?.applyColorFilter(getProperPrimaryColor().darkenColor())
+        commentText.setTextColor(textColor)
+        discardComment.apply {
+            applyColorFilter(textColor)
+            setOnClickListener { showComment(null) }
         }
     }
 
@@ -3721,7 +3795,7 @@ open class ThreadActivity : SimpleActivity() {
     }
 
     private fun sendMessage() {
-        var text = binding.messageHolder.threadTypeMessage.value
+        var text = withComment(binding.messageHolder.threadTypeMessage.value, hasFiles = getAttachmentSelections().isNotEmpty())
         if (text.isEmpty() && getAttachmentSelections().isEmpty()) {
             showErrorToast(getString(org.fossify.commons.R.string.unknown_error_occurred))
             return
@@ -3983,7 +4057,8 @@ open class ThreadActivity : SimpleActivity() {
             runOnUiThread {
                 if (isDestroyed || threadId != thread) return@runOnUiThread
                 val box = binding.messageHolder.threadTypeMessage.value
-                val wordsInBox = text.isEmpty() || box == text || box.startsWith("$text ")
+                val words = Comments.parse(text)?.words ?: text
+                val wordsInBox = words.isEmpty() || box == words || box.startsWith("$words ")
                 putBackInBox(if (wordsInBox) "" else text, files, resend)
                 if (!isActivityVisible) saveDraftMessage()
             }
@@ -3995,6 +4070,7 @@ open class ThreadActivity : SimpleActivity() {
         val box = binding.messageHolder.threadTypeMessage
         val hadText = !box.text.isNullOrEmpty()
         box.setText("")
+        showComment(null)
         // Tell the keyboard this box starts over (the text was sent). That is Android's usual way to
         // say so: keyboards end voice typing, half-typed words and suggestions for the old text,
         // instead of carrying on into the empty box.
@@ -4647,6 +4723,11 @@ open class ThreadActivity : SimpleActivity() {
 
         /** A sticker reaction is drawn a bit bigger than the text, like a large emoji. */
         private const val STICKER_BADGE_SCALE = 1.6f
+
+        /** Going to a quoted text: it lands a third of the way down the screen, and blinks once. */
+        private const val QUOTED_OFFSET_PARTS = 3
+        private const val QUOTED_BLINK_ALPHA = 0.25f
+        private const val QUOTED_BLINK_MILLIS = 900L
 
         /** Kinds of picture the message box takes from keyboards and pasting. */
         private val KEYBOARD_PICTURE_TYPES = arrayOf("image/*")

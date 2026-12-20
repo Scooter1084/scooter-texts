@@ -68,6 +68,7 @@ import com.scooter1084.texts.databinding.ItemThreadSendingBinding
 import com.scooter1084.texts.databinding.ItemThreadWaitingBinding
 import com.scooter1084.texts.databinding.ItemThreadNewLineBinding
 import com.scooter1084.texts.helpers.TextActions
+import com.scooter1084.texts.helpers.CommentQuoteSpan
 import com.scooter1084.texts.helpers.TextFinds
 import com.scooter1084.texts.helpers.THREAD_NEW_LINE
 import com.scooter1084.texts.models.ThreadItem.ThreadNewLine
@@ -138,6 +139,9 @@ class ThreadAdapter(
 
     /** The small line under a bubble: its reactions and a star. */
     var badgeFor: (Message) -> CharSequence = { "" }
+
+    /** A comment's quote was tapped: the chat screen goes to the text it quotes. */
+    var onQuoteTap: ((Message) -> Unit)? = null
 
     /** Undo under a text that is still waiting to go out. */
     var onUndoSend: (() -> Unit)? = null
@@ -241,6 +245,7 @@ class ThreadAdapter(
             // pictures and videos can be reacted to as well as words
             findItem(R.id.cab_react).isVisible = canUseTools && one != null &&
                 (one.body.isNotBlank() || one.attachment?.attachments?.isNotEmpty() == true)
+            findItem(R.id.cab_comment).isVisible = findItem(R.id.cab_react).isVisible
             findItem(R.id.cab_star).isVisible = canUseTools && selectedMessages.any { !stars.isStarred(it) }
             findItem(R.id.cab_unstar).isVisible = canUseTools && selectedMessages.isNotEmpty() &&
                 selectedMessages.all { stars.isStarred(it) }
@@ -264,7 +269,7 @@ class ThreadAdapter(
             R.id.cab_restore -> askConfirmRestore()
             R.id.cab_select_all -> selectAll()
             R.id.cab_properties -> showMessageDetails()
-            R.id.cab_react, R.id.cab_star, R.id.cab_unstar, R.id.cab_copy_code, R.id.cab_remind -> {
+            R.id.cab_react, R.id.cab_comment, R.id.cab_star, R.id.cab_unstar, R.id.cab_copy_code, R.id.cab_remind -> {
                 val selected = getSelectedItems().filterIsInstance<Message>()
                 finishActMode()
                 onMessageTool?.invoke(id, selected)
@@ -517,6 +522,9 @@ class ThreadAdapter(
             }
             threadMessageBody.apply {
                 setText(message.body, TextView.BufferType.SPANNABLE)
+                // a comment's quote line shows as a small box on top; tapping it goes to what it quotes
+                val bubbleText = if (message.isReceivedMessage()) look.receivedTextColor else look.sentTextColor
+                CommentQuoteSpan.apply(this, bubbleText) { onQuoteTap?.invoke(message) }
                 // links ask first and show where they really go
                 LinkCheck.guardLinks(this, activity)
                 // phone numbers, addresses, and days with times can be tapped too

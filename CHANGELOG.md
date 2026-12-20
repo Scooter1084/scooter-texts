@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Comment: touch and hold a text, picture or video, then Comment (in the ⋮ menu). It goes out as an ordinary text
+  whose first line quotes what it answers (↪ “words”, cut at about 60 letters on a whole word; or ↪ your/my/Name's
+  picture from Tuesday). That line shows as a small tinted box at the top of the bubble; tapping it scrolls to the
+  quoted text and blinks it. A "Commenting on …" strip with ✕ sits above the box while writing; Undo puts the comment
+  back as a comment. Reactions to a comment quote only its own words.
+- New chat: Group text and Several people sit side by side on one line, each a two-line pill (name, then what it
+  does). The Suggestions bubbles follow what's typed (name, or number when only digits are typed); with none matching,
+  the row and its title go. Suggestions (here and in Add people) never include people whose chat is hidden.
 - Picture viewer (phone): one tap hides Close, the counter, Open with and the system bars (a swipe from the edge
   shows the bars for a moment); another tap brings them back. The chat hands the viewer the pictures and videos it is
   showing, in order, so swiping between them works at once; the chat's older ones are added only when the full list

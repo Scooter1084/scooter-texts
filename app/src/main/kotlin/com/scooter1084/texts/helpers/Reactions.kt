@@ -95,7 +95,8 @@ object Reactions {
      * a picture, video or other attachment: then [media] says which, as in Loved an image.
      */
     fun textFor(emoji: String, body: String, media: Media? = null): String {
-        val clean = body.trim()
+        // a comment is quoted by its own words, not the line on top that quotes something else
+        val clean = Comments.wordsOf(body).trim()
         if (clean.isEmpty() && media != null) {
             val word = words[emoji] ?: words[emoji + VARIATION_SELECTOR]
             return if (word != null) "$word ${media.word}" else "Reacted $emoji to ${media.word}"
@@ -213,7 +214,9 @@ object Reactions {
             val candidate = messages[index]
             if (candidate.getStableId() in hidden) continue
             val body = candidate.body.trim()
+            val words = Comments.wordsOf(candidate.body).trim()
             if (body == quote.trim() || (isCut && body.startsWith(start))) return candidate
+            if (words != body && (words == quote.trim() || (isCut && words.startsWith(start)))) return candidate
         }
         return null
     }

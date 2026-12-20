@@ -5,7 +5,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import android.widget.TextView
 import android.widget.Toast
 import com.google.gson.Gson
 import com.reddit.indicatorfastscroll.FastScrollItemIndicator
@@ -60,6 +62,9 @@ class NewConversationActivity : SimpleActivity() {
     /** Group text was tapped: the first person picked opens their chat with the "add people" box open. */
     private var startingGroup = false
 
+    /** The Suggestions bubbles, each with its person, so typing can hide the ones that don't match. */
+    private var suggestionBubbles: List<Pair<SimpleContact, android.view.View>> = emptyList()
+
     private val binding by viewBinding(ActivityNewConversationBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +116,7 @@ class NewConversationActivity : SimpleActivity() {
 
             filteredContacts.sortWith(compareBy { !it.name.startsWith(searchString, true) })
             setupAdapter(filteredContacts)
+            showMatchingSuggestions(searchString)
 
             binding.newConversationConfirm.beVisibleIf(searchString.length > 2)
         }
@@ -143,20 +149,32 @@ class NewConversationActivity : SimpleActivity() {
     }
 
     /**
-     * Under the box: "Group text" (the first person picked opens with the "add people" box open, so more can be added
-     * at once), and "Text several people, each on their own" (opens that screen). The second not while sharing from
-     * another app.
+     * Under the box, side by side on one line: "Group text" (the first person picked opens with the "add people" box
+     * open, so more can be added at once) and "Several people, each on their own" (opens that screen). The second not
+     * while sharing from another app; then Group text has the line to itself.
      */
     private fun addPills() {
         if (findViewById<android.view.View>(R.id.new_conversation_group) != null) return
         val ui = PillUi(this)
         val side = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
-        val group = ui.bigPill(getString(R.string.group_text_pill), filled = false).apply {
+        val row = LinearLayout(this).apply {
+            id = R.id.new_conversation_pills
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val group = twoLinePill(ui, getString(R.string.new_chat_group_title), getString(R.string.new_chat_group_detail), filled = false).apply {
             id = R.id.new_conversation_group
             setOnClickListener { setStartingGroup(!startingGroup) }
         }
+        row.addView(group, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
+            val separately = twoLinePill(ui, getString(R.string.new_chat_several_title), getString(R.string.new_chat_several_detail), filled = false).apply {
+                id = R.id.new_conversation_separately
+                setOnClickListener { startActivity(Intent(this@NewConversationActivity, SendSeparatelyActivity::class.java)) }
+            }
+            row.addView(separately, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = side / 2 })
+        }
         binding.newConversationHolder.addView(
-            group,
+            row,
             RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 addRule(RelativeLayout.BELOW, R.id.add_contact_divider)
                 marginStart = side
@@ -164,33 +182,44 @@ class NewConversationActivity : SimpleActivity() {
                 topMargin = side / 2
             },
         )
-        var last = group.id
-        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
-            val separately = ui.bigPill(getString(R.string.send_separately_pill), filled = false).apply {
-                id = R.id.new_conversation_separately
-                setOnClickListener { startActivity(Intent(this@NewConversationActivity, SendSeparatelyActivity::class.java)) }
+        (binding.suggestionsLabel.layoutParams as? RelativeLayout.LayoutParams)?.addRule(RelativeLayout.BELOW, row.id)
+    }
+
+    /** A pill half the screen wide: its name in bold, and what it does in smaller letters under it. */
+    private fun twoLinePill(ui: PillUi, title: String, detail: String, filled: Boolean): TextView =
+        ui.bigPill("", filled).apply {
+            typeface = android.graphics.Typeface.DEFAULT
+            text = twoLines(title, detail)
+            maxLines = 2
+            val pad = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
+            setPadding(paddingLeft, pad, paddingRight, pad)
+            // a long word or a big font size makes the letters a little smaller rather than cutting them off
+            try {
+                val smallest = android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, PILL_MIN_SP, resources.displayMetrics,
+                ).toInt()
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    this, smallest, textSize.toInt().coerceAtLeast(smallest + 1), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
+                )
+            } catch (_: IllegalArgumentException) {
+                // the size it has stays
             }
-            binding.newConversationHolder.addView(
-                separately,
-                RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    addRule(RelativeLayout.BELOW, group.id)
-                    marginStart = side
-                    marginEnd = side
-                    topMargin = side / 3
-                },
-            )
-            last = separately.id
         }
-        (binding.suggestionsLabel.layoutParams as? RelativeLayout.LayoutParams)?.addRule(RelativeLayout.BELOW, last)
+
+    private fun twoLines(title: String, detail: String): CharSequence {
+        val text = android.text.SpannableString("$title\n$detail")
+        text.setSpan(android.text.style.RelativeSizeSpan(DETAIL_SIZE), title.length + 1, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return text
     }
 
     /** Group text on or off: the pill fills in and says to tap the first person. */
     private fun setStartingGroup(on: Boolean) {
         startingGroup = on
-        val old = findViewById<android.widget.TextView>(R.id.new_conversation_group) ?: return
-        val label = getString(if (on) R.string.group_text_pill_first else R.string.group_text_pill)
-        val fresh = PillUi(this).bigPill(label, filled = on)
-        old.text = label
+        val old = findViewById<TextView>(R.id.new_conversation_group) ?: return
+        val detail = getString(if (on) R.string.new_chat_group_detail_first else R.string.new_chat_group_detail)
+        val fresh = PillUi(this).bigPill("", filled = on)
+        old.text = twoLines(getString(R.string.new_chat_group_title), detail)
         old.setTextColor(fresh.currentTextColor)
         old.background = fresh.background
     }
@@ -270,6 +299,29 @@ class NewConversationActivity : SimpleActivity() {
         setupLetterFastscroller(contacts)
     }
 
+    /**
+     * The Suggestions bubbles follow what's typed: only the ones whose name (or number) has it stay, and with none left
+     * the whole row and its title go, leaving the room for the names being looked for. An empty box shows them all.
+     */
+    private fun showMatchingSuggestions(typed: String) {
+        if (suggestionBubbles.isEmpty()) return
+        val wanted = typed.trim()
+        val digits = wanted.filter { it.isDigit() }
+        var any = false
+        suggestionBubbles.forEach { (contact, bubble) ->
+            val matches = wanted.isEmpty() ||
+                contact.name.contains(wanted, true) ||
+                contact.name.normalizeString().contains(wanted.normalizeString(), true) ||
+                (digits.isNotEmpty() && digits.length == wanted.replace(Regex("[\\s()+-]"), "").length &&
+                    contact.phoneNumbers.any { it.normalizedNumber.contains(digits) })
+            bubble.beVisibleIf(matches)
+            if (matches) any = true
+        }
+        binding.suggestionsLabel.beVisibleIf(any)
+        binding.suggestionsScrollview.beVisibleIf(any)
+        if (any) binding.suggestionsScrollview.scrollTo(0, 0)
+    }
+
     private fun fillSuggestedContacts(callback: () -> Unit) {
         val privateCursor = getMyContactsCursor(false, true)
         ensureBackgroundThread {
@@ -277,6 +329,7 @@ class NewConversationActivity : SimpleActivity() {
             val suggestions = getSuggestedContacts(privateContacts)
             runOnUiThread {
                 binding.suggestionsHolder.removeAllViews()
+                suggestionBubbles = emptyList()
                 if (suggestions.isEmpty()) {
                     binding.suggestionsLabel.beGone()
                     binding.suggestionsScrollview.beGone()
@@ -296,6 +349,7 @@ class NewConversationActivity : SimpleActivity() {
                                     contact.name
                                 )
                                 binding.suggestionsHolder.addView(root)
+                                suggestionBubbles = suggestionBubbles + (contact to root)
                                 root.setOnClickListener {
                                     launchThreadActivity(
                                         contact.phoneNumbers.first().normalizedNumber,
@@ -306,6 +360,8 @@ class NewConversationActivity : SimpleActivity() {
                         }
                     }
                 }
+                // something may already be typed by the time the bubbles arrive
+                showMatchingSuggestions(binding.newConversationAddress.value)
                 callback()
             }
         }
@@ -352,3 +408,9 @@ class NewConversationActivity : SimpleActivity() {
         }
     }
 }
+
+/** The smallest the letters on the New chat pills may get before a long word is cut. */
+private const val PILL_MIN_SP = 12f
+
+/** How big the "what it does" line on a New chat pill is, next to its name. */
+private const val DETAIL_SIZE = 0.8f

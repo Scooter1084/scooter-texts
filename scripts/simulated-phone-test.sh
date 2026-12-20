@@ -3087,8 +3087,8 @@ fi
 
 # Text several people, each on their own: Cancel sends nothing; Send gives each their own text in their own chat
 SEPARATE="Each on their own check"
-if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "Text several people, each on their own" 10 \
-    && tap "Text several people, each on their own" && wait_for 'text="Who gets it"' 10; then
+if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "each on their own" 10 \
+    && tap "each on their own" && wait_for 'text="Who gets it"' 10; then
     pass "Text several people opens from the new chat screen"
     for number in "$FRIEND" "$VISITOR"; do
         dump_ui "$OUT/current.xml" || true
@@ -3187,8 +3187,8 @@ adb emu sms send "$GROUP_FIRST" "Hi from the group test" || true
 sleep 15
 adb shell content query --uri content://sms --projection _id > "$OUT/sms-before-group.txt" 2>&1 || true
 SMS_BEFORE_GROUP=$(grep -c "_id=" "$OUT/sms-before-group.txt" || true)
-if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "Group text: everyone in one chat" 10 \
-    && tap "Group text: everyone in one chat" && wait_for "Group text: tap the first person" 5; then
+if go_to_chat_list && tap "$PKG:id/conversations_fab" && wait_for "everyone in one chat" 10 \
+    && tap "everyone in one chat" && wait_for "tap the first person" 5; then
     pass "Group text is on the new chat screen"
     tap "$PKG:id/new_conversation_address" || true
     adb shell input text "$GROUP_FIRST"

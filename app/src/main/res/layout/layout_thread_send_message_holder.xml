@@ -16,7 +16,7 @@
         android:background="@drawable/section_holder_stroke"
         android:orientation="horizontal"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/thread_attachments_recyclerview"
+        app:layout_constraintBottom_toTopOf="@id/comment_holder"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
@@ -65,6 +65,50 @@
             android:src="@drawable/ic_cross_vector" />
 
     </RelativeLayout>
+
+    <!-- "Commenting on …": shown above the box while writing a comment on one text, picture or video -->
+    <LinearLayout
+        android:id="@+id/comment_holder"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/normal_margin"
+        android:layout_marginTop="@dimen/medium_margin"
+        android:layout_marginEnd="@dimen/medium_margin"
+        android:background="@drawable/section_holder_stroke"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/thread_attachments_recyclerview"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_goneMarginBottom="@dimen/medium_margin"
+        tools:visibility="visible">
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/comment_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/ripple_background"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="2"
+            android:minHeight="@dimen/normal_icon_size"
+            android:paddingStart="@dimen/normal_margin"
+            android:paddingEnd="@dimen/small_margin"
+            android:textSize="@dimen/middle_text_size"
+            tools:text="Commenting on “Are you coming tonight?”" />
+
+        <ImageView
+            android:id="@+id/discard_comment"
+            android:layout_width="@dimen/normal_icon_size"
+            android:layout_height="@dimen/normal_icon_size"
+            android:background="?selectableItemBackgroundBorderless"
+            android:contentDescription="@string/stop_commenting"
+            android:padding="@dimen/normal_margin"
+            android:src="@drawable/ic_cross_vector" />
+
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/thread_attachments_recyclerview"
