@@ -13,11 +13,11 @@ import com.scooter1084.texts.databinding.DialogImportMessagesBinding
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.helpers.MessagesImporter
 import com.scooter1084.texts.models.ImportResult
-import com.scooter1084.texts.models.MessagesBackup
+import com.scooter1084.texts.helpers.BackupSource
 
 class ImportMessagesDialog(
     private val activity: SimpleActivity,
-    private val messages: List<MessagesBackup>,
+    private val backup: BackupSource,
 ) {
 
     private val config = activity.config
@@ -70,7 +70,7 @@ class ImportMessagesDialog(
                         }
 
                         ensureBackgroundThread {
-                            MessagesImporter(activity).restoreMessages(messages) {
+                            MessagesImporter(activity).restoreMessages(backup) {
                                 handleParseResult(it)
                                 alertDialog.dismiss()
                             }

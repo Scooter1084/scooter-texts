@@ -15,6 +15,7 @@ import org.fossify.commons.helpers.isOnMainThread
 import org.fossify.commons.models.SimpleContact
 import com.scooter1084.texts.activities.ThreadActivity
 import com.scooter1084.texts.extensions.conversationsDB
+import com.scooter1084.texts.R
 import com.scooter1084.texts.extensions.getThreadParticipants
 import com.scooter1084.texts.extensions.toPerson
 import com.scooter1084.texts.models.Conversation
@@ -46,6 +47,12 @@ class ShortcutHelper(private val context: Context) {
 
         val participants = context.getThreadParticipants(conv.threadId, contactsMap)
         val persons: Array<Person> = participants.map { it.toPerson(context) }.toTypedArray()
+        // a group without its own name is named by first names; Android shows this name on its notifications
+        val label = if (!conv.usesCustomTitle && participants.size > 1) {
+            GroupNames.label(participants.map { it.name }).ifBlank { conv.title }
+        } else {
+            conv.title
+        }
         val intent = Intent(context, ThreadActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             putExtra(THREAD_ID, conv.threadId)
@@ -58,14 +65,18 @@ class ShortcutHelper(private val context: Context) {
         }
 
         val shortcut = ShortcutInfoCompat.Builder(context, conv.threadId.toString()).apply {
-            setShortLabel(conv.title)
-            setLongLabel(conv.title)
+            setShortLabel(label)
+            setLongLabel(label)
             setIsConversation()
             setLongLived(true)
             setPersons(persons)
             setIntent(intent)
             setRank(1)
-            if (!conv.isGroupConversation && !conv.usesCustomTitle && persons.isNotEmpty()) {
+            val notificationLooks = NotificationLooks(context)
+            val ownPicture = notificationLooks.roundPicture(notificationLooks.resolve(conv.threadId), conv.threadId)
+            if (ownPicture != null) {
+                setIcon(IconCompat.createWithBitmap(ownPicture))
+            } else if (!conv.isGroupConversation && !conv.usesCustomTitle && persons.isNotEmpty()) {
                 setIcon(persons[0].icon)
             } else {
                 val icon = if (conv.isGroupConversation) {
@@ -101,14 +112,21 @@ class ShortcutHelper(private val context: Context) {
         }
 
         if (conv == null) {
+            // a chat not loaded yet is named after the people in it, never after its inner number
+            val people = try {
+                if (isOnMainThread()) emptyList<String>() else context.getThreadParticipants(threadId, null).map { it.name }
+            } catch (_: Exception) {
+                emptyList<String>()
+            }
+            val names = if (people.size > 1) GroupNames.label(people) else people.joinToString(", ")
             val conv = Conversation(
                 threadId = threadId,
                 snippet = "",
                 date = 0,
                 read = false,
-                title = threadId.toString(),
+                title = names.ifBlank { context.getString(R.string.app_launcher_name) },
                 photoUri = "",
-                isGroupConversation = false,
+                isGroupConversation = people.size > 1,
                 phoneNumber = "",
                 isScheduled = false,
                 usesCustomTitle = false,
@@ -132,7 +150,14 @@ class ShortcutHelper(private val context: Context) {
         return shortcut
     }
 
+    /** A hidden chat never gets a shortcut, because its name would show in the launcher and share sheet. */
+    private fun isHidden(threadId: Long) = ChatFlags(context).isHidden(threadId)
+
     private fun createOrUpdateShortcut(shortcut: ShortcutInfoCompat) {
+        if (isHidden(shortcut.id.toLong())) {
+            removeShortcutForThread(shortcut.id.toLong())
+            return
+        }
         if (getShortcut(shortcut.id.toLong()) != null) {
             ShortcutManagerCompat.updateShortcuts(context, listOf(shortcut))
             return
@@ -144,11 +169,13 @@ class ShortcutHelper(private val context: Context) {
      * Report the usage of a thread. create shortcut if it doesn't exist
      */
     fun reportSendMessageUsage(threadId: Long) {
+        if (isHidden(threadId)) return
         val shortcut = buildShortcut(threadId, listOf("actions.intent.SEND_MESSAGE"))
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }
 
     fun reportReceiveMessageUsage(threadId: Long) {
+        if (isHidden(threadId)) return
         val shortcut = buildShortcut(threadId, listOf("actions.intent.RECEIVE_MESSAGE"))
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }

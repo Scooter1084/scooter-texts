@@ -40,6 +40,16 @@
         android:title="@string/select_all"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/cab_quiet"
+        android:showAsAction="never"
+        android:title="@string/quiet_for_a_while"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_unquiet"
+        android:showAsAction="never"
+        android:title="@string/unmute_chat"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_mark_as_read"
         android:showAsAction="never"
         android:title="@string/mark_as_read"
@@ -65,6 +75,11 @@
         android:title="@string/rename_conversation"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_customize"
+        android:showAsAction="never"
+        android:title="@string/row_look_menu"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_conversation_details"
         android:showAsAction="never"
         android:title="@string/conversation_details"
@@ -73,5 +88,10 @@
         android:id="@+id/cab_block_number"
         android:showAsAction="never"
         android:title="@string/block_number"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_mark_spam"
+        android:showAsAction="never"
+        android:title="@string/move_to_spam"
         app:showAsAction="never" />
 </menu>

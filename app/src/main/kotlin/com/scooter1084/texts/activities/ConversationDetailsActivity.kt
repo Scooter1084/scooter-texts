@@ -84,11 +84,16 @@ class ConversationDetailsActivity : SimpleActivity() {
         }
     }
 
+    /**
+     * The old "Enable custom notifications" switch. More… › Sound and buzz for this chat does this now, so it
+     * only shows for a chat that still has it on, so it can be switched off.
+     */
     private fun setupCustomNotifications() {
+        val isOn = config.customNotifications.contains(threadId.toString())
+        binding.customNotificationsSection.beVisibleIf(isOn)
+        if (!isOn) return
         binding.apply {
-            notificationsHeading.beVisible()
-            customNotificationsHolder.beVisible()
-            customNotifications.isChecked = config.customNotifications.contains(threadId.toString())
+            customNotifications.isChecked = true
             customNotificationsButton.beVisibleIf(customNotifications.isChecked)
 
             customNotificationsHolder.setOnClickListener {

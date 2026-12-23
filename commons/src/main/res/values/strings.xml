@@ -361,18 +361,18 @@
 
     <!-- Color customization -->
     <string name="background_color">Background color</string>
-    <string name="text_color">Text color</string>
-    <string name="primary_color">Primary color</string>
-    <string name="accent_color_white">Accent color of white theme</string>
-    <string name="accent_color_black_and_white">Accent color of Black &amp; White theme</string>
+    <string name="text_color">Color of the words</string>
+    <string name="primary_color">Buttons &amp; highlights</string>
+    <string name="accent_color_white">Second highlight color</string>
+    <string name="accent_color_black_and_white">Second highlight color</string>
     <string name="foreground_color">Foreground color</string>
-    <string name="app_icon_color">App icon color</string>
+    <string name="app_icon_color">App icon on your home screen</string>
     <string name="bottom_navigation_bar_color">Bottom navigation bar color</string>
     <string name="restore_defaults">Restore defaults</string>
     <string name="use_default">Use default</string>
     <string name="default_color">Default</string>
     <string name="change_color">Change color</string>
-    <string name="theme">App theme</string>
+    <string name="theme">Starting look</string>
     <string name="changing_color_description">Changing a color will make it switch to Custom theme</string>
     <string name="save">Save</string>
     <string name="discard">Discard</string>
@@ -692,7 +692,7 @@
     <string name="enables_more_customization">Enables more customization</string>
     <string name="general_settings">General</string>
     <string name="color_customization">Look &amp; feel</string>
-    <string name="customize_colors">Customize appearance</string>
+    <string name="customize_colors">Pick each color yourself</string>
     <string name="theme_and_colors">Theme &amp; colors</string>
     <string name="customize_widget_colors">Customize widget colors</string>
     <string name="customize_notifications">Customize notifications</string>

@@ -45,6 +45,7 @@
                     android:id="@+id/no_conversations_placeholder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_below="@+id/main_top_cards"
                     android:layout_centerHorizontal="true"
                     android:layout_marginTop="@dimen/bigger_margin"
                     android:alpha="0.8"
@@ -69,10 +70,22 @@
                     android:textSize="@dimen/bigger_text_size"
                     android:visibility="gone" />
 
+                <!-- the backup reminder and the favourites row, above the chats -->
+                <LinearLayout
+                    android:id="@+id/main_top_cards"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentTop="true"
+                    android:orientation="vertical"
+                    android:paddingStart="@dimen/activity_margin"
+                    android:paddingEnd="@dimen/activity_margin"
+                    android:visibility="gone" />
+
                 <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
                     android:id="@+id/conversations_fastscroller"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/main_top_cards">
 
                     <org.fossify.commons.views.MyRecyclerView
                         android:id="@+id/conversations_list"
@@ -95,10 +108,29 @@
             android:alpha="0"
             android:visibility="gone">
 
+            <!-- pills to search only texts, names, starred texts or photos -->
+            <HorizontalScrollView
+                android:id="@+id/search_filters_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/search_filters"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/activity_margin"
+                    android:paddingTop="@dimen/medium_margin"
+                    android:paddingEnd="@dimen/activity_margin"
+                    android:paddingBottom="@dimen/medium_margin" />
+            </HorizontalScrollView>
+
             <org.fossify.commons.views.MyTextView
                 android:id="@+id/search_placeholder"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_below="@+id/search_filters_scroll"
                 android:layout_centerHorizontal="true"
                 android:layout_marginTop="@dimen/activity_margin"
                 android:alpha="0.8"
@@ -129,12 +161,22 @@
                 android:id="@+id/search_results_list"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:layout_below="@+id/search_filters_scroll"
                 android:clipToPadding="false"
                 android:scrollbars="vertical"
                 app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
 
         </RelativeLayout>
     </RelativeLayout>
+
+    <!-- the favourites row: big round photos along the bottom, where the thumb can reach -->
+    <FrameLayout
+        android:id="@+id/main_favourites"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:elevation="6dp"
+        android:visibility="gone" />
 
     <org.fossify.commons.views.MyFloatingActionButton
         android:id="@+id/conversations_fab"
