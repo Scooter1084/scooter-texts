@@ -6,8 +6,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -28,6 +26,10 @@ class InChatListener(context: Context) {
 
     /** Listening now. */
     var listening by mutableStateOf(false)
+        private set
+
+    /** The microphone is really open (the buzz has gone): talking before this isn't heard. */
+    var ready by mutableStateOf(false)
         private set
 
     /** The words of the sentence being said, before they go into the draft. */
@@ -76,6 +78,7 @@ class InChatListener(context: Context) {
         stoppedByItself = false
         if (demo) {
             listening = true
+            ready = true
             heard = DEMO_WORDS
             return true
         }
@@ -158,6 +161,7 @@ class InChatListener(context: Context) {
         main.removeCallbacks(quietWatch)
         main.removeCallbacks(finalWatch)
         listening = false
+        ready = false
         heard = ""
         level = 0f
         val engine = recognizer ?: return
@@ -190,10 +194,11 @@ class InChatListener(context: Context) {
         override fun onReadyForSpeech(params: Bundle?) {
             if (!listening) return
             main.removeCallbacks(readyWatch)
+            ready = true
             // a short buzz the first time it's ready, so you know to start talking
             if (!buzzed) {
                 buzzed = true
-                buzz()
+                ListeningBuzz.play(app)
             }
         }
 
@@ -285,15 +290,6 @@ class InChatListener(context: Context) {
         }
     }
 
-    private fun buzz() {
-        try {
-            val vibrator = app.getSystemService(Vibrator::class.java)
-            if (vibrator?.hasVibrator() == true) vibrator.vibrate(VibrationEffect.createOneShot(BUZZ_MS, VibrationEffect.DEFAULT_AMPLITUDE))
-        } catch (_: RuntimeException) {
-            // no buzz
-        }
-    }
-
     private companion object {
         const val READY_MS = 6000L
         const val READY_REGULAR_MS = 8000L
@@ -309,7 +305,6 @@ class InChatListener(context: Context) {
         const val AFTER_SENTENCE_MS = 1500L
         const val FINAL_MS = 6000L
         const val SILENCE_MS = 1300L
-        const val BUZZ_MS = 70L
         const val DEMO_WORDS = "See you soon"
     }
 }

@@ -62,25 +62,25 @@ class DirectReplyReceiver : BroadcastReceiver() {
                 }
 
                 if (outcome == SendOutcome.HANDED_OFF) {
-                    var newerArrived = false
-                    try {
-                        context.getMessages(threadId = threadId, includeScheduledMessages = false, limit = 1)
-                            .lastOrNull()?.let {
-                                context.messagesDB.insertOrUpdate(it)
-                                context.updateLastConversationMessage(threadId)
-                            }
-                        newerArrived = context.markThreadMessagesReadUpTo(threadId, repliedAt)
-                    } catch (_: Exception) {
-                    }
                     // the reply shows in the notification for a moment, then it goes; a text that came in while it was
-                    // being sent keeps its own notification instead
-                    if (!newerArrived) {
+                    // being sent keeps its own notification instead. This comes before the slower work below, so
+                    // the notification doesn't keep spinning after the text already went.
+                    if (!context.hasUnreadSince(threadId, repliedAt)) {
                         Handler(Looper.getMainLooper()).post {
                             try {
                                 context.notificationHelper.showReplyThenClear(threadId, body)
                             } catch (_: Throwable) {
                             }
                         }
+                    }
+                    try {
+                        context.getMessages(threadId = threadId, includeScheduledMessages = false, limit = 1)
+                            .lastOrNull()?.let {
+                                context.messagesDB.insertOrUpdate(it)
+                                context.updateLastConversationMessage(threadId)
+                            }
+                        context.markThreadMessagesReadUpTo(threadId, repliedAt)
+                    } catch (_: Exception) {
                     }
                     finishLater = true
                     Handler(Looper.getMainLooper()).postDelayed({ pendingResult.finish() }, FINISH_AFTER_MILLIS)

@@ -13,8 +13,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -349,7 +347,7 @@ class ListenActivity : Activity() {
             // a short buzz the first time it's ready, so you know to start talking
             if (!buzzed) {
                 buzzed = true
-                buzz()
+                ListeningBuzz.play(this@ListenActivity)
             }
             if (!wrapping) waitForQuiet()
         }
@@ -435,15 +433,6 @@ class ListenActivity : Activity() {
         heard.text = newest(text)
         hint.text = under
         hint.visibility = if (under.isNotEmpty() && under != getString(R.string.listening)) View.VISIBLE else View.GONE
-    }
-
-    private fun buzz() {
-        try {
-            val vibrator = getSystemService(Vibrator::class.java)
-            if (vibrator?.hasVibrator() == true) vibrator.vibrate(VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE))
-        } catch (_: RuntimeException) {
-            // no buzz
-        }
     }
 
     /** Done: stop listening and keep what was heard (the final words arrive in onResults). */

@@ -21,6 +21,9 @@
     <!-- Scooter's own listening screen hears what you say (on the watch itself when it can). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- The short buzz when it starts listening (without this the watch silently refuses to buzz). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
     <queries>
         <!-- Wear OS's own app, which keeps the phone's copy of a text off the watch while this app shows it. -->

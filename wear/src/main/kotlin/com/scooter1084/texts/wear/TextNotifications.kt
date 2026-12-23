@@ -381,21 +381,22 @@ object TextNotifications {
 
     /**
      * One of the user's texts didn't go (the phone said so): a card that opens its chat, where Try again puts the words
-     * back in the draft. In Scooter Alerts when it can, else here. False when it couldn't be shown.
+     * back in the draft. In Scooter Alerts when it can, else here. False when it couldn't be shown. [note]: other
+     * words for it (the phone never confirmed it, so it may have gone).
      */
-    fun showNotSent(context: Context, json: JSONObject): Boolean {
+    fun showNotSent(context: Context, json: JSONObject, note: String? = null): Boolean {
         val app = context.applicationContext
         val thread = json.optLong("thread")
         if (thread <= 0) return false
         val name = json.optString("title").ifBlank { app.getString(R.string.app_name) }
         val locked = json.optBoolean("locked")
         val time = json.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
-        val title = app.getString(R.string.not_sent_title)
-        val words = app.getString(R.string.not_sent_card, name)
+        val title = if (note == null) app.getString(R.string.not_sent_title) else name
+        val words = note ?: app.getString(R.string.not_sent_card, name)
         val id = notSentId(thread)
         val open = openChat(app, thread, name, locked, canReply = !locked, reply = false, kind = REQUEST_NOT_SENT)
         // Scooter Alerts shows the person's name at the top, so "⚠️ Not sent" leads the words
-        val cardWords = "$title. $words"
+        val cardWords = if (note == null) "$title. $words" else words
         val lines = listOf(Line(0L, name, cardWords, time, mine = false, media = "", picture = false))
         val shown = ScooterAlerts.show(
             app, id, title, name, cardWords, false, time, false, LongArray(0),

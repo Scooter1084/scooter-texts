@@ -1791,6 +1791,25 @@ fun Context.markThreadMessagesReadUpTo(threadId: Long, untilMillis: Long): Boole
     return newer
 }
 
+/** Whether an unread text came into this chat after [sinceMillis] (a quick look: nothing is changed). */
+fun Context.hasUnreadSince(threadId: Long, sinceMillis: Long): Boolean {
+    fun any(uri: Uri, selection: String, since: Long): Boolean = try {
+        contentResolver.query(uri, arrayOf(Sms._ID), selection, arrayOf(threadId.toString(), since.toString()), null)
+            ?.use { it.moveToFirst() } ?: false
+    } catch (_: Exception) {
+        false
+    }
+    return any(
+        Sms.CONTENT_URI,
+        "${Sms.THREAD_ID} = ? AND ${Sms.DATE} > ? AND ${Sms.READ} = 0 AND ${Sms.TYPE} = ${Sms.MESSAGE_TYPE_INBOX}",
+        sinceMillis
+    ) || any(
+        Mms.CONTENT_URI,
+        "${Mms.THREAD_ID} = ? AND ${Mms.DATE} > ? AND ${Mms.READ} = 0 AND ${Mms.MESSAGE_BOX} = ${Mms.MESSAGE_BOX_INBOX} AND $NOT_A_NOTICE",
+        sinceMillis / 1000L
+    )
+}
+
 
 @SuppressLint("NewApi")
 fun Context.getThreadId(address: String): Long {

@@ -91,8 +91,12 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var phrases by mutableStateOf(listOf<String>())
         private set
-    var undoSeconds by mutableStateOf(DEFAULT_UNDO_SECONDS)
+    /** The phone's Undo time. Remembered, so a reply opened from a new text's card uses it before the phone answers. */
+    var undoSeconds by mutableStateOf(WatchState.undoSeconds(app, DEFAULT_UNDO_SECONDS))
         private set
+
+    /** The watch app is on the screen (false once it's left, or the wrist is lowered and it's put away). */
+    var appShown = true
 
     var openChat by mutableStateOf<Chat?>(null)
         private set
@@ -148,6 +152,56 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
      */
     private val lastTexts = object : LinkedHashMap<Long, List<Msg>>(KEPT_CHATS, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<Msg>>?) = size > KEPT_CHATS
+    }
+
+    /** The watch app is in front (not left, and the screen not off). */
+    private var inFront = false
+
+    /** The open chat's texts are what's on screen (not its picture, or the chat list). */
+    private var chatShowing = false
+
+    /** A text came for the open chat that isn't on screen yet. */
+    private var missedText = false
+    private var newTextJob: Job? = null
+
+    /** The texts showing were last fetched because a new one came while the chat was being looked at. */
+    var newTextLanded by mutableStateOf(false)
+        private set
+
+    init {
+        viewModelScope.launch {
+            NewTexts.arrived.collect { if (it == NewTexts.SOME_CHAT || it == openChat?.id) newTextCame() }
+        }
+    }
+
+    /**
+     * A new text for the open chat. It's fetched now only when the chat is really being looked at, because the phone
+     * marks a chat read as it hands it over. Otherwise it's fetched as soon as the chat is on screen again.
+     */
+    private fun newTextCame() {
+        missedText = true
+        if (!inFront || !chatShowing) return
+        newTextJob?.cancel()
+        newTextJob = viewModelScope.launch {
+            // the phone finishes putting up its own notification first, so marking the chat read takes that away too
+            delay(NEW_TEXT_WAIT_MILLIS)
+            if (inFront && chatShowing && missedText) reloadThread(quiet = true, newText = true)
+        }
+    }
+
+    private fun catchUp() {
+        if (missedText && inFront && chatShowing) reloadThread(quiet = true)
+    }
+
+    fun appResumed() {
+        inFront = true
+        catchUp()
+    }
+
+    /** The open chat came on screen, or went off it. */
+    fun chatOnScreen(showing: Boolean) {
+        chatShowing = showing
+        if (showing) catchUp()
     }
 
     fun start(demo: Boolean) {
@@ -213,12 +267,20 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 val list = json.optJSONArray("phrases")
                 phrases = if (list == null) emptyList() else (0 until list.length()).map { list.getString(it) }
-                undoSeconds = json.optInt("undo", DEFAULT_UNDO_SECONDS)
+                heardUndoTime(json)
                 WatchState.setUnread(getApplication(), chats.count { it.unread })
             }
             // drafts typed here while the phone was out of reach go over now
             if (chatsLoad == Load.READY) pushWaitingDrafts()
         }
+    }
+
+    /** The phone's Undo time came with an answer. Switched Off, a text already counting down goes now. */
+    private fun heardUndoTime(json: JSONObject) {
+        if (!json.has("undo")) return
+        undoSeconds = json.optInt("undo", DEFAULT_UNDO_SECONDS)
+        WatchState.setUndoSeconds(app, undoSeconds)
+        if (undoSeconds <= 0 && sendStage == SendStage.COUNTDOWN) secondsLeft = 0
     }
 
     fun openThread(chat: Chat) {
@@ -247,19 +309,31 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         }
         // what was there last time shows at once; the phone's answer replaces it a moment later
         val kept = lastTexts[chat.id]
+        newTextLanded = false
         messages = kept ?: emptyList()
         threadLoad = if (kept != null) Load.READY else Load.LOADING
         reloadThread()
     }
 
-    fun reloadThread() {
+    /**
+     * Fetches the open chat's texts from the phone. [quiet]: if that fails, the texts already showing stay. [newText]:
+     * a text came while the chat was being looked at, so the "New" line stays above the first one that did.
+     */
+    fun reloadThread(quiet: Boolean = false, newText: Boolean = false) {
         val chat = openChat ?: return
+        missedText = false
         if (demo || chat.locked) return
+        val keepShowing = quiet && threadLoad == Load.READY
         // only the chat on screen may fill the screen: a slow answer for the chat before is dropped
         threadJob?.cancel()
         threadJob = viewModelScope.launch {
             load({
                 if (openChat?.id == chat.id) {
+                    if (keepShowing && (it == Load.NO_PHONE || it == Load.FAILED)) {
+                        // tried again when the chat next comes on screen, or with the next text
+                        missedText = true
+                        return@load
+                    }
                     threadLoad = it
                     if (it == Load.APP_LOCK) {
                         messages = emptyList()
@@ -271,16 +345,19 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                 if (openChat?.id != chat.id) return@load
                 if (!json.optBoolean("ok")) error(json.optString("error"))
                 threadLocked = json.optBoolean("locked")
+                val stillNew = if (newText) messages.filter { it.unread }.map { it.id }.toSet() else emptySet()
+                newTextLanded = newText
                 messages = json.optJSONArray("messages").mapObjects {
+                    val id = it.getLong("id")
                     Msg(
-                        id = it.getLong("id"),
+                        id = id,
                         body = it.optString("body"),
                         mine = it.optBoolean("mine"),
                         date = it.optLong("date"),
                         extra = it.optString("extra"),
                         sender = it.optString("sender"),
                         media = it.optString("media"),
-                        unread = it.optBoolean("unread"),
+                        unread = it.optBoolean("unread") || id in stillNew,
                         failed = it.optBoolean("failed"),
                         resend = it.optLong("resend"),
                         badge = it.optString("badge"),
@@ -289,6 +366,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                 // kept for next time, already read (the phone marks them read as it answers)
                 if (threadLocked) lastTexts.remove(chat.id) else lastTexts[chat.id] = messages.map { it.copy(unread = false) }
                 if (json.has("draftTime") && !threadLocked) mergeDraft(chat.id, json.optString("draft"), json.optLong("draftTime"))
+                heardUndoTime(json)
             }
         }
     }
@@ -374,7 +452,8 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
      * Send was tapped: count down the Undo time, then ask the phone to send exactly the text and
      * person that were on screen at the tap. This runs here, not in the screen, so it keeps its
      * place whatever the screen does. If the watch app is left during the countdown, [undoSend]
-     * is called and nothing is sent.
+     * is called and nothing is sent. With the Undo time Off there is no countdown: it goes at the
+     * tap, and leaving the watch app (or lowering the wrist) doesn't stop it.
      */
     fun beginSend() {
         if (sendStage != SendStage.REVIEW) return
@@ -387,16 +466,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             .put("address", targetAddress)
             .put("text", text)
             .put("request", UUID.randomUUID().toString())
-        sendStage = SendStage.COUNTDOWN
-        secondsLeft = undoSeconds
-        countdown = viewModelScope.launch {
-            while (secondsLeft > 0) {
-                delay(MILLIS)
-                secondsLeft--
-            }
-            sendStage = SendStage.SENDING
-            sendStage = withContext(NonCancellable) { deliver(request) }
-        }
+        countDownThenSend(request, targetName) {}
     }
 
     /** Undo, or the watch app was left while counting down: stop, and go back to checking the text. */
@@ -449,6 +519,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
     private var draftPush: Job? = null
 
     fun appPaused() {
+        inFront = false
         onAppPaused?.invoke()
     }
 
@@ -521,7 +592,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         if (resendId > 0 && text == resendBody) request.put("resend", resendId)
         sendingFromChat = true
         reactionFor = null
-        countDownThenSend(request) {
+        countDownThenSend(request, chat.title) {
             // the draft is gone on both (the phone clears its copy as it sends)
             if (openChat?.id == chat.id && chatDraft.trim() == text) {
                 chatDraft = ""
@@ -547,7 +618,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
             .put("request", UUID.randomUUID().toString())
         sendingFromChat = false
         reactionFor = message.id to emoji
-        countDownThenSend(request) {
+        countDownThenSend(request, chat.title) {
             if (demo) messages = messages.map { if (it.id == message.id) it.copy(badge = emoji) else it }
         }
     }
@@ -579,7 +650,7 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         reloadThread()
     }
 
-    private fun countDownThenSend(request: JSONObject, onSent: () -> Unit) {
+    private fun countDownThenSend(request: JSONObject, name: String, onSent: () -> Unit) {
         sendStage = SendStage.COUNTDOWN
         secondsLeft = undoSeconds
         countdown = viewModelScope.launch {
@@ -588,10 +659,19 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
                 secondsLeft--
             }
             sendStage = SendStage.SENDING
-            val result = withContext(NonCancellable) { deliver(request) }
-            // partly sent counts as sent here: the draft goes, so it can't be sent again to the people who got it
-            if (result == SendStage.SENT || result == SendStage.PARTLY_SENT) onSent()
-            sendStage = result
+            // from here it finishes whatever happens to the screen
+            withContext(NonCancellable) {
+                val result = deliver(request)
+                // partly sent counts as sent here: the draft goes, so it can't be sent again to the people who got it
+                if (result == SendStage.SENT || result == SendStage.PARTLY_SENT) onSent()
+                sendStage = result
+                // the screen that would say so isn't showing: a card says it instead
+                if (!appShown && (result == SendStage.NOT_SURE || result == SendStage.APP_LOCK)) {
+                    val words = if (result == SendStage.APP_LOCK) R.string.not_sent_app_lock else R.string.not_sure_sent
+                    val card = JSONObject().put("thread", request.optLong("thread")).put("title", name)
+                    withContext(Dispatchers.IO) { TextNotifications.showNotSent(app, card, app.getString(words)) }
+                }
+            }
         }
     }
 
@@ -780,5 +860,6 @@ class WatchModel(private val app: Application) : AndroidViewModel(app) {
         private const val KEEP_PICTURES = 6
         private const val KEPT_CHATS = 8
         private const val DRAFT_PUSH_MILLIS = 1500L
+        private const val NEW_TEXT_WAIT_MILLIS = 300L
     }
 }

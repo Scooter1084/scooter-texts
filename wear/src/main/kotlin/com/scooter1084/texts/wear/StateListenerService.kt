@@ -11,14 +11,18 @@ import org.json.JSONObject
 
 /**
  * Hears from the phone: when the number of unread chats changes, when a new text comes (shown here in the
- * watch app's own notification), and when a chat was read on the phone (its notification goes).
+ * watch app's own notification, and in its chat when that's open), and when a chat was read on the phone (its
+ * notification goes).
  */
 class StateListenerService : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
         for (event in events) {
             if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == PhoneLink.PATH_STATE) {
                 val unread = DataMapItem.fromDataItem(event.dataItem).dataMap.getInt(PhoneLink.KEY_UNREAD)
+                val before = WatchState.unread(this)
                 WatchState.setUnread(this, unread)
+                // more unread chats: a text came. For a quiet chat this is the only word of it.
+                if (unread > before) NewTexts.tell(NewTexts.SOME_CHAT)
             }
         }
     }
@@ -27,11 +31,18 @@ class StateListenerService : WearableListenerService() {
         if (path != PhoneLink.PATH_TEXT) return null
         // the phone's own copy stays off the watch while this app shows texts (and comes back if it can't)
         Bridging.update(this)
+        val text = try {
+            JSONObject(String(request, Charsets.UTF_8))
+        } catch (_: Exception) {
+            null
+        }
         val shown = try {
-            TextNotifications.show(this, JSONObject(String(request, Charsets.UTF_8)))
+            text != null && TextNotifications.show(this, text)
         } catch (_: Exception) {
             false
         }
+        // the chat open on screen gets it too, whether or not its card could show
+        if (text != null) NewTexts.tell(text.optLong("thread"))
         val answer = JSONObject().put("shown", shown).put("watchLocked", TextNotifications.watchLocked(this))
         return Tasks.forResult(answer.toString().toByteArray(Charsets.UTF_8))
     }

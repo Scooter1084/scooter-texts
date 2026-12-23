@@ -227,6 +227,7 @@ class WatchBridgeService : WearableListenerService() {
         }
         val (draft, draftTime) = WatchDrafts.current(this, threadId)
         return ok().put("locked", false).put("messages", messages).put("draft", draft).put("draftTime", draftTime)
+            .put("undo", config.undoSendSeconds)
     }
 
     /** Mark as read on the watch's notification: the same as Mark as read on the phone's. */
@@ -398,22 +399,29 @@ class WatchBridgeService : WearableListenerService() {
             }
         }
         try {
-            if (threadId > 0) {
-                getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
-                updateLastConversationMessage(threadId)
-                // sent from the chat's draft on the watch: the draft is gone on both
-                if (json.optBoolean("clearDraft")) {
-                    deleteSmsDraft(threadId)
-                    WatchDrafts.changed(this, threadId)
-                }
+            // sent from the chat's draft on the watch: the draft is gone on both
+            if (threadId > 0 && json.optBoolean("clearDraft")) {
+                deleteSmsDraft(threadId)
+                WatchDrafts.changed(this, threadId)
             }
-            // the phone says who it didn't go to
-            if (report.partly) ChatSends.tellPartlySent(this, addresses, threadId, partlySentNote(report, filesKept = false))
         } catch (_: Exception) {
-            // it went: the chat catches up the next time it's read
+            // it went: only the draft is left over
         }
-        refreshMessages()
-        refreshConversations()
+        // the watch gets its "Sent" first; bringing the phone's own lists up to date happens straight after
+        executor.execute {
+            try {
+                if (threadId > 0) {
+                    getMessages(threadId, includeScheduledMessages = false, limit = 1).lastOrNull()?.let { messagesDB.insertOrUpdate(it) }
+                    updateLastConversationMessage(threadId)
+                }
+                // the phone says who it didn't go to
+                if (report.partly) ChatSends.tellPartlySent(this, addresses, threadId, partlySentNote(report, filesKept = false))
+            } catch (_: Exception) {
+                // it went: the chat catches up the next time it's read
+            }
+            refreshMessages()
+            refreshConversations()
+        }
         return answer
     }
 

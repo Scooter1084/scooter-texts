@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Fix: a new text shows in its chat while that chat is open on the watch (it used to wait until you backed out and
+  went in again). One that comes while the watch app is out of sight shows, and is marked read, when you're back.
+- Watch: a short buzz when it starts listening, for Talk in a chat and the listening screen. The buzz was in the code
+  but the watch app lacked the vibrate permission, so it never happened. A chat says "Getting ready…" until then.
+- Watch: with the Undo time Off, a text goes at the tap on Send, also when the watch app was just opened from a new
+  text's card (it used to count down 5 seconds until the phone had answered), and lowering the wrist doesn't stop it.
+  If the phone doesn't confirm it after the app is left, a card says so. "Sent" shows before the phone updates its lists.
+- Notification reply: the reply shows as soon as the text is handed over, before the chat list is updated.
 - Comment: touch and hold a text, picture or video, then Comment (in the ⋮ menu). It goes out as an ordinary text
   whose first line quotes what it answers (↪ “words”, cut at about 60 letters on a whole word; or ↪ your/my/Name's
   picture from Tuesday). That line shows as a small tinted box at the top of the bubble; tapping it scrolls to the

@@ -5,10 +5,18 @@ import android.content.Context
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 
-/** What the watch remembers between visits: how many chats have unread texts. */
+/** What the watch remembers between visits: how many chats have unread texts, and the phone's Undo time. */
 object WatchState {
     private const val PREFS = "watch_state"
     private const val KEY_UNREAD = "unread"
+    private const val KEY_UNDO = "undo_seconds"
+
+    /** The phone's Undo time as last heard (0 is Off), or [unknown] when the phone hasn't said yet. */
+    fun undoSeconds(context: Context, unknown: Int) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_UNDO, unknown)
+
+    fun setUndoSeconds(context: Context, seconds: Int) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_UNDO, seconds).apply()
 
     fun unread(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_UNREAD, 0)

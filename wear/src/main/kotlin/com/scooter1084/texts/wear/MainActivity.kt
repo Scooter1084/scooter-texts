@@ -113,6 +113,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Chip
@@ -269,15 +270,28 @@ class MainActivity : ComponentActivity() {
         const val DEMO_READ_IT = "readit"
     }
 
+    override fun onResume() {
+        super.onResume()
+        // a text that came for the open chat while the app was left (or the wrist was down) shows now
+        ViewModelProvider(this)[WatchModel::class.java].appResumed()
+    }
+
     override fun onPause() {
         // talking in a chat lets go of the microphone at once
         ViewModelProvider(this)[WatchModel::class.java].appPaused()
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        ViewModelProvider(this)[WatchModel::class.java].appShown = true
+    }
+
     override fun onStop() {
         super.onStop()
+        ViewModelProvider(this)[WatchModel::class.java].appShown = false
         // Leaving the watch app while a text counts down cancels it. It is never sent later by surprise.
+        // With the Undo time Off there is no countdown: a text already on its way still goes.
         ViewModelProvider(this)[WatchModel::class.java].undoSend()
     }
 }
@@ -418,12 +432,13 @@ internal fun WatchList(
     scrollTo: Int = -1,
     scrollKey: Any? = scrollTo,
     modifier: Modifier = Modifier,
+    state: ScalingLazyListState = rememberScalingLazyListState(),
+    stayPut: () -> Boolean = { false },
     content: ScalingLazyListScope.() -> Unit,
 ) {
-    val state = rememberScalingLazyListState()
-    // scrolls when [scrollKey] changes (by default, when [scrollTo] does)
+    // scrolls when [scrollKey] changes (by default, when [scrollTo] does), unless [stayPut] says not to
     LaunchedEffect(scrollKey) {
-        if (scrollTo >= 0) state.scrollToItem(scrollTo)
+        if (!stayPut() && scrollTo >= 0) state.scrollToItem(scrollTo)
     }
     Scaffold(
         timeText = { TimeText() },
@@ -605,7 +620,9 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
     DisposableEffect(Unit) {
         // the microphone is let go as soon as the watch app is left
         model.onAppPaused = { listener.release() }
+        model.chatOnScreen(true)
         onDispose {
+            model.chatOnScreen(false)
             model.onAppPaused = null
             model.leavingChatSend()
             listener.release()
@@ -695,12 +712,31 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
     val scrollTo = when {
         messages.isEmpty() -> -1
         model.scrollToDraft && canWrite -> draftItem
+        // it came while the chat was open: straight to it, not back up to the "New" line
+        model.newTextLanded -> FIRST_TEXT_ITEM + messages.size - 1
         firstUnread >= 0 -> FIRST_TEXT_ITEM + firstUnread
         else -> FIRST_TEXT_ITEM + messages.size - 1
     }
+    // A text that comes while the chat is open scrolls into view only when the end of the chat is on screen: not while
+    // reading further up, talking, or counting down (Undo must not move from under a finger).
+    val listState = rememberScalingLazyListState()
+    val newest = messages.lastOrNull()?.id
+    val newestBefore = remember(chat?.id) { mutableStateOf<Long?>(null) }
+    val stayPut: () -> Boolean = {
+        val before = newestBefore.value
+        newestBefore.value = newest
+        val justLanded = model.newTextLanded && before != null && before != newest
+        justLanded && (
+            listener.listening || stage == SendStage.COUNTDOWN ||
+                listState.layoutInfo.visibleItemsInfo.none { it.key == before || it.key == DRAFT_KEY }
+            )
+    }
     WatchList(
         scrollTo = scrollTo,
-        scrollKey = Triple(chat?.id, messages.size, model.draftScrolls),
+        // the newest text, not how many there are: a long chat always shows the same number
+        scrollKey = Triple(chat?.id, newest, model.draftScrolls),
+        state = listState,
+        stayPut = stayPut,
         modifier = Modifier.pinchToZoom { zoom -> model.setWordSize(model.wordScale * zoom) },
     ) {
         item { ListHeader { Text(chat?.title.orEmpty(), color = Orange, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
@@ -850,8 +886,9 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
         }
         if (!canWrite) return@WatchList
 
-        // the draft: talk, type, or both; it waits here (and on the phone) until it's sent or cleared
-        item {
+        // the draft: talk, type, or both; it waits here (and on the phone) until it's sent or cleared. Its key keeps
+        // the typing going when a new text lands above it.
+        item(key = DRAFT_KEY) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 val draftWords = stringResource(R.string.your_text)
                 BasicTextField(
@@ -890,7 +927,7 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
                 // what's being said, before it goes into the draft
                 if (listener.listening) {
                     Text(
-                        text = "🎤 " + listener.heard.ifEmpty { stringResource(R.string.listening) },
+                        text = "🎤 " + listener.heard.ifEmpty { stringResource(if (listener.ready) R.string.listening else R.string.getting_ready) },
                         color = Orange,
                         style = MaterialTheme.typography.caption1.scaled(scale),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
@@ -1063,6 +1100,9 @@ private fun TextStyle.scaled(scale: Float): TextStyle = if (scale == 1f) {
 }
 
 private const val FIRST_TEXT_ITEM = 3
+
+/** The draft box's key in the chat's list. */
+private const val DRAFT_KEY = "draft"
 private const val REACTIONS_PER_ROW = 3
 private const val CLEAR_ASK_MILLIS = 5000L
 private val NotSentRed = Color(0xFFD93025)
