@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pictures on new-text cards (only this folder is shared, and only with Scooter Alerts and the watch). -->
+<paths>
+    <files-path
+        name="cards"
+        path="cards/" />
+</paths>

@@ -35,44 +35,52 @@
             android:layout_height="match_parent"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/notifications_heading"
-                style="@style/SettingsSectionLabelStyle"
+            <!-- The old per-chat notification switch. More… › Sound and buzz for this chat does this now,
+                 so this part only shows for a chat that still has it on, to switch it off. -->
+            <LinearLayout
+                android:id="@+id/custom_notifications_section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/notifications"
-                android:visibility="gone"
-                tools:visibility="visible" />
-
-            <RelativeLayout
-                android:id="@+id/custom_notifications_holder"
-                style="@style/SettingsHolderSwitchStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:orientation="vertical"
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <org.fossify.commons.views.MyMaterialSwitch
-                    android:id="@+id/custom_notifications"
-                    style="@style/SettingsSwitchStyle"
+                <TextView
+                    android:id="@+id/notifications_heading"
+                    style="@style/SettingsSectionLabelStyle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/enable_custom_notifications" />
+                    android:text="@string/notifications" />
 
-            </RelativeLayout>
+                <RelativeLayout
+                    android:id="@+id/custom_notifications_holder"
+                    style="@style/SettingsHolderSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
-            <org.fossify.commons.views.MyTextView
-                android:id="@+id/custom_notifications_button"
-                style="@style/SettingsHolderTextViewOneLinerStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/customize_notifications"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                    <org.fossify.commons.views.MyMaterialSwitch
+                        android:id="@+id/custom_notifications"
+                        style="@style/SettingsSwitchStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/enable_custom_notifications" />
 
-            <include
-                android:id="@+id/settings_conversation_notifications_divider"
-                layout="@layout/divider" />
+                </RelativeLayout>
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/custom_notifications_button"
+                    style="@style/SettingsHolderTextViewOneLinerStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/customize_notifications"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+
+                <include
+                    android:id="@+id/settings_conversation_notifications_divider"
+                    layout="@layout/divider" />
+
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/conversation_name_heading"

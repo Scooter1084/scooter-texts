@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Scooter Alerts</string>
+    <string name="scooter_texts">Scooter Texts</string>
+    <string name="reply">Reply</string>
+    <string name="mark_as_read">Mark as read</string>
+    <string name="read_it">Read it</string>
+    <string name="me">Me</string>
+    <string name="channel_new_texts">New texts</string>
+    <string name="channel_new_texts_own_buzz">New texts with their own buzz</string>
+</resources>

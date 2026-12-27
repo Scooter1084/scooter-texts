@@ -11,6 +11,8 @@ const val THREAD_ID = "thread_id"
 const val THREAD_TITLE = "thread_title"
 const val THREAD_TEXT = "thread_text"
 const val THREAD_NUMBER = "thread_number"
+/** The chat opens with its "add people" box open (a group text being put together). */
+const val KEEP_ADDING_PEOPLE = "keep_adding_people"
 const val THREAD_ATTACHMENT_URI = "thread_attachment_uri"
 const val THREAD_ATTACHMENT_URIS = "thread_attachment_uris"
 const val SEARCHED_MESSAGE_ID = "searched_message_id"
@@ -54,12 +56,14 @@ const val MARK_AS_READ = PATH + "mark_as_read"
 const val REPLY = PATH + "reply"
 
 // view types for the thread list view
+const val THREAD_NEW_LINE = 0
 const val THREAD_DATE_TIME = 1
 const val THREAD_RECEIVED_MESSAGE = 2
 const val THREAD_SENT_MESSAGE = 3
 const val THREAD_SENT_MESSAGE_ERROR = 4
 const val THREAD_SENT_MESSAGE_SENT = 5
 const val THREAD_SENT_MESSAGE_SENDING = 6
+const val THREAD_WAITING_TO_SEND = 7
 const val THREAD_TYPE_BITS = 3
 const val THREAD_KEY_BITS = Long.SIZE_BITS - THREAD_TYPE_BITS
 const val THREAD_TYPE_SHIFT = THREAD_KEY_BITS

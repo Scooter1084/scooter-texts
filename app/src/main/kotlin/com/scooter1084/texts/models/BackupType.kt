@@ -10,4 +10,7 @@ enum class BackupType {
 
     @SerialName("mms")
     MMS,
+
+    @SerialName("scooter_extras")
+    EXTRAS,
 }

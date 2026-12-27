@@ -5,59 +5,80 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import org.fossify.commons.extensions.beVisibleIf
-import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.copyToClipboard
 import org.fossify.commons.extensions.getTempFile
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.extensions.underlineText
-import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ExportResult
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
-import org.fossify.commons.interfaces.RefreshRecyclerViewListener
 import com.scooter1084.texts.R
 import com.scooter1084.texts.databinding.ActivityManageBlockedKeywordsBinding
 import com.scooter1084.texts.dialogs.AddBlockedKeywordDialog
 import com.scooter1084.texts.dialogs.ExportBlockedKeywordsDialog
-import com.scooter1084.texts.dialogs.ManageBlockedKeywordsAdapter
 import com.scooter1084.texts.extensions.config
 import com.scooter1084.texts.extensions.toArrayList
 import com.scooter1084.texts.helpers.BlockedKeywordsExporter
 import com.scooter1084.texts.helpers.BlockedKeywordsImporter
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.helpers.PillUi
 import java.io.FileOutputStream
 import java.io.OutputStream
 
-class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListener {
+/**
+ * Blocked words, as a card of big rows like the other settings pages. A stranger's text with one of these
+ * words goes to Spam. Tap a word to change, copy or remove it.
+ */
+class ManageBlockedKeywordsActivity : SimpleActivity() {
 
     private val binding by viewBinding(ActivityManageBlockedKeywordsBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        updateBlockedKeywords()
         setupOptionsMenu()
 
-        setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.manageBlockedKeywordsList))
+        setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.manageBlockedKeywordsScrollview))
         setupMaterialScrollListener(
-            scrollingView = binding.manageBlockedKeywordsList,
+            scrollingView = binding.manageBlockedKeywordsScrollview,
             topAppBar = binding.blockKeywordsAppbar
         )
-        updateTextColors(binding.manageBlockedKeywordsWrapper)
-
-        binding.manageBlockedKeywordsPlaceholder2.apply {
-            underlineText()
-            setTextColor(getProperPrimaryColor())
-            setOnClickListener {
-                addOrEditBlockedKeyword()
-            }
-        }
     }
 
     override fun onResume() {
         super.onResume()
         setupTopAppBar(binding.blockKeywordsAppbar, NavigationIcon.Arrow)
+        build()
+    }
+
+    private fun build() {
+        val ui = PillUi(this)
+        val holder = binding.manageBlockedKeywordsHolder
+        holder.removeAllViews()
+        val keywords = config.blockedKeywords.sorted()
+        val card = ui.card(holder)
+        if (keywords.isEmpty()) ui.note(card, getString(R.string.not_blocking_keywords))
+        keywords.forEach { word ->
+            ui.row(card, word) { wordTapped(word) }
+        }
+        ui.row(card, getString(R.string.add_a_blocked_keyword), value = "+") { addOrEditBlockedKeyword() }
+        if (keywords.isNotEmpty()) ui.note(holder, getString(R.string.blocked_words_note))
+    }
+
+    /** A small sheet of what can be done with one blocked word. */
+    private fun wordTapped(word: String) {
+        val actions = listOf(R.string.blocked_word_change, R.string.blocked_word_copy, R.string.blocked_word_remove)
+        PillSheet.pickRow(this, word, actions.map { getString(it) }) { picked ->
+            when (picked) {
+                0 -> addOrEditBlockedKeyword(word)
+                1 -> copyToClipboard(word)
+                else -> {
+                    config.removeBlockedKeyword(word)
+                    build()
+                }
+            }
+        }
     }
 
     private fun setupOptionsMenu() {
@@ -150,7 +171,7 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
                     BlockedKeywordsImporter.ImportResult.IMPORT_FAIL -> org.fossify.commons.R.string.no_items_found
                 }
             )
-            updateBlockedKeywords()
+            runOnUiThread { if (!isDestroyed) build() }
         }
     }
 
@@ -191,34 +212,9 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
         }
     }
 
-    override fun refreshItems() {
-        updateBlockedKeywords()
-    }
-
-    private fun updateBlockedKeywords() {
-        ensureBackgroundThread {
-            val blockedKeywords = config.blockedKeywords.sorted().toArrayList()
-            runOnUiThread {
-                ManageBlockedKeywordsAdapter(
-                    activity = this,
-                    blockedKeywords = blockedKeywords,
-                    listener = this,
-                    recyclerView = binding.manageBlockedKeywordsList
-                ) {
-                    addOrEditBlockedKeyword(it as String)
-                }.apply {
-                    binding.manageBlockedKeywordsList.adapter = this
-                }
-
-                binding.manageBlockedKeywordsPlaceholder.beVisibleIf(blockedKeywords.isEmpty())
-                binding.manageBlockedKeywordsPlaceholder2.beVisibleIf(blockedKeywords.isEmpty())
-            }
-        }
-    }
-
     private fun addOrEditBlockedKeyword(keyword: String? = null) {
         AddBlockedKeywordDialog(this, keyword) {
-            updateBlockedKeywords()
+            build()
         }
     }
 }

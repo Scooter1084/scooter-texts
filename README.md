@@ -23,6 +23,18 @@ Same look as Scooter Household, Weather and Alarm:
   notes at the TOP of `whatsnew.html` with `update` = the new number and bump `WHATS_NEW_VERSION` in `ScooterLook.kt`.
   Each note shows once; a fresh install shows nothing; Settings › What's new shows all of them.
 
+## The texting-app link (Scooter Household)
+
+`link/TextLink.kt` is the Scooter Texts half of Household's texting-app link (contract:
+`docs/texting-app-link.md` in the Household repo). Household finds it by the action `com.scooter.TEXT_LINK` and calls
+`hello`, `draft` and `send`.
+- Only `com.scooter.household(.test)` signed with Household's key, and only while Scooter Texts is the default
+  texting app. At most 20 calls a minute and 10 sends an hour. The same `requestId` gets its first answer again for a day.
+- `draft` uses the app's own draft store and never replaces a draft he typed (`hasDraft`). Household's drafts are
+  recognised by a SHA-256 fingerprint, so the words are kept nowhere else.
+- `send` uses the Send button's sending code (`sendMessageForOutcome` in `messaging/Messaging.kt`).
+- The rules are in `link/TextLinkRules.java`, tested by `app/src/test/java/.../link/TextLinkRulesTest.java`.
+
 ## Building it yourself
 
 Requires JDK 17 and the Android SDK.
@@ -32,6 +44,8 @@ Requires JDK 17 and the Android SDK.
 ```
 
 The APK ends up in `app/build/outputs/apk/foss/debug/`.
+
+Unit tests: `./gradlew testFossDebugUnitTest`.
 
 ## Credits and license
 

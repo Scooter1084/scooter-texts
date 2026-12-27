@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="thread_voice_words" type="id" />
+    <item name="chat_pdf_printing" type="id" />
+    <item name="new_conversation_separately" type="id" />
+    <item name="new_conversation_group" type="id" />
+    <item name="new_conversation_pills" type="id" />
+    <item name="main_customize_pill" type="id" />
+</resources>

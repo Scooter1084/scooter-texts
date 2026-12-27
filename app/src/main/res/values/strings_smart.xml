@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The line in a chat above the texts that came while you were away -->
+    <!-- under a picture in a notification, when the same text had more pictures or videos -->
+    <plurals name="notification_more_media">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <!-- a notification for a text with no words: what came -->
+    <string name="notification_voice_words">🎤 Voice note</string>
+    <string name="notification_contact_words">👤 Contact</string>
+    <string name="notification_file_words">📎 Attachment</string>
+    <plurals name="new_texts_line">
+        <item quantity="one">%d new text</item>
+        <item quantity="other">%d new texts</item>
+    </plurals>
+
+    <!-- Tapping a phone number, address, or day and time in a text -->
+    <string name="tap_phone_title">Phone number</string>
+    <string name="tap_phone_call">Call</string>
+    <string name="tap_phone_text">Text</string>
+    <string name="tap_address_title">Address</string>
+    <string name="tap_address_open">Open in Maps</string>
+    <string name="tap_when_title">Add to your calendar?</string>
+    <string name="tap_when_note">Your calendar opens with this filled in. Nothing is saved until you tap Save there.</string>
+    <string name="tap_when_add">Add to calendar</string>
+    <string name="tap_when_all_day">%1$s (all day)</string>
+
+    <!-- The chat list: who wrote the newest text in a group, like "Jane: See you at 5" -->
+    <string name="last_writer_you">You</string>
+
+    <!-- A card at the top of the chat list when new texts could be missed -->
+    <string name="missed_not_texting_title">New texts aren\'t coming here</string>
+    <string name="missed_not_texting_detail">Scooter Texts isn\'t your phone\'s texting app right now, so new texts go to another app.</string>
+    <string name="missed_not_texting_fix">Make it my texting app</string>
+    <string name="missed_notifications_title">Notifications are off</string>
+    <string name="missed_notifications_detail">You won\'t see or hear new texts come in.</string>
+    <string name="missed_notifications_fix">Turn them on</string>
+    <string name="missed_restricted_title">Battery is set to Restricted</string>
+    <string name="missed_restricted_detail">Texts and scheduled texts can come late. On the next screen, tap Battery, then Unrestricted.</string>
+    <string name="missed_optimized_title">Let texts come right away</string>
+    <string name="missed_optimized_detail">So your phone never puts Scooter Texts to sleep. Your phone will ask: tap Allow.</string>
+    <string name="missed_optimized_fix">Let it run</string>
+    <string name="missed_fix_settings">Open settings</string>
+    <string name="missed_not_now">Not now</string>
+</resources>

@@ -12,6 +12,8 @@ import org.fossify.commons.models.SimpleContact
 import androidx.core.net.toUri
 
 fun ArrayList<SimpleContact>.getThreadTitle(): String {
+    // a group is named by first names, without titles ("Jane, Bob, Aunt Sue"); one person by their whole name
+    if (size > 1) return com.scooter1084.texts.helpers.GroupNames.label(map { it.name })
     return TextUtils.join(", ", map { it.name }.toTypedArray()).orEmpty()
 }
 

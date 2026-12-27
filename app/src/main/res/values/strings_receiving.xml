@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The notification channel for a text that arrived but couldn't be handled the usual way -->
+    <string name="receive_notice_channel">Texts that need a look</string>
+    <!-- Under a text the phone wouldn't save yet (it is kept and saved later) -->
+    <string name="text_not_saved_note">The phone wouldn\'t save this text yet. Scooter Texts kept it and saves it the next time it opens.</string>
+    <!-- Instead of who it's from, for a locked or hidden chat and on the lock screen -->
+    <string name="text_not_saved_private_title">New text</string>
+    <string name="picture_text_not_downloaded_title">A picture or group text couldn\'t download</string>
+    <string name="picture_text_not_downloaded_body">Turn on mobile data (picture and group texts need it, even on Wi-Fi), then open Scooter Texts to try again.</string>
+    <!-- A picture or group text arrived but its details couldn't be read for the usual notification -->
+    <string name="new_picture_text_title">New picture or group text</string>
+    <string name="new_picture_text_body">Open Scooter Texts to see it.</string>
+</resources>

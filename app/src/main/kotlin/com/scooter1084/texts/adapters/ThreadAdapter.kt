@@ -3,6 +3,10 @@ package com.scooter1084.texts.adapters
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.widget.TextView
+import org.fossify.commons.extensions.getProperTextColor
+import com.scooter1084.texts.helpers.Transcripts
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
@@ -37,13 +41,15 @@ import org.fossify.commons.extensions.copyToClipboard
 import org.fossify.commons.extensions.formatDateOrTime
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.isRTLLayout
 import org.fossify.commons.extensions.getTextSize
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.shareTextIntent
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.usableScreenSize
 import org.fossify.commons.helpers.FontHelper
-import org.fossify.commons.helpers.SimpleContactsHelper
+import com.scooter1084.texts.helpers.MessagingCache
+import com.scooter1084.texts.helpers.GroupNames
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import com.scooter1084.texts.R
@@ -59,11 +65,20 @@ import com.scooter1084.texts.databinding.ItemMessageBinding
 import com.scooter1084.texts.databinding.ItemThreadDateTimeBinding
 import com.scooter1084.texts.databinding.ItemThreadErrorBinding
 import com.scooter1084.texts.databinding.ItemThreadSendingBinding
+import com.scooter1084.texts.databinding.ItemThreadWaitingBinding
+import com.scooter1084.texts.databinding.ItemThreadNewLineBinding
+import com.scooter1084.texts.helpers.TextActions
+import com.scooter1084.texts.helpers.CommentQuoteSpan
+import com.scooter1084.texts.helpers.TextFinds
+import com.scooter1084.texts.helpers.THREAD_NEW_LINE
+import com.scooter1084.texts.models.ThreadItem.ThreadNewLine
 import com.scooter1084.texts.databinding.ItemThreadSuccessBinding
 import com.scooter1084.texts.dialogs.DeleteConfirmationDialog
 import com.scooter1084.texts.dialogs.MessageDetailsDialog
 import com.scooter1084.texts.dialogs.SelectTextDialog
+import com.scooter1084.texts.extensions.chatLooks
 import com.scooter1084.texts.extensions.config
+import com.scooter1084.texts.extensions.stars
 import com.scooter1084.texts.extensions.getContactFromAddress
 import com.scooter1084.texts.extensions.isImageMimeType
 import com.scooter1084.texts.extensions.isPlayableAudioMimeType
@@ -71,14 +86,23 @@ import com.scooter1084.texts.extensions.isVCardMimeType
 import com.scooter1084.texts.extensions.isVideoMimeType
 import com.scooter1084.texts.extensions.launchViewIntent
 import com.scooter1084.texts.extensions.startContactDetailsIntent
-import com.scooter1084.texts.extensions.subscriptionManagerCompat
+import com.scooter1084.texts.extensions.knownActiveSims
+import com.scooter1084.texts.extensions.readActiveSims
 import com.scooter1084.texts.helpers.EXTRA_VCARD_URI
+import com.scooter1084.texts.helpers.ResolvedChatLook
+import com.scooter1084.texts.helpers.VerificationCodes
+import com.scooter1084.texts.helpers.LinkCheck
+import com.scooter1084.texts.helpers.ScamCheck
+import com.scooter1084.texts.helpers.ScamNotes
+import com.scooter1084.texts.helpers.PillSheet
+import com.scooter1084.texts.helpers.Stars
 import com.scooter1084.texts.helpers.THREAD_DATE_TIME
 import com.scooter1084.texts.helpers.THREAD_RECEIVED_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_ERROR
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_SENDING
 import com.scooter1084.texts.helpers.THREAD_SENT_MESSAGE_SENT
+import com.scooter1084.texts.helpers.THREAD_WAITING_TO_SEND
 import com.scooter1084.texts.helpers.generateStableId
 import com.scooter1084.texts.helpers.setupAudio
 import com.scooter1084.texts.helpers.setupDocumentPreview
@@ -90,7 +114,11 @@ import com.scooter1084.texts.models.ThreadItem.ThreadDateTime
 import com.scooter1084.texts.models.ThreadItem.ThreadError
 import com.scooter1084.texts.models.ThreadItem.ThreadSending
 import com.scooter1084.texts.models.ThreadItem.ThreadSent
+import com.scooter1084.texts.models.ThreadItem.ThreadWaiting
 import org.joda.time.DateTime
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ThreadAdapter(
     activity: SimpleActivity,
@@ -99,13 +127,35 @@ class ThreadAdapter(
     val isRecycleBin: Boolean,
     val deleteMessages: (messages: List<Message>, toRecycleBin: Boolean, fromRecycleBin: Boolean) -> Unit
 ) : MyRecyclerViewListAdapter<ThreadItem>(activity, recyclerView, ThreadItemDiffCallback(), itemClick) {
-    private var fontSize = activity.getTextSize()
+    // How this chat is drawn (bubble colours and shape, text size, font). Set by the chat screen.
+    private var look: ResolvedChatLook = activity.chatLooks.resolve(0L)
+    private var showChatPhotoOnBubbles = false
 
-    @SuppressLint("MissingPermission")
-    private val hasMultipleSIMCards = (activity.subscriptionManagerCompat().activeSubscriptionInfoList?.size ?: 0) > 1
+    /** Star, React, Copy code and Remind me later are handled by the chat screen. */
+    var onMessageTool: ((menuId: Int, messages: List<Message>) -> Unit)? = null
+
+    /** Turns a voice note into words; the second part shows the result under the note. */
+    var onShowWords: ((audio: Uri, show: (String) -> Unit) -> Unit)? = null
+
+    /** The small line under a bubble: its reactions and a star. */
+    var badgeFor: (Message) -> CharSequence = { "" }
+
+    /** A comment's quote was tapped: the chat screen goes to the text it quotes. */
+    var onQuoteTap: ((Message) -> Unit)? = null
+
+    /** Undo under a text that is still waiting to go out. */
+    var onUndoSend: (() -> Unit)? = null
+
+    var badgeVersion: () -> Int = { 0 }
+    private var shownBadgeVersion = 0
+    private var fontSize = look.textSizePx
+
+    // the SIMs the chat screen already read (off the screen's thread); asked of the phone here only if it hasn't yet
+    private var hasMultipleSIMCards = (knownActiveSims() ?: activity.readActiveSims()).size > 1
     private val maxChatBubbleWidth = (activity.usableScreenSize.x * 0.8f).toInt()
 
     companion object {
+        private const val WORDS_TEXT_SP = 15f
         private const val MAX_MEDIA_HEIGHT_RATIO = 3
         private const val SIM_BITS = 21
         private const val SIM_MASK = (1L shl SIM_BITS) - 1
@@ -115,6 +165,59 @@ class ThreadAdapter(
         setupDragListener(true)
         setHasStableIds(true)
         (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+    }
+
+    /**
+     * While the chat is pinched: the words in the bubbles on screen change size at once, without the whole chat being
+     * drawn again (that made the zoom jumpy). Bubbles drawn after this use the size too. [updateLook] afterwards
+     * brings the rest (dates, notes) to it.
+     */
+    fun previewTextSize(sizePx: Float) {
+        if (sizePx == fontSize) return
+        fontSize = sizePx
+        for (i in 0 until recyclerView.childCount) {
+            val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i)) as? ThreadViewHolder ?: continue
+            when (val binding = holder.binding) {
+                is ItemMessageBinding -> binding.threadMessageBody.apply {
+                    val emoji = TextFinds.emojiOnlyCount(text?.toString().orEmpty())
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, if (emoji in 1..JUMBO_EMOJI_MOST) jumboSize() else sizePx)
+                }
+
+                is ItemThreadDateTimeBinding -> binding.threadDateTime.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                is ItemThreadWaitingBinding -> binding.threadWaitingBody.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                is ItemThreadSendingBinding -> binding.threadSending.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                else -> {}
+            }
+        }
+    }
+
+    /** [useChatPhoto] is for one-to-one chats: the chat's own picture replaces the sender's contact photo. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateLook(newLook: ResolvedChatLook, useChatPhoto: Boolean) {
+        // coming back to the chat with the same look: nothing to redraw
+        if (newLook == look && useChatPhoto == showChatPhotoOnBubbles && newLook.textSizePx == fontSize) return
+        look = newLook
+        showChatPhotoOnBubbles = useChatPhoto
+        fontSize = newLook.textSizePx
+        notifyDataSetChanged()
+    }
+
+    /** The SIM number beside each date shows only with more than one SIM; redrawn when that changed. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateSimCount(simCount: Int) {
+        val multiple = simCount > 1
+        if (multiple == hasMultipleSIMCards) return
+        hasMultipleSIMCards = multiple
+        notifyDataSetChanged()
+    }
+
+    /** Redraws the bubbles when a reaction or star was added or removed. */
+    @SuppressLint("NotifyDataSetChanged")
+    fun refreshBadges(onlyIfChanged: Boolean = false) {
+        val version = badgeVersion()
+        if (onlyIfChanged && version == shownBadgeVersion) return
+        shownBadgeVersion = version
+        notifyDataSetChanged()
     }
 
     override fun getActionMenuId() = R.menu.cab_thread
@@ -135,6 +238,19 @@ class ThreadAdapter(
             findItem(R.id.cab_select_text).isVisible = isOneItemSelected && hasText
             findItem(R.id.cab_properties).isVisible = isOneItemSelected
             findItem(R.id.cab_restore).isVisible = isRecycleBin
+
+            val stars = activity.stars
+            val one = selectedMessages.singleOrNull()
+            val canUseTools = !isRecycleBin && selectedMessages.none { it.isScheduled }
+            // pictures and videos can be reacted to as well as words
+            findItem(R.id.cab_react).isVisible = canUseTools && one != null &&
+                (one.body.isNotBlank() || one.attachment?.attachments?.isNotEmpty() == true)
+            findItem(R.id.cab_comment).isVisible = findItem(R.id.cab_react).isVisible
+            findItem(R.id.cab_star).isVisible = canUseTools && selectedMessages.any { !stars.isStarred(it) }
+            findItem(R.id.cab_unstar).isVisible = canUseTools && selectedMessages.isNotEmpty() &&
+                selectedMessages.all { stars.isStarred(it) }
+            findItem(R.id.cab_copy_code).isVisible = one != null && VerificationCodes.find(one.body) != null
+            findItem(R.id.cab_remind).isVisible = canUseTools && one != null
         }
     }
 
@@ -153,12 +269,17 @@ class ThreadAdapter(
             R.id.cab_restore -> askConfirmRestore()
             R.id.cab_select_all -> selectAll()
             R.id.cab_properties -> showMessageDetails()
+            R.id.cab_react, R.id.cab_comment, R.id.cab_star, R.id.cab_unstar, R.id.cab_copy_code, R.id.cab_remind -> {
+                val selected = getSelectedItems().filterIsInstance<Message>()
+                finishActMode()
+                onMessageTool?.invoke(id, selected)
+            }
         }
     }
 
     override fun getSelectableItemCount() = currentList.filterIsInstance<Message>().size
 
-    override fun getIsItemSelectable(position: Int) = !isThreadDateTime(position)
+    override fun getIsItemSelectable(position: Int) = !isThreadDateTime(position) && currentList.getOrNull(position) !is ThreadNewLine
 
     override fun getItemSelectionKey(position: Int): Int? {
         return (currentList.getOrNull(position) as? Message)?.getSelectionKey()
@@ -175,9 +296,11 @@ class ThreadAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = when (viewType) {
             THREAD_DATE_TIME -> ItemThreadDateTimeBinding.inflate(layoutInflater, parent, false)
+            THREAD_NEW_LINE -> ItemThreadNewLineBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_ERROR -> ItemThreadErrorBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENT -> ItemThreadSuccessBinding.inflate(layoutInflater, parent, false)
             THREAD_SENT_MESSAGE_SENDING -> ItemThreadSendingBinding.inflate(layoutInflater, parent, false)
+            THREAD_WAITING_TO_SEND -> ItemThreadWaitingBinding.inflate(layoutInflater, parent, false)
             else -> ItemMessageBinding.inflate(layoutInflater, parent, false)
         }
 
@@ -191,9 +314,11 @@ class ThreadAdapter(
         holder.bindView(item, isClickable, isLongClickable) { itemView, _ ->
             when (item) {
                 is ThreadDateTime -> setupDateTime(itemView, item)
+                is ThreadNewLine -> setupNewLine(itemView, item)
                 is ThreadError -> setupThreadError(itemView)
                 is ThreadSent -> setupThreadSuccess(itemView, item.delivered)
                 is ThreadSending -> setupThreadSending(itemView)
+                is ThreadWaiting -> setupThreadWaiting(itemView, item)
                 is Message -> setupView(holder, itemView, item)
             }
         }
@@ -208,8 +333,10 @@ class ThreadAdapter(
                 val key = (item.date.toLong() shl SIM_BITS) or sim
                 generateStableId(THREAD_DATE_TIME, key)
             }
+            is ThreadNewLine -> generateStableId(THREAD_NEW_LINE, 0L)
             is ThreadError -> generateStableId(THREAD_SENT_MESSAGE_ERROR, item.messageId)
             is ThreadSending -> generateStableId(THREAD_SENT_MESSAGE_SENDING, item.messageId)
+            is ThreadWaiting -> generateStableId(THREAD_WAITING_TO_SEND, 0L)
             is ThreadSent -> generateStableId(THREAD_SENT_MESSAGE_SENT, item.messageId)
         }
     }
@@ -217,9 +344,11 @@ class ThreadAdapter(
     override fun getItemViewType(position: Int): Int {
         return when (val item = getItem(position)) {
             is ThreadDateTime -> THREAD_DATE_TIME
+            is ThreadNewLine -> THREAD_NEW_LINE
             is ThreadError -> THREAD_SENT_MESSAGE_ERROR
             is ThreadSent -> THREAD_SENT_MESSAGE_SENT
             is ThreadSending -> THREAD_SENT_MESSAGE_SENDING
+            is ThreadWaiting -> THREAD_WAITING_TO_SEND
             is Message -> if (item.isReceivedMessage()) THREAD_RECEIVED_MESSAGE else THREAD_SENT_MESSAGE
         }
     }
@@ -352,26 +481,57 @@ class ThreadAdapter(
     fun updateMessages(
         newMessages: List<ThreadItem>,
         scrollPosition: Int = -1,
-        smoothScroll: Boolean = false
+        smoothScroll: Boolean = false,
+        alignTop: Boolean = false,
+        onDone: (() -> Unit)? = null,
     ) {
         val latestMessages = newMessages.toMutableList()
         submitList(latestMessages) {
+            refreshBadges(onlyIfChanged = true)
             if (scrollPosition != -1) {
-                if (smoothScroll) {
+                val manager = recyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+                if (alignTop && manager != null) {
+                    // the new-texts line at the top of the screen, the texts after it below
+                    manager.scrollToPositionWithOffset(scrollPosition, 0)
+                } else if (smoothScroll) {
                     recyclerView.smoothScrollToPosition(scrollPosition)
                 } else {
                     recyclerView.scrollToPosition(scrollPosition)
                 }
             }
+            onDone?.invoke()
         }
     }
+
+    /** Each text's own time, as the phone shows times (12 or 24 hour). */
+    private val exactTimeFormat by lazy { SimpleDateFormat(activity.getTimeFormat(), Locale.getDefault()) }
 
     private fun setupView(holder: ViewHolder, view: View, message: Message) {
         ItemMessageBinding.bind(view).apply {
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
+            // the exact time, shown at the right while the chat is dragged to the left (ThreadActivity.showTimes)
+            threadMessageWrapper.animate().cancel()
+            threadMessageWrapper.translationX = 0f
+            threadMessageExactTime.apply {
+                animate().cancel()
+                text = exactTimeFormat.format(Date(message.millis()))
+                setTextColor(look.onBackgroundTextColor(textColor))
+                visibility = View.INVISIBLE
+                alpha = 0f
+                translationX = 0f
+            }
             threadMessageBody.apply {
-                text = message.body
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
+                setText(message.body, TextView.BufferType.SPANNABLE)
+                // a comment's quote line shows as a small box on top; tapping it goes to what it quotes
+                val bubbleText = if (message.isReceivedMessage()) look.receivedTextColor else look.sentTextColor
+                CommentQuoteSpan.apply(this, bubbleText) { onQuoteTap?.invoke(message) }
+                // links ask first and show where they really go
+                LinkCheck.guardLinks(this, activity)
+                // phone numbers, addresses, and days with times can be tapped too
+                TextActions.addTaps(this, activity, message.date.toLong(), message.body)
+                // a text that's just one to three emoji shows them big
+                val emoji = TextFinds.emojiOnlyCount(message.body)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, if (emoji in 1..JUMBO_EMOJI_MOST) jumboSize() else fontSize)
                 beVisibleIf(message.body.isNotEmpty())
                 setOnLongClickListener {
                     holder.viewLongClicked()
@@ -379,14 +539,53 @@ class ThreadAdapter(
                 }
 
                 setOnClickListener {
+                    if (LinkCheck.linkJustTapped()) return@setOnClickListener
                     holder.viewClicked(message)
                 }
+            }
+
+            val badge = badgeFor(message)
+            threadMessageBadge.apply {
+                beVisibleIf(badge.isNotEmpty())
+                text = badge
+                setTextColor(look.onBackgroundTextColor(textColor))
+                updateLayoutParams<RelativeLayout.LayoutParams> {
+                    removeRule(RelativeLayout.ALIGN_START)
+                    removeRule(RelativeLayout.ALIGN_END)
+                    val side = if (message.isReceivedMessage()) RelativeLayout.ALIGN_START else RelativeLayout.ALIGN_END
+                    // a picture or video with no words: the reaction sits under the picture's own side
+                    val anchor = if (message.body.isNotEmpty()) R.id.thread_message_body else R.id.thread_message_attachments_holder
+                    addRule(side, anchor)
+                }
+            }
+
+            // a received text that looks like a scam gets a warning pill under it
+            val scamReasons = if (message.isReceivedMessage() && !scamNotes.isDismissed(Stars.keyOf(message))) {
+                // checked once per text, not on every scroll
+                scamCache.getOrPut(Stars.keyOf(message) + ":" + message.body.hashCode()) { ScamCheck.check(message.body) }
+            } else {
+                emptyList()
+            }
+            threadMessageWarning.apply {
+                beVisibleIf(scamReasons.isNotEmpty())
+                setOnClickListener { if (scamReasons.isNotEmpty()) explainScam(message, scamReasons) }
             }
 
             if (message.isReceivedMessage()) {
                 setupReceivedMessageView(messageBinding = this, message = message)
             } else {
                 setupSentMessageView(messageBinding = this, message = message)
+            }
+
+            // in a group chat, who wrote it: their first name over the first of their texts in a row
+            val writer = if (message.isReceivedMessage() && message.participants.size > 1) writerName(message)?.takeIf { it.isNotBlank() } else null
+            val showWriter = writer != null && !sameWriterJustBefore(currentList, holder.bindingAdapterPosition, message)
+            threadMessageSenderName.apply {
+                beVisibleIf(showWriter)
+                if (showWriter) {
+                    text = writer
+                    setTextColor(look.onBackgroundTextColor(textColor))
+                }
             }
 
             threadMessageAttachmentsHolder.removeAllViews()
@@ -411,6 +610,96 @@ class ThreadAdapter(
         }
     }
 
+    private val scamNotes by lazy { ScamNotes(activity) }
+    private val scamCache = HashMap<String, List<ScamCheck.Reason>>()
+
+    private fun explainScam(message: Message, reasons: List<ScamCheck.Reason>) {
+        PillSheet.show(activity) { box, ui, close ->
+            ui.note(box, activity.getString(R.string.scam_title))
+            ui.note(box, ScamCheck.reasonsText(activity, reasons))
+            ui.note(box, activity.getString(R.string.scam_advice))
+            PillSheet.twoButtons(
+                box, ui,
+                main = activity.getString(R.string.scam_got_it),
+                other = activity.getString(R.string.scam_not_a_scam),
+                onMain = close,
+                onOther = {
+                    close()
+                    scamNotes.dismiss(Stars.keyOf(message))
+                    notifyDataSetChanged()
+                },
+            )
+        }
+    }
+
+    /** A group text's writer by first name, with a last initial when two in the group share it ("Sam J."). */
+    private fun writerName(message: Message): String? {
+        val people = message.participants
+        // only a real match (getSender() would fall back to the first person, labeling the text with the wrong name)
+        val index = if (message.senderPhoneNumber.isEmpty()) -1 else people.indexOfFirst { it.doesHavePhoneNumber(message.senderPhoneNumber) }
+        return if (index >= 0) {
+            GroupNames.firstNames(people.map { it.name })[index]
+        } else {
+            GroupNames.firstName(message.senderName)
+        }
+    }
+
+    /** The text just above is from the same person (so their name is already showing). */
+    private fun sameWriterJustBefore(list: List<ThreadItem>, position: Int, message: Message): Boolean {
+        val before = list.getOrNull(position - 1) as? Message ?: return false
+        return message.senderPhoneNumber.isNotEmpty() && before.isReceivedMessage() && before.senderPhoneNumber == message.senderPhoneNumber
+    }
+
+    /** Whether a group text shows its writer's name over it (the first of their texts in a row). */
+    private fun showsWriter(list: List<ThreadItem>, position: Int, message: Message) =
+        message.isReceivedMessage() && message.participants.size > 1 && !sameWriterJustBefore(list, position, message)
+
+    /**
+     * A writer's name depends on the text above it. When that changed without the text itself changing (older
+     * texts loaded above, a text deleted, the new-texts line put in), the name is redrawn so it's never left wrong.
+     */
+    override fun onCurrentListChanged(previousList: MutableList<ThreadItem>, currentList: MutableList<ThreadItem>) {
+        super.onCurrentListChanged(previousList, currentList)
+        if (previousList.isEmpty()) return
+        val before = HashMap<Long, Boolean>()
+        previousList.forEachIndexed { index, item ->
+            if (item is Message && item.isReceivedMessage() && item.participants.size > 1) {
+                before[item.getStableId()] = showsWriter(previousList, index, item)
+            }
+        }
+        if (before.isEmpty()) return
+        val changed = ArrayList<Long>()
+        currentList.forEachIndexed { index, item ->
+            if (item is Message) {
+                val was = before[item.getStableId()] ?: return@forEachIndexed
+                if (was != showsWriter(currentList, index, item)) changed.add(item.getStableId())
+            }
+        }
+        if (changed.isEmpty()) return
+        recyclerView.post {
+            changed.forEach { key ->
+                val at = this.currentList.indexOfFirst { (it as? Message)?.getStableId() == key }
+                if (at >= 0) notifyItemChanged(at, WRITER_CHANGED)
+            }
+        }
+    }
+
+    /** Big emoji: a few times the text size, but never huge. */
+    private fun jumboSize(): Float {
+        val most = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, JUMBO_EMOJI_MAX_SP, activity.resources.displayMetrics)
+        return maxOf(fontSize, minOf(fontSize * JUMBO_EMOJI_SCALE, most))
+    }
+
+    private fun setupNewLine(view: View, line: ThreadNewLine) {
+        ItemThreadNewLineBinding.bind(view).apply {
+            val color = activity.getProperPrimaryColor()
+            threadNewLineLabel.text = activity.resources.getQuantityString(R.plurals.new_texts_line, line.count, line.count)
+            threadNewLineLabel.setTextColor(color)
+            threadNewLineLeft.setBackgroundColor(color)
+            threadNewLineRight.setBackgroundColor(color)
+        }
+    }
+
     private fun setupReceivedMessageView(messageBinding: ItemMessageBinding, message: Message) {
         messageBinding.apply {
             with(ConstraintSet()) {
@@ -421,6 +710,9 @@ class ThreadAdapter(
             }
 
             threadMessageSenderPhoto.beVisible()
+            // a one-line bubble is at least as tall as the round picture beside it, so the picture is never cut off
+            threadMessageBody.minHeight = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.list_icon_size_medium)
+            threadMessageBody.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
             threadMessageSenderPhoto.setOnClickListener {
                 val contact = message.getSender()!!
                 activity.getContactFromAddress(contact.phoneNumbers.first().normalizedNumber) {
@@ -431,13 +723,17 @@ class ThreadAdapter(
             }
 
             threadMessageBody.apply {
-                background = AppCompatResources.getDrawable(activity, R.drawable.item_received_background)
-                setTextColor(textColor)
-                setLinkTextColor(activity.getProperPrimaryColor())
+                background = look.bubble(isReceived = true, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
+                setTextColor(look.receivedTextColor)
+                setLinkTextColor(look.receivedLinkColor)
+                typeface = look.typeface
+                setCompoundDrawables(null, null, null, null)
             }
 
             if (!activity.isFinishing && !activity.isDestroyed) {
-                val contactLetterIcon = SimpleContactsHelper(activity).getContactLetterIcon(message.senderName)
+                // made once per name, not on every bubble shown
+                val contactLetterIcon = MessagingCache.letterIcon(activity, message.senderName)
                 val placeholder = contactLetterIcon.toDrawable(activity.resources)
 
                 val options = RequestOptions()
@@ -446,7 +742,7 @@ class ThreadAdapter(
                     .centerCrop()
 
                 Glide.with(activity)
-                    .load(message.senderPhotoUri)
+                    .load(look.chatPhoto?.takeIf { showChatPhotoOnBubbles } ?: message.senderPhotoUri)
                     .placeholder(placeholder)
                     .apply(options)
                     .apply(RequestOptions.circleCropTransform())
@@ -464,8 +760,7 @@ class ThreadAdapter(
                 applyTo(threadMessageHolder)
             }
 
-            val primaryColor = activity.getProperPrimaryColor()
-            val contrastColor = primaryColor.getContrastColor()
+            val contrastColor = look.sentTextColor
 
             threadMessageBody.apply {
                 updateLayoutParams<RelativeLayout.LayoutParams> {
@@ -473,13 +768,13 @@ class ThreadAdapter(
                     addRule(RelativeLayout.ALIGN_PARENT_END)
                 }
 
-                background = AppCompatResources.getDrawable(activity, R.drawable.item_sent_background)
-                background.applyColorFilter(primaryColor)
+                background = look.bubble(isReceived = false, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
                 setTextColor(contrastColor)
                 setLinkTextColor(contrastColor)
 
                 if (message.isScheduled) {
-                    typeface = Typeface.create(FontHelper.getTypeface(activity), Typeface.ITALIC)
+                    typeface = Typeface.create(look.typeface, Typeface.ITALIC)
                     val scheduledDrawable = AppCompatResources.getDrawable(activity, org.fossify.commons.R.drawable.ic_clock_vector)?.apply {
                         applyColorFilter(contrastColor)
                         val size = lineHeight
@@ -488,7 +783,7 @@ class ThreadAdapter(
 
                     setCompoundDrawables(null, null, scheduledDrawable, null)
                 } else {
-                    typeface = FontHelper.getTypeface(activity)
+                    typeface = look.typeface
                     setCompoundDrawables(null, null, null, null)
                 }
             }
@@ -525,8 +820,10 @@ class ThreadAdapter(
             })
             .into(imageView.attachmentImage)
 
+        // as wide as the bubble's space really is (it is narrower than 80% of the screen once the
+        // side margins and the sender's photo are taken off), so the whole picture shows, never clipped
         imageView.attachmentImage.updateLayoutParams<ViewGroup.LayoutParams> {
-            width = maxChatBubbleWidth
+            width = ViewGroup.LayoutParams.MATCH_PARENT
             height = ViewGroup.LayoutParams.WRAP_CONTENT
         }
 
@@ -534,7 +831,13 @@ class ThreadAdapter(
             if (actModeCallback.isSelectable) {
                 holder.viewClicked(message)
             } else {
-                activity.launchViewIntent(uri, mimetype, attachment.filename)
+                // full screen, with the chat's other pictures and videos a swipe away: the ones shown in the chat,
+                // in the chat's order, go along so swiping works at once (older ones are added when they're found)
+                val inChat = currentList.filterIsInstance<Message>()
+                    .flatMap { it.attachment?.attachments.orEmpty() }
+                    .filter { it.mimetype.isImageMimeType() || it.mimetype.isVideoMimeType() }
+                    .map { com.scooter1084.texts.activities.MediaViewerActivity.Shown(it.getUri(), it.mimetype, it.filename) }
+                com.scooter1084.texts.activities.MediaViewerActivity.open(activity, message.threadId, uri, mimetype, attachment.filename, inChat)
             }
         }
         imageView.root.setOnLongClickListener {
@@ -556,6 +859,40 @@ class ThreadAdapter(
             )
         }.root
         parent.addView(audioView)
+        addShowWords(parent, attachment.getUri())
+    }
+
+    /** A small "Show words" link under a voice note. Words are only made when it is tapped, and kept after. */
+    private fun addShowWords(parent: LinearLayout, uri: Uri) {
+        if (onShowWords == null) return
+        val saved = Transcripts(activity).get(uri)
+        val primary = activity.getProperPrimaryColor()
+        val plain = activity.getProperTextColor()
+        val padding = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin)
+        val words = TextView(activity).apply {
+            id = R.id.thread_voice_words
+            setPadding(padding, padding / 2, padding, padding / 2)
+            textSize = WORDS_TEXT_SP
+            if (saved != null) {
+                text = saved
+                setTextColor(plain)
+            } else {
+                text = activity.getString(R.string.show_words)
+                setTextColor(primary)
+                typeface = Typeface.DEFAULT_BOLD
+                setOnClickListener {
+                    if (actModeCallback.isSelectable) return@setOnClickListener
+                    setOnClickListener(null)
+                    text = activity.getString(R.string.making_words)
+                    typeface = Typeface.DEFAULT
+                    onShowWords?.invoke(uri) { result ->
+                        text = result
+                        setTextColor(plain)
+                    }
+                }
+            }
+        }
+        parent.addView(words)
     }
 
     private fun setupVCardView(holder: ViewHolder, parent: LinearLayout, message: Message, attachment: Attachment) {
@@ -613,7 +950,7 @@ class ThreadAdapter(
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
             }
-            threadDateTime.setTextColor(textColor)
+            threadDateTime.setTextColor(look.onBackgroundTextColor(textColor))
 
             threadSimIcon.beVisibleIf(hasMultipleSIMCards)
             threadSimNumber.beVisibleIf(hasMultipleSIMCards)
@@ -628,7 +965,7 @@ class ThreadAdapter(
     private fun setupThreadSuccess(view: View, isDelivered: Boolean) {
         ItemThreadSuccessBinding.bind(view).apply {
             threadSuccess.setImageResource(if (isDelivered) R.drawable.ic_check_double_vector else org.fossify.commons.R.drawable.ic_check_vector)
-            threadSuccess.applyColorFilter(textColor)
+            threadSuccess.applyColorFilter(look.onBackgroundTextColor(textColor))
         }
     }
 
@@ -640,7 +977,24 @@ class ThreadAdapter(
     private fun setupThreadSending(view: View) {
         ItemThreadSendingBinding.bind(view).threadSending.apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
-            setTextColor(textColor)
+            setTextColor(look.onBackgroundTextColor(textColor))
+        }
+    }
+
+    private fun setupThreadWaiting(view: View, item: ThreadWaiting) {
+        ItemThreadWaitingBinding.bind(view).apply {
+            threadWaitingBody.apply {
+                text = item.text
+                maxWidth = maxChatBubbleWidth
+                background = look.bubble(isReceived = false, isRtl = activity.isRTLLayout)
+                setPadding(look.paddingPx, look.paddingPx, look.paddingPx, look.paddingPx)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
+                setTextColor(look.sentTextColor)
+                typeface = look.typeface
+            }
+            threadWaitingLabel.setTextColor(look.onBackgroundTextColor(textColor))
+            threadWaitingUndo.setTextColor(activity.getProperPrimaryColor())
+            threadWaitingUndo.setOnClickListener { onUndoSend?.invoke() }
         }
     }
 
@@ -665,6 +1019,8 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
             is ThreadError -> oldItem.messageId == (newItem as ThreadError).messageId
             is ThreadSent -> oldItem.messageId == (newItem as ThreadSent).messageId
             is ThreadSending -> oldItem.messageId == (newItem as ThreadSending).messageId
+            is ThreadWaiting -> true
+            is ThreadNewLine -> true
             is Message -> Message.areItemsTheSame(oldItem, newItem as Message)
             is ThreadDateTime -> {
                 val new = newItem as ThreadDateTime
@@ -677,6 +1033,8 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
         if (oldItem::class.java != newItem::class.java) return false
         return when (oldItem) {
             is ThreadSending -> true
+            is ThreadWaiting -> oldItem.text == (newItem as ThreadWaiting).text
+            is ThreadNewLine -> oldItem.count == (newItem as ThreadNewLine).count
             is ThreadDateTime -> oldItem.simID == (newItem as ThreadDateTime).simID
             is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
             is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered
@@ -684,3 +1042,8 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
         }
     }
 }
+
+private const val WRITER_CHANGED = "writer"
+private const val JUMBO_EMOJI_MOST = 3
+private const val JUMBO_EMOJI_SCALE = 2.5f
+private const val JUMBO_EMOJI_MAX_SP = 64f

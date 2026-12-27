@@ -24,23 +24,31 @@ import java.io.InputStream
 
 class MessagesReader(private val context: Context) {
 
-    fun getMessagesToExport(
-        getSms: Boolean, getMms: Boolean, callback: (messages: List<MessagesBackup>) -> Unit
-    ) {
+    /**
+     * Hands every text to [each], one at a time, so a backup never has to hold all the photos and
+     * videos in memory at once (that made big backups run out of memory and fail).
+     */
+    fun forEachMessageToExport(getSms: Boolean, getMms: Boolean, each: (MessagesBackup) -> Unit) {
         val conversationIds = context.getConversationIds()
-        var smsMessages = listOf<SmsBackup>()
-        var mmsMessages = listOf<MmsBackup>()
-
-        if (getSms) {
-            smsMessages = getSmsMessages(conversationIds)
+        // the phone's list reader quietly swallows errors, so a failed write (say, a full phone) is
+        // caught here and passed on: a cut-short backup must never look like a good one
+        var failure: Throwable? = null
+        val safe: (MessagesBackup) -> Unit = { message ->
+            if (failure == null) {
+                try {
+                    each(message)
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
         }
-        if (getMms) {
-            mmsMessages = getMmsMessages(conversationIds)
-        }
-        callback(smsMessages + mmsMessages)
+        if (getSms) getSmsMessages(conversationIds, safe)
+        failure?.let { throw it }
+        if (getMms) getMmsMessages(conversationIds, safe)
+        failure?.let { throw it }
     }
 
-    private fun getSmsMessages(threadIds: List<Long>): List<SmsBackup> {
+    private fun getSmsMessages(threadIds: List<Long>, each: (MessagesBackup) -> Unit) {
         val projection = arrayOf(
             Sms.SUBSCRIPTION_ID,
             Sms.ADDRESS,
@@ -56,7 +64,6 @@ class MessagesReader(private val context: Context) {
         )
 
         val selection = "${Sms.THREAD_ID} = ?"
-        val smsList = mutableListOf<SmsBackup>()
 
         threadIds.map { it.toString() }.forEach { threadId ->
             context.queryCursor(
@@ -76,7 +83,7 @@ class MessagesReader(private val context: Context) {
                 val status = cursor.getIntValue(Sms.STATUS)
                 val type = cursor.getIntValue(Sms.TYPE)
                 val serviceCenter = cursor.getStringValueOrNull(Sms.SERVICE_CENTER)
-                smsList.add(
+                each(
                     SmsBackup(
                         subscriptionId = subscriptionId,
                         address = address,
@@ -93,13 +100,13 @@ class MessagesReader(private val context: Context) {
                 )
             }
         }
-        return smsList
     }
 
     private fun getMmsMessages(
         threadIds: List<Long>,
+        each: (MessagesBackup) -> Unit,
         includeTextOnlyAttachment: Boolean = false
-    ): List<MmsBackup> {
+    ) {
         val projection = arrayOf(
             Mms._ID,
             Mms.CREATOR,
@@ -125,7 +132,6 @@ class MessagesReader(private val context: Context) {
         } else {
             "${Mms.THREAD_ID} = ?"
         }
-        val mmsList = mutableListOf<MmsBackup>()
 
         threadIds.map { it.toString() }.forEach { threadId ->
             val selectionArgs = if (includeTextOnlyAttachment) {
@@ -155,7 +161,7 @@ class MessagesReader(private val context: Context) {
 
                 val parts = getParts(mmsId)
                 val addresses = getMmsAddresses(mmsId)
-                mmsList.add(
+                each(
                     MmsBackup(
                         creator = creator,
                         contentType = contentType,
@@ -180,7 +186,6 @@ class MessagesReader(private val context: Context) {
                 )
             }
         }
-        return mmsList
     }
 
     @SuppressLint("NewApi")
