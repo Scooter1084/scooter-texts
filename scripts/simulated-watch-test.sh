@@ -357,6 +357,20 @@ else
     fail "could not tap Send in the chat again"
 fi
 snap "sent-from-chat"
+# Send, then leave the watch app before the Undo time is up: it still goes, once
+if scroll_down_to "Talk" && tap_with "Talk" && wait_for "Pause" 5 && screen_has "See you soon" && tap_with "Pause" \
+    && sleep 2 && scroll_down_to "Send" && tap_with "Send"; then
+    adb shell input keyevent KEYCODE_HOME
+    sleep 12
+    if [ "$(sent_count)" = "$((SENT_BEFORE + 2))" ]; then
+        pass "a text still goes, once, when the watch app is left during the Undo time"
+    else
+        fail "after leaving the watch app the text was sent $(( $(sent_count) - SENT_BEFORE - 1 )) times"
+    fi
+else
+    fail "could not send a text to leave the watch app with"
+fi
+SENT_BEFORE=$((SENT_BEFORE + 1))
 still_running "the chat's draft"
 
 # Aa: bigger words, kept for next time, and back to the usual size

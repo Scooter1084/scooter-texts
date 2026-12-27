@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Fix: a text sent from the watch with an Undo time set still goes when the watch app is left or the wrist is lowered
+  during the wait (it used to be cancelled without a word). In a chat it shows as a bubble at once, with a small Undo.
+  Leaving the chat for another screen doesn't stop it either. If the phone doesn't confirm it, or the watch closes the
+  app part-way, a card shows the words; nothing is sent again by itself.
 - Fix: a new text shows in its chat while that chat is open on the watch (it used to wait until you backed out and
   went in again). One that comes while the watch app is out of sight shows, and is marked read, when you're back.
 - Watch: a short buzz when it starts listening, for Talk in a chat and the listening screen. The buzz was in the code

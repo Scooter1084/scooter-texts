@@ -290,9 +290,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         ViewModelProvider(this)[WatchModel::class.java].appShown = false
-        // Leaving the watch app while a text counts down cancels it. It is never sent later by surprise.
-        // With the Undo time Off there is no countdown: a text already on its way still goes.
-        ViewModelProvider(this)[WatchModel::class.java].undoSend()
+        // A text waiting its Undo time isn't touched: it still goes when the time is up (see WatchSends).
     }
 }
 
@@ -889,6 +887,22 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
         // the draft: talk, type, or both; it waits here (and on the phone) until it's sent or cleared. Its key keeps
         // the typing going when a new text lands above it.
         item(key = DRAFT_KEY) {
+            // tapped Send: the text shows as a bubble in the chat right away, in place of the box, until it went
+            if (model.chatSendRunning()) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        text = model.sendingText,
+                        color = Color.Black,
+                        style = MaterialTheme.typography.body1.scaled(scale),
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Orange)
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                }
+                return@item
+            }
             Column(modifier = Modifier.fillMaxWidth()) {
                 val draftWords = stringResource(R.string.your_text)
                 BasicTextField(
@@ -938,10 +952,26 @@ private fun ThreadScreen(model: WatchModel, onPicture: (Long) -> Unit, onCall: (
             }
         }
         item {
-            if (model.sendingFromChat || othersSending) {
+            if (model.chatSendRunning()) {
+                // calm, like the chat on the phone: "Sending…" and a small Undo under the bubble
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.sending), style = MaterialTheme.typography.caption1)
+                    if (stage == SendStage.COUNTDOWN) {
+                        CompactChip(
+                            onClick = { model.undoSend() },
+                            colors = ChipDefaults.primaryChipColors(),
+                            label = { Text(stringResource(R.string.undo), color = Color.Black) },
+                        )
+                    }
+                }
+            } else if (model.sendingFromChat || othersSending) {
                 SendingStatus(
                     stage, model.secondsLeft, null,
-                    to = if (othersSending) model.targetName.ifBlank { null } else null,
+                    to = if (othersSending) model.sendingName.ifBlank { null } else null,
                     onUndo = { model.undoSend() },
                     onOk = { model.finishChatSend() },
                 )
@@ -1568,6 +1598,10 @@ private fun ConfirmScreen(model: WatchModel, onChange: () -> Unit, onDone: () ->
     val stage = model.sendStage
     val left = model.secondsLeft
     val haptics = LocalHapticFeedback.current
+    DisposableEffect(Unit) {
+        model.reviewShowing = true
+        onDispose { model.reviewShowing = false }
+    }
 
     LaunchedEffect(stage) {
         if (stage == SendStage.SENT) {

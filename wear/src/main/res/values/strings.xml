@@ -32,6 +32,8 @@
     <string name="sent">✓ Sent</string>
     <string name="partly_sent">Sent, but it may not have gone to everyone. Your phone says who it missed.</string>
     <string name="not_sure_sent">Your phone didn\'t confirm it. Check the chat before sending again.</string>
+    <string name="not_sure_sent_words">Your phone didn\'t confirm “%s”. Check the chat before sending again.</string>
+    <string name="not_sent_app_lock_words">“%s” was not sent. App lock is on, so add a watch screen lock first.</string>
     <string name="back_to_chat">Back to chat</string>
     <string name="find_person">Find a person</string>
     <string name="say_a_name">Say a name</string>

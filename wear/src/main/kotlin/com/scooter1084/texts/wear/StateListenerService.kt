@@ -41,6 +41,8 @@ class StateListenerService : WearableListenerService() {
         } catch (_: Exception) {
             false
         }
+        // a text of the user's that the watch closed the app on part-way is told about now
+        WatchSends.tellLeftovers(this)
         // the chat open on screen gets it too, whether or not its card could show
         if (text != null) NewTexts.tell(text.optLong("thread"))
         val answer = JSONObject().put("shown", shown).put("watchLocked", TextNotifications.watchLocked(this))

@@ -387,14 +387,19 @@ object TextNotifications {
     fun showNotSent(context: Context, json: JSONObject, note: String? = null): Boolean {
         val app = context.applicationContext
         val thread = json.optLong("thread")
-        if (thread <= 0) return false
+        // a text to someone new has no chat yet: only the user's own words about it ([note]) can still be told
+        if (thread <= 0 && note == null) return false
         val name = json.optString("title").ifBlank { app.getString(R.string.app_name) }
         val locked = json.optBoolean("locked")
         val time = json.optLong("time").takeIf { it > 0 } ?: System.currentTimeMillis()
         val title = if (note == null) app.getString(R.string.not_sent_title) else name
         val words = note ?: app.getString(R.string.not_sent_card, name)
-        val id = notSentId(thread)
-        val open = openChat(app, thread, name, locked, canReply = !locked, reply = false, kind = REQUEST_NOT_SENT)
+        val id = notSentId(if (thread > 0) thread else name.hashCode().toLong())
+        val open = if (thread > 0) {
+            openChat(app, thread, name, locked, canReply = !locked, reply = false, kind = REQUEST_NOT_SENT)
+        } else {
+            openApp(app)
+        }
         // Scooter Alerts shows the person's name at the top, so "⚠️ Not sent" leads the words
         val cardWords = if (note == null) "$title. $words" else words
         val lines = listOf(Line(0L, name, cardWords, time, mine = false, media = "", picture = false))

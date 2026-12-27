@@ -24,6 +24,9 @@
     <!-- The short buzz when it starts listening (without this the watch silently refuses to buzz). -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Stays awake for the few seconds a text waits its Undo time and goes out, after the wrist is lowered. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Lets the watch app ask the watch's voice typing and keyboard for text. -->
     <queries>
         <!-- Wear OS's own app, which keeps the phone's copy of a text off the watch while this app shows it. -->
@@ -156,5 +159,10 @@
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="0" />
         </service>
+
+        <!-- Runs only while a text tapped Send is waiting its Undo time or going out (see WatchSends.kt). -->
+        <service
+            android:name=".SendKeeper"
+            android:exported="false" />
     </application>
 </manifest>
