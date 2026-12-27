@@ -34,4 +34,4 @@ fetch() {
 }
 
 fetch tts kitten-mini-en-v0_8 518f9b130320f690d5b5476df77bde4215fca67773cda16710318e5081234b9d model.onnx
-fetch tts-natural kokoro-int8-multi-lang-v1_0 72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653 model.int8.onnx
+fetch tts-natural kokoro-int8-multi-lang-v1_0 986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7 model.int8.onnx
